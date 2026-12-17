@@ -16,9 +16,11 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import {
-  ensureIsolationTenantA,
-  deleteIsolationTenantA,
   ISOLATION_TENANT_A,
+  PILOT_NAME,
+  PILOT_SLUG,
+  deleteIsolationTenantA,
+  ensureIsolationTenantA,
 } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -275,10 +277,10 @@ async function main() {
   const { data: business } = await admin
     .from("businesses")
     .select("id, name, seller_whatsapp_phone_e164")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .is("deleted_at", null)
     .maybeSingle();
-  if (!business) throw new Error("EK-Pousser_D not found");
+  if (!business) throw new Error(`${PILOT_SLUG} not found`);
 
   const previousSellerPhone = business.seller_whatsapp_phone_e164;
   await admin
@@ -297,7 +299,7 @@ async function main() {
     .order("updated_at", { ascending: false });
 
   const tracked = variants ?? [];
-  if (!tracked.length) throw new Error("No tracked variants on EK-Pousser_D");
+  if (!tracked.length) throw new Error(`No tracked variants on ${PILOT_SLUG}`);
 
   const productId = tracked[0].product_id;
   let testVariants = tracked.filter((row) => row.product_id === productId);
@@ -489,7 +491,7 @@ async function main() {
     });
 
     record(
-      "5b. Other business cannot read EK-Pousser_D analytics (RLS)",
+      `5b. Other business cannot read ${PILOT_SLUG} analytics (RLS)`,
       (cross ?? []).length === 0 && tenantPage.status === 200 && !tenantSeesEkRevenue,
       `crossRows=${(cross ?? []).length} tenantStatus=${tenantPage.status} tenantSeesEkRevenue=${tenantSeesEkRevenue}`,
     );

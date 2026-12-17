@@ -14,6 +14,8 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -160,9 +162,9 @@ async function main() {
     .select(
       "id, name, owner_user_id, dispatch_address_line1, dispatch_city, dispatch_postcode",
     )
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
-  if (!business) throw new Error("EK-Pousser_D not found");
+  if (!business) throw new Error(`${PILOT_SLUG} not found`);
 
   if (
     !business.dispatch_address_line1?.trim() ||
@@ -177,7 +179,7 @@ async function main() {
         dispatch_postcode: "SW1A 2AA",
       })
       .eq("id", business.id);
-    console.log("Set missing dispatch address on EK-Pousser_D for this run.");
+    console.log(`Set missing dispatch address on ${PILOT_SLUG} for this run.`);
   }
 
   const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);

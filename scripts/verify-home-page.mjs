@@ -1,6 +1,6 @@
 /**
  * Step 24f — root home page replaces create-next-app starter.
- * Own tagged shop for signed-in redirect; never touches ek-pousserd.
+ * Own tagged shop for signed-in redirect; never touches PILOT_SLUG.
  *
  *   node scripts/verify-home-page.mjs
  */

@@ -1,6 +1,6 @@
 /**
  * Step 24c — seller Returns list.
- * Own tagged shops only; never touches ek-pousserd.
+ * Own tagged shops only; never touches PILOT_SLUG.
  *
  *   node scripts/verify-seller-returns.mjs
  */

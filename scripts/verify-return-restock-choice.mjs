@@ -1,6 +1,6 @@
 /**
  * Step 24e-1 — markReturned restock choice (server side).
- * Own tagged shops; never touches ek-pousserd.
+ * Own tagged shops; never touches PILOT_SLUG.
  *
  *   node scripts/verify-return-restock-choice.mjs
  */

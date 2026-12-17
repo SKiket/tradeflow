@@ -1,6 +1,6 @@
 /**
  * Verifies the public /s/[slug] storefront:
- *   1. Unauthenticated catalog for EK-Pousser_D (no sensitive fields in HTML/RSC)
+ *   1. Unauthenticated catalog for PILOT_NAME (no sensitive fields in HTML/RSC)
  *   2. wa.me Order via WhatsApp links encode a well-formed product/variant message
  *   3. That exact message matches via the live order_parse pipeline
  *   4. Unknown slug is a clean not-found (not a crash)
@@ -19,6 +19,8 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
+import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -260,12 +262,12 @@ async function main() {
     .select(
       "id, slug, name, owner_user_id, stripe_connected_account_id, dispatch_address_line1, whatsapp_phone_e164",
     )
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .is("deleted_at", null)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  if (!business) throw new Error("EK-Pousser_D not found");
-  if (!business.slug) throw new Error("EK-Pousser_D has no slug");
+  if (!business) throw new Error(`${PILOT_SLUG} not found`);
+  if (!business.slug) throw new Error(`${PILOT_SLUG} has no slug`);
 
   const { data: catalog } = await admin
     .from("products")

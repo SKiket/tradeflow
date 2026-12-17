@@ -15,6 +15,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import {
+  PILOT_SLUG,
   createAdmin,
   deleteOrdersByIds,
   deleteTestBusiness,
@@ -126,9 +127,9 @@ async function main() {
   const { data: business } = await admin
     .from("businesses")
     .select("id, name, owner_user_id")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
-  if (!business) throw new Error("EK-Pousser_D not found");
+  if (!business) throw new Error(`${PILOT_SLUG} not found`);
 
   const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);
   const ownerEmail = owner?.user?.email;

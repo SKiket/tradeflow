@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SEED_TAG = "[order_parse_seed]";
-const PILOT_NAME = "EK-Pousser_D";
-const PILOT_SLUG = "ek-pousserd";
+const PILOT_NAME = "Herbal Tisane Shop";
+const PILOT_SLUG = "herbal-tisane-shop";
 
 /** Cached pilot business id (loaded once per process). */
 let cachedPilotId = undefined;
@@ -88,7 +88,7 @@ export function createAdmin(options = {}) {
   client.__allowPilotWrites = allowPilotWrites;
   if (allowPilotWrites) {
     console.warn(
-      "[verify-harness] allowPilotWrites=true — may write to EK-Pousser_D",
+      `[verify-harness] allowPilotWrites=true — may write to ${PILOT_SLUG}`,
     );
     return client;
   }
@@ -251,7 +251,7 @@ export const ISOLATION_TENANT_A = {
 /**
  * Ensure the isolation tenant user + business exist (create if missing).
  * Callers MUST clean up via deleteIsolationTenantA (or deleteTestBusiness)
- * so leftover guard sees only ek-pousserd.
+ * so leftover guard sees only the pilot (PILOT_SLUG).
  */
 export async function ensureIsolationTenantA(admin) {
   const cfg = ISOLATION_TENANT_A;
@@ -318,10 +318,10 @@ export async function deleteTestBusiness(admin, businessId, { ownerUserId } = {}
   if (!businessId) return;
   const { data: biz } = await admin
     .from("businesses")
-    .select("id, name")
+    .select("id, name, slug")
     .eq("id", businessId)
     .maybeSingle();
-  if (!biz || biz.name === PILOT_NAME) {
+  if (!biz || biz.name === PILOT_NAME || biz.slug === PILOT_SLUG) {
     throw new Error("Refusing to delete pilot / missing business");
   }
 

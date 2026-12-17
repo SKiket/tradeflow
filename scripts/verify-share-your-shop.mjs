@@ -1,6 +1,6 @@
 /**
  * Step 24h — Share your shop screen.
- * Own tagged shops; never touches ek-pousserd.
+ * Own tagged shops; never touches PILOT_SLUG.
  *
  *   node scripts/verify-share-your-shop.mjs
  */

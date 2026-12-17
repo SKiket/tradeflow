@@ -16,6 +16,8 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -141,11 +143,11 @@ async function main() {
     .select(
       "id, name, whatsapp_phone_e164, returns_policy_text, dispatch_days, seller_whatsapp_phone_e164",
     )
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
-  if (!business) throw new Error("EK-Pousser_D not found");
+  if (!business) throw new Error(`${PILOT_SLUG} not found`);
   if (business.whatsapp_phone_e164 !== SANDBOX_NUMBER) {
-    throw new Error("Sandbox number not mapped to EK-Pousser_D");
+    throw new Error(`Sandbox number not mapped to ${PILOT_SLUG}`);
   }
 
   const products = await ensureCatalog(business.id);

@@ -1,6 +1,6 @@
 /**
  * Verifies paid-order fulfilment via Checkout webhooks on an isolated tagged shop
- * (never ek-pousserd). Covers card, pay-by-bank, failure, idempotency, sale
+ * (never PILOT_SLUG). Covers card, pay-by-bank, failure, idempotency, sale
  * inventory movement, and concurrent last-unit races.
  *
  * Requires Next.js + TWILIO_DRY_RUN. Run:
@@ -318,7 +318,7 @@ async function countSellerMessages(businessId, pattern) {
 
 async function main() {
   console.log(`runId=${runId} tag=${tag} BASE=${BASE}`);
-  console.log("(isolated shop — never ek-pousserd)");
+  console.log(`(isolated shop — never ${PILOT_SLUG})`);
 
   let shop = null;
   try {

@@ -11,6 +11,7 @@ import {
   WHATSAPP_CART_MAX_LINES,
 } from "../src/lib/storefront/whatsapp-cart.ts";
 import {
+  PILOT_SLUG,
   cleanBuyerOrders,
   createAdmin,
   ensureSeedCatalog,
@@ -168,9 +169,9 @@ async function main() {
   const { data: business } = await admin
     .from("businesses")
     .select("id, whatsapp_phone_e164, stripe_subscription_status, closed_at, dispute_balance_hold")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
-  if (!business) throw new Error("EK-Pousser_D missing");
+  if (!business) throw new Error(`${PILOT_SLUG} missing`);
 
   // Button visibility (pure): no phone → hidden; cannot accept → hidden
   const hideNoPhone = !business.whatsapp_phone_e164;
@@ -311,7 +312,7 @@ main().catch(async (e) => {
       const { data: business } = await admin
         .from("businesses")
         .select("id")
-        .eq("name", "EK-Pousser_D")
+        .eq("slug", PILOT_SLUG)
         .maybeSingle();
       if (business) await cleanBuyerOrders(admin, business.id, p);
     } catch {

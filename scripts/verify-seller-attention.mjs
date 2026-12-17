@@ -1,6 +1,6 @@
 /**
  * Step 24a — seller home "Needs your attention".
- * Creates its own tagged shops; never touches ek-pousserd.
+ * Creates its own tagged shops; never touches PILOT_SLUG.
  *
  *   node scripts/verify-seller-attention.mjs
  */

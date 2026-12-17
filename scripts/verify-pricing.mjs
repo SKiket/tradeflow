@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import { spawnSync } from "node:child_process";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -65,11 +66,12 @@ async function loadBusiness() {
     .select(
       "id, name, stripe_connected_account_id, stripe_subscription_status, stripe_customer_id, stripe_subscription_id",
     )
-    .ilike("name", "%EK-Pousser%")
+    .eq("slug", PILOT_SLUG)
     .is("deleted_at", null)
-    .limit(1)
     .maybeSingle();
-  if (!data?.stripe_connected_account_id) throw new Error("EK business required");
+  if (!data?.stripe_connected_account_id) {
+    throw new Error(`${PILOT_SLUG} business with Connect account required`);
+  }
   return data;
 }
 

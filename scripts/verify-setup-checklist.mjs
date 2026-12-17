@@ -5,7 +5,7 @@
  *   3. Incomplete items link to the place that resolves them
  *   4. The checklist disappears once the four real items are done
  *      (WhatsApp pending does not block completion)
- *   5. EK-Pousser_D (already live) does not show the checklist
+ *   5. PILOT_NAME (already live) does not show the checklist
  *   6. Two shops owned by one seller each reflect their own state
  *
  * Requires the Next.js dev server.
@@ -17,6 +17,8 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
+import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -385,17 +387,17 @@ async function main() {
     const { data: ek } = await admin
       .from("businesses")
       .select("id, name")
-      .eq("name", "EK-Pousser_D")
+      .eq("slug", PILOT_SLUG)
       .is("deleted_at", null)
       .maybeSingle();
-    if (!ek) throw new Error("EK-Pousser_D not found");
+    if (!ek) throw new Error(`${PILOT_SLUG} not found`);
     const ekSession = await mintCookies(EK_EMAIL);
     await setActive(ekSession.cookies, ek.id);
     const ekDash = await fetchDashboard(ekSession.cookies);
     record(
-      "5. EK-Pousser_D does not show the setup checklist",
+      `5. ${PILOT_SLUG} does not show the setup checklist`,
       ekDash.status === 200 &&
-        ekDash.html.includes("EK-Pousser_D") &&
+        ekDash.html.includes(PILOT_NAME) &&
         !checklistPresent(ekDash.html),
       `status=${ekDash.status} present=${checklistPresent(ekDash.html)}`,
     );

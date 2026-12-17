@@ -1,5 +1,5 @@
 /**
- * Seeds a small active catalog for EK-Pousser_D so order_parse has real
+ * Seeds a small active catalog for PILOT_NAME so order_parse has real
  * products/variants to match against. Idempotent: deletes prior seed rows
  * tagged in notes/description before re-inserting.
  *
@@ -9,9 +9,11 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const BUSINESS_NAME = "EK-Pousser_D";
+const BUSINESS_NAME = PILOT_NAME;
 const SEED_TAG = "[order_parse_seed]";
 
 function loadEnv() {
@@ -35,7 +37,7 @@ async function main() {
   const { data: business, error } = await admin
     .from("businesses")
     .select("id, name")
-    .eq("name", BUSINESS_NAME)
+    .eq("slug", PILOT_SLUG)
     .is("deleted_at", null)
     .maybeSingle();
   if (error) throw new Error(error.message);

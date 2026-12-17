@@ -1,6 +1,6 @@
 /**
  * Step 24e-2 — seller screens data for return restock choice.
- * Own tagged shop; never touches ek-pousserd.
+ * Own tagged shop; never touches PILOT_SLUG.
  *
  *   node scripts/verify-return-restock-screens.mjs
  */

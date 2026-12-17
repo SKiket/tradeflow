@@ -1,10 +1,10 @@
 /**
- * Verifies /dashboard/settings for EK-Pousser_D:
+ * Verifies /dashboard/settings for the pilot shop (PILOT_NAME / PILOT_SLUG):
  *   1. Authenticated page loads with the real businesses row
  *   2. Seller RLS update of returns_policy_text is persisted, then a signed
  *      "what's your return policy?" WhatsApp inbound is answered from the NEW text
  *   3. Stripe headline matches the three cached Connect booleans
- *   4. Tenant A cannot read or write EK-Pousser_D's row
+ *   4. Tenant A cannot read or write the pilot shop's row
  *
  * Requires the Next.js dev server. Run:
  *   node scripts/verify-settings.mjs
@@ -16,9 +16,11 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import {
-  ensureIsolationTenantA,
-  deleteIsolationTenantA,
   ISOLATION_TENANT_A,
+  PILOT_NAME,
+  PILOT_SLUG,
+  deleteIsolationTenantA,
+  ensureIsolationTenantA,
 } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -187,10 +189,10 @@ async function main() {
     .select(
       "id, name, owner_user_id, dispatch_address_line1, dispatch_city, dispatch_postcode, returns_policy_text, ai_tone, default_low_stock_threshold, stripe_connected_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, whatsapp_phone_e164",
     )
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
   if (ekError) throw new Error(ekError.message);
-  if (!ek) throw new Error("EK-Pousser_D not found");
+  if (!ek) throw new Error(`${PILOT_SLUG} not found`);
 
   const originalReturns = ek.returns_policy_text;
   const stripeHeadline = expectedStripeHeadline({
@@ -229,7 +231,7 @@ async function main() {
     page1.html.includes("Save settings") &&
     !page1.html.includes(">Soon<");
   record(
-    "1. EK-Pousser_D /dashboard/settings loads real current values",
+    `1. ${PILOT_SLUG} /dashboard/settings loads real current values`,
     loadPass,
     `status=${page1.status} location=${page1.location ?? ""} htmlLength=${page1.html.length}`,
   );
@@ -237,7 +239,7 @@ async function main() {
   const {
     data: { session: ekAuth },
   } = await ekSession.supabase.auth.getSession();
-  if (!ekAuth) throw new Error("EK-Pousser_D session missing");
+  if (!ekAuth) throw new Error(`${PILOT_SLUG} session missing`);
   const ekClient = userClientFromSession(ekAuth);
 
   try {
@@ -343,7 +345,7 @@ async function main() {
     !tenantUpdate &&
     ekAfterLeak?.returns_policy_text === originalReturns;
   record(
-    "4. Tenant A cannot read or write EK-Pousser_D settings",
+    `4. Tenant A cannot read or write ${PILOT_SLUG} settings`,
     isolated,
     `tenantPage=${tenantPage.status} leaked=${JSON.stringify(leaked)} own=${tenantOwn?.name} update=${JSON.stringify(tenantUpdate)} updateError=${tenantUpdateError?.message ?? ""} ekReturnsUnchanged=${ekAfterLeak?.returns_policy_text === originalReturns}`,
   );

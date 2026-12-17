@@ -1,6 +1,6 @@
 /**
  * Step 24i — assisted Inbox replies (polish + draft).
- * Own tagged shop; AI mocked via X-TradeFlow-Verify; never touches ek-pousserd.
+ * Own tagged shop; AI mocked via X-TradeFlow-Verify; never touches PILOT_SLUG.
  *
  *   node scripts/verify-assisted-replies.mjs
  */

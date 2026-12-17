@@ -16,6 +16,8 @@ import { runWhatsAppDeliveryRetry } from "../src/lib/cron/whatsapp-delivery-retr
 import { countRecentDeliveryFailures } from "../src/lib/dashboard/delivery-failures.ts";
 import { createDraftOrderFromParse } from "../src/lib/orders/create-draft-order.ts";
 import { t } from "../src/lib/i18n/index.ts";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 function loadEnv() {
@@ -68,7 +70,7 @@ async function main() {
   const { data: business } = await admin
     .from("businesses")
     .select("id, whatsapp_phone_e164")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .single();
   if (!business) throw new Error("business missing");
 

@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
+import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -328,7 +330,7 @@ async function provisionSeller() {
     const { data: ekConnect } = await admin
       .from("businesses")
       .select("stripe_connected_account_id, stripe_charges_enabled")
-      .eq("name", "EK-Pousser_D")
+      .eq("slug", PILOT_SLUG)
       .is("deleted_at", null)
       .maybeSingle();
     if (!ekConnect?.stripe_connected_account_id || !ekConnect.stripe_charges_enabled) {
@@ -520,7 +522,7 @@ async function main() {
     .order("name", { ascending: true });
 
   const existing = (census ?? []).filter((row) => !isEnforcementTestShop(row));
-  const ek = existing.find((row) => row.name === "EK-Pousser_D");
+  const ek = existing.find((row) => row.slug === PILOT_SLUG);
   const blocked = existing.filter((row) => !canAcceptOrders(row));
   const missingCustomer = existing.filter((row) => !row.stripe_customer_id);
   const ekOk =
@@ -530,7 +532,7 @@ async function main() {
     ek.stripe_subscription_status === "trialing" &&
     canAcceptOrders(ek);
   record(
-    "1a. EK-Pousser_D has a real trialing Stripe subscription; canAcceptOrders is true",
+    `1a. ${PILOT_SLUG} has a real trialing Stripe subscription; canAcceptOrders is true`,
     ekOk,
     `cus=${ek?.stripe_customer_id ?? "null"} sub=${ek?.stripe_subscription_id ?? "null"} status=${ek?.stripe_subscription_status ?? "null"} trial_ends_at=${ek?.trial_ends_at ?? "null"}`,
   );
@@ -638,7 +640,7 @@ async function main() {
   const { data: ekBiz } = await admin
     .from("businesses")
     .select("id, whatsapp_phone_e164")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
   const ekPhone = ekBiz?.whatsapp_phone_e164 ?? null;
   const testPhone = seller.business.whatsapp_phone_e164;
@@ -805,7 +807,7 @@ async function main() {
   }
   const ekDash = await fetchHtml("/dashboard/orders", await mintCookies(EK_EMAIL));
   record(
-    "5. Trialing EK-Pousser_D still shows catalog, accepts checkout, and has no paused banner",
+    `5. Trialing ${PILOT_SLUG} still shows catalog, accepts checkout, and has no paused banner`,
     ekOk &&
       ekCatalog &&
       ekCheckout.status === 200 &&

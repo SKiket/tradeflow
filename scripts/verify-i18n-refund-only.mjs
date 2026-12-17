@@ -6,6 +6,7 @@ import { createHmac } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import {
+  PILOT_SLUG,
   createAdmin,
   deleteOrdersByIds,
   ensureSeedCatalog,
@@ -77,7 +78,7 @@ async function main() {
   const { data: business } = await admin
     .from("businesses")
     .select("id, owner_user_id, stripe_connected_account_id")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .single();
   const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);
   const token = await signIn(owner.user.email);

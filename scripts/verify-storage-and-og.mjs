@@ -18,9 +18,10 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import {
-  ensureIsolationTenantA,
-  deleteIsolationTenantA,
   ISOLATION_TENANT_A,
+  PILOT_SLUG,
+  deleteIsolationTenantA,
+  ensureIsolationTenantA,
 } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -214,11 +215,11 @@ async function main() {
   const { data: ek, error: ekError } = await admin
     .from("businesses")
     .select("id, slug, name, logo_url, banner_url, bio")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .is("deleted_at", null)
     .maybeSingle();
   if (ekError) throw new Error(ekError.message);
-  if (!ek) throw new Error("EK-Pousser_D not found");
+  if (!ek) throw new Error(`${PILOT_SLUG} not found`);
 
   const { data: mug, error: mugError } = await admin
     .from("products")

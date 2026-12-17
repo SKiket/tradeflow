@@ -12,6 +12,8 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import Stripe from "stripe";
 import { createClient } from "@supabase/supabase-js";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -106,7 +108,7 @@ async function main() {
   const { data: pilot } = await admin
     .from("businesses")
     .select("stripe_connected_account_id, stripe_transfers_capability_active")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
 
   if (pilot?.stripe_connected_account_id) {

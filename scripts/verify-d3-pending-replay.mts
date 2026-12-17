@@ -16,6 +16,8 @@ import {
 import { runPendingReplay } from "../src/lib/cron/pending-replay.ts";
 import { createDraftOrderFromParse } from "../src/lib/orders/create-draft-order.ts";
 import { pauseAiUntil } from "../src/lib/inbox/ai-pause.ts";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 function loadEnv() {
@@ -63,7 +65,7 @@ async function main() {
   const { data: business } = await admin
     .from("businesses")
     .select("id")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .single();
   if (!business) throw new Error("business missing");
 

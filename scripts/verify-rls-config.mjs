@@ -10,9 +10,10 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync, unlinkSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const PILOT_SLUG = "ek-pousserd";
 
 function loadEnv() {
   const envPath = resolve(root, ".env.local");

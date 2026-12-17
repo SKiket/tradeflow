@@ -1,6 +1,6 @@
 /**
  * Step 24d — inventory movement history.
- * Own tagged shops; never touches ek-pousserd.
+ * Own tagged shops; never touches PILOT_SLUG.
  *
  *   node scripts/verify-inventory-history.mjs
  */

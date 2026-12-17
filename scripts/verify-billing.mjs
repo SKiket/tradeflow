@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
+import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -213,7 +215,7 @@ async function provisionSeller(label) {
     const { data: ekConnect } = await admin
       .from("businesses")
       .select("stripe_connected_account_id, stripe_charges_enabled")
-      .eq("name", "EK-Pousser_D")
+      .eq("slug", PILOT_SLUG)
       .is("deleted_at", null)
       .maybeSingle();
     if (!ekConnect?.stripe_connected_account_id || !ekConnect.stripe_charges_enabled) {
@@ -587,7 +589,7 @@ async function main() {
     .select(
       "id, slug, name, stripe_customer_id, stripe_subscription_id, stripe_subscription_status, trial_ends_at",
     )
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .is("deleted_at", null)
     .maybeSingle();
   const ekToken = ek ? await signIn("sgkiket@gmail.com") : null;
@@ -630,7 +632,7 @@ async function main() {
     ekStorefront.status === 200 &&
     !ekStoreHtml.includes("stripe_customer_id");
   record(
-    "6. EK-Pousser_D settings/catalog/portal do not throw (Customer optional)",
+    `6. ${PILOT_SLUG} settings/catalog/portal do not throw (Customer optional)`,
     ekGraceful,
     `customer=${ek?.stripe_customer_id ?? "null"} status=${ek?.stripe_subscription_status ?? "null"} portal=${ekPortal.status} ${ekPortal.json.error ?? ""} settings=${ekSettings?.status} storefront=${ekStorefront?.status}`,
   );

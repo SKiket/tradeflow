@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import {
+  PILOT_SLUG,
   cleanBuyerOrders,
   createAdmin,
   ensureSeedCatalog,
@@ -258,10 +259,10 @@ async function main() {
   const { data: business, error } = await admin
     .from("businesses")
     .select("id, slug, name")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .is("deleted_at", null)
     .maybeSingle();
-  if (error || !business) throw new Error("EK-Pousser_D not found");
+  if (error || !business) throw new Error(`${PILOT_SLUG} not found`);
 
   let exitCode = 1;
   try {

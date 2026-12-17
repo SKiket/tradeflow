@@ -1,16 +1,18 @@
 /**
  * Moves the Twilio WhatsApp sandbox number mapping to a target business by
- * name. Clears it from any other business first (the column has a unique
- * index). Run: node scripts/set-whatsapp-number.mjs "EK-Pousser_D"
+ * slug. Clears it from any other business first (the column has a unique
+ * index). Run: node scripts/set-whatsapp-number.mjs [slug]
+ * Default slug: PILOT_SLUG from verify-harness.
  */
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SANDBOX_NUMBER = "+14155238886";
-const TARGET_NAME = process.argv[2] ?? "EK-Pousser_D";
+const TARGET_SLUG = process.argv[2] ?? PILOT_SLUG;
 
 function loadEnv() {
   const env = {};
@@ -32,12 +34,12 @@ const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_RO
 async function main() {
   const { data: target, error } = await admin
     .from("businesses")
-    .select("id, name")
-    .eq("name", TARGET_NAME)
+    .select("id, name, slug")
+    .eq("slug", TARGET_SLUG)
     .is("deleted_at", null)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  if (!target) throw new Error(`No business named "${TARGET_NAME}"`);
+  if (!target) throw new Error(`No business with slug "${TARGET_SLUG}"`);
 
   // Clear the number from any business currently holding it.
   const { data: cleared } = await admin

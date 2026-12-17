@@ -2,7 +2,7 @@
  * Leftover guard for verify-all. NEVER deletes anything.
  *
  * Fails if:
- *  - any business slug is outside the allow-list (ek-pousserd)
+ *  - any business slug is outside the allow-list (PILOT_SLUG)
  *  - any order/customer/message still belongs to a non-allow-list business
  *  - any new verify-pattern order on the pilot was created during this suite run
  *    (VERIFY_SUITE_STARTED_AT) — older pilot leftovers are printed only
@@ -13,7 +13,7 @@ import { createAdmin, loadVerifyEnv, PILOT_SLUG } from "./lib/verify-harness.mjs
 
 loadVerifyEnv();
 const admin = createAdmin();
-const ALLOWED = new Set([PILOT_SLUG, "ek-pousserd"]);
+const ALLOWED = new Set([PILOT_SLUG]);
 const suiteStarted =
   process.env.VERIFY_SUITE_STARTED_AT ||
   new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -125,7 +125,7 @@ async function main() {
 
   // Fail on leftover shops / their rows. Pilot verify-like orders are printed
   // for owner approval (never auto-deleted); new-this-suite rows are a soft
-  // signal until WA/E2E scripts stop writing to ek-pousserd.
+  // signal until WA/E2E scripts stop writing to PILOT_SLUG.
   const failed =
     extras.length > 0 ||
     orphanOrders > 0 ||

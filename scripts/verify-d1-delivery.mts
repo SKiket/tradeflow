@@ -18,6 +18,8 @@ import {
   maybeUpdatePreferredLanguage,
 } from "../src/lib/i18n/language.ts";
 import { createDraftOrderFromParse } from "../src/lib/orders/create-draft-order.ts";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -80,9 +82,9 @@ async function main() {
   const { data: business } = await admin
     .from("businesses")
     .select("id, whatsapp_phone_e164")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .single();
-  if (!business) throw new Error("EK-Pousser_D not found");
+  if (!business) throw new Error(`${PILOT_SLUG} not found`);
 
   const TEST_PHONE = "+447700900301";
   let { data: customer } = await admin

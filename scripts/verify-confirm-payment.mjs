@@ -1,7 +1,7 @@
 /**
  * Verifies Step 10: affirmative reply → stock reservation + Stripe Checkout.
  *
- * TODO(#1): EK-Pousser_D may be pointed at acct_1TsMgBDC7YC3it12 (test account)
+ * TODO(#1): PILOT_NAME may be pointed at acct_1TsMgBDC7YC3it12 (test account)
  * instead of its real Express account acct_1TsNYxRX0cdBHUMf when charges are
  * disabled — https://github.com/SKiket/tradeflow/issues/1
  *
@@ -20,6 +20,8 @@ import { createHmac } from "node:crypto";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  PILOT_NAME,
+  PILOT_SLUG,
   cleanBuyerOrders,
   cleanPendingDrafts,
   createAdmin,
@@ -168,9 +170,9 @@ async function main() {
     .select(
       "id, name, whatsapp_phone_e164, stripe_connected_account_id, stripe_charges_enabled",
     )
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
-  if (!business) throw new Error("EK-Pousser_D not found");
+  if (!business) throw new Error(`${PILOT_SLUG} not found`);
   if (!business.stripe_connected_account_id || !business.stripe_charges_enabled) {
     throw new Error("Business Stripe Connect not ready");
   }

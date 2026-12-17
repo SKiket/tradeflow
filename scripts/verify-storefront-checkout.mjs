@@ -1,6 +1,6 @@
 /**
  * Verifies structured storefront checkout (web cart, no order_parse) on an
- * isolated tagged shop (never ek-pousserd):
+ * isolated tagged shop (never PILOT_SLUG):
  *   1. Two-product cart → AWAITING_PAYMENT + reservation + Stripe Checkout URL
  *   2. Payment webhook → PAID, stock decremented, WhatsApp to form phone + tracking link
  *   3. Out-of-stock item → clean 409, no order created
@@ -264,7 +264,7 @@ function extractWaMeHrefs(html) {
 
 async function main() {
   console.log(`runId=${runId} tag=${tag} BASE=${BASE}`);
-  console.log("(isolated shop — never ek-pousserd)");
+  console.log(`(isolated shop — never ${PILOT_SLUG})`);
   let shop = null;
   try {
   shop = await createTaggedCheckoutShop();

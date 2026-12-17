@@ -19,6 +19,7 @@ import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import {
+  PILOT_SLUG,
   cleanBuyerOrders,
   loadVerifyEnv,
   newRunId,
@@ -170,13 +171,13 @@ async function main() {
   const { data: business } = await admin
     .from("businesses")
     .select("id, name, whatsapp_phone_e164, stripe_charges_enabled")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
   if (!business?.stripe_charges_enabled) {
-    throw new Error("EK-Pousser_D Stripe not charge-ready");
+    throw new Error(`${PILOT_SLUG} Stripe not charge-ready`);
   }
   if (business.whatsapp_phone_e164 !== SANDBOX_NUMBER) {
-    throw new Error("Sandbox number not mapped to EK-Pousser_D");
+    throw new Error(`Sandbox number not mapped to ${PILOT_SLUG}`);
   }
   businessId = business.id;
 

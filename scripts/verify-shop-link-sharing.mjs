@@ -1,6 +1,6 @@
 /**
  * Step 24g — shop/product link sharing in WhatsApp replies.
- * Own tagged shops; mocked AI + Twilio dry-run; never touches ek-pousserd.
+ * Own tagged shops; mocked AI + Twilio dry-run; never touches PILOT_SLUG.
  *
  *   node scripts/verify-shop-link-sharing.mjs
  */

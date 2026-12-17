@@ -1,6 +1,6 @@
 /**
  * Step 24b — seller Performance page.
- * Own tagged shops only; never touches ek-pousserd.
+ * Own tagged shops only; never touches PILOT_SLUG.
  *
  *   node scripts/verify-seller-performance.mjs
  */

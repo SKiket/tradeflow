@@ -13,6 +13,8 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -251,10 +253,10 @@ async function main() {
   const { data: ek } = await admin
     .from("businesses")
     .select("id, slug, name")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .is("deleted_at", null)
     .maybeSingle();
-  if (!ek) throw new Error("EK-Pousser_D not found");
+  if (!ek) throw new Error(`${PILOT_SLUG} not found`);
 
   const createdIds = [];
   const tenantIds = [];

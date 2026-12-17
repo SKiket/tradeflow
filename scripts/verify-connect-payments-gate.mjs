@@ -4,6 +4,7 @@
  */
 import { canTakeCardPayments } from "../src/lib/stripe/connect-capabilities.ts";
 import {
+  PILOT_SLUG,
   cleanBuyerOrders,
   createAdmin,
   ensureSeedCatalog,
@@ -93,7 +94,7 @@ async function main() {
     .select(
       "id, stripe_connected_account_id, stripe_charges_enabled, stripe_transfers_capability_active",
     )
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
   if (!business) throw new Error("pilot missing");
 

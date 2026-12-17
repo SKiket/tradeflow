@@ -1,11 +1,11 @@
 /**
  * Verifies the seller inbox, unmatched-order seller notify, and AI preview sandbox.
  *
- *  1. Inbox lists real EK-Pousser_D threads with previews/timestamps (RLS)
+ *  1. Inbox lists real PILOT_NAME threads with previews/timestamps (RLS)
  *  2. Thread history includes a stored ai_parse_result classification
  *  3. Unmatched order attempt notifies the seller and shows in the inbox
  *  4. Preview tool returns live AI output without writing messages or sending Twilio
- *  5. Other tenant cannot see EK-Pousser_D threads; preview is catalog-scoped
+ *  5. Other tenant cannot see PILOT_NAME threads; preview is catalog-scoped
  *
  * Requires Next.js dev server. Run:
  *   node scripts/verify-inbox.mjs
@@ -15,6 +15,8 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -148,9 +150,9 @@ async function main() {
   const { data: business } = await admin
     .from("businesses")
     .select("id, name, owner_user_id, seller_whatsapp_phone_e164")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
-  if (!business) throw new Error("EK-Pousser_D not found");
+  if (!business) throw new Error(`${PILOT_SLUG} not found`);
 
   const previousSellerPhone = business.seller_whatsapp_phone_e164;
   await admin

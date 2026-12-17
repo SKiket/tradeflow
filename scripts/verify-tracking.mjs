@@ -15,6 +15,8 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -144,10 +146,10 @@ async function main() {
   const { data: ek } = await admin
     .from("businesses")
     .select("id, name")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .is("deleted_at", null)
     .maybeSingle();
-  if (!ek) throw new Error("EK-Pousser_D not found");
+  if (!ek) throw new Error(`${PILOT_SLUG} not found`);
 
   const { data: dispatched } = await admin
     .from("orders")
@@ -176,7 +178,7 @@ async function main() {
         .maybeSingle();
 
   const primary = dispatched ?? anyEk;
-  if (!primary) throw new Error("No EK-Pousser_D orders found");
+  if (!primary) throw new Error(`No ${PILOT_SLUG} orders found`);
 
   const { data: customer } = await admin
     .from("customers")

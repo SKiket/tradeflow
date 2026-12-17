@@ -6,7 +6,7 @@
  *   node scripts/verify-all.mjs --baseline
  *   node scripts/verify-all.mjs --strict-known
  *
- * Seeds EK-Pousser_D first. Forces TWILIO_DRY_RUN=true for child scripts.
+ * Seeds PILOT_NAME first. Forces TWILIO_DRY_RUN=true for child scripts.
  * The Next.js server must also have TWILIO_DRY_RUN=true (see README).
  * Known failures (scripts/KNOWN_FAILURES.md) are reported as KNOWN.
  */
@@ -14,6 +14,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -280,7 +282,7 @@ if (baseline) {
 }
 
 // --- Leftover guard (never deletes) ---
-const ALLOWED_BUSINESS_SLUGS = new Set(["ek-pousserd"]);
+const ALLOWED_BUSINESS_SLUGS = new Set([PILOT_SLUG]);
 const leftoverGuard = spawnSync(
   process.execPath,
   ["scripts/check-verify-leftovers.mjs"],

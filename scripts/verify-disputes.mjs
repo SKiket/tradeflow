@@ -143,6 +143,8 @@ async function verifyUnmatchedSentryGating() {
     tmp,
     `
 import {
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+
   reportUnmatchedDisputeOrder,
   UNMATCHED_DISPUTE_ORDER_MESSAGE,
 } from "../src/lib/disputes/unmatched-order-report.ts";
@@ -398,7 +400,7 @@ async function main() {
     .select(
       "id, name, owner_user_id, stripe_connected_account_id, stripe_charges_enabled, returns_policy_text",
     )
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
   if (!business?.stripe_charges_enabled) {
     throw new Error("Business Stripe not charge-ready");

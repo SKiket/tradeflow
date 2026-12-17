@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import {
+  PILOT_SLUG,
   createAdmin,
   deleteOrdersByIds,
   ensureSeedCatalog,
@@ -250,7 +251,7 @@ async function main() {
   const { data: business } = await admin
     .from("businesses")
     .select("id, name, owner_user_id, stripe_connected_account_id, stripe_charges_enabled")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
   if (!business?.stripe_charges_enabled) {
     throw new Error("Business Stripe not charge-ready");

@@ -22,6 +22,8 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -416,11 +418,11 @@ async function main() {
     .select(
       "id, name, owner_user_id, whatsapp_phone_e164, return_window_days, seller_whatsapp_phone_e164, stripe_connected_account_id",
     )
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
-  if (!business) throw new Error("EK-Pousser_D not found");
+  if (!business) throw new Error(`${PILOT_SLUG} not found`);
   if (business.whatsapp_phone_e164 !== SANDBOX_NUMBER) {
-    throw new Error("Sandbox number not mapped to EK-Pousser_D");
+    throw new Error(`Sandbox number not mapped to ${PILOT_SLUG}`);
   }
 
   const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);

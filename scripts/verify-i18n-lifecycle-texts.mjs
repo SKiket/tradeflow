@@ -10,6 +10,8 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
+import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -292,11 +294,11 @@ async function main() {
     .select(
       "id, name, owner_user_id, stripe_connected_account_id, stripe_charges_enabled, returns_policy_text, whatsapp_phone_e164",
     )
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
-  if (!business) throw new Error("EK-Pousser_D not found");
+  if (!business) throw new Error(`${PILOT_SLUG} not found`);
   if (business.whatsapp_phone_e164 !== SANDBOX) {
-    throw new Error("Sandbox not mapped to EK-Pousser_D");
+    throw new Error(`Sandbox not mapped to ${PILOT_SLUG}`);
   }
 
   const priorPolicy = business.returns_policy_text;

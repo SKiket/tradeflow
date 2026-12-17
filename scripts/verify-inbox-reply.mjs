@@ -7,7 +7,7 @@
  *  3. Resume AI clears the flag; a clear order inbound creates a normal draft
  *  4. A further manual reply extends the pause 24h from that send
  *  5. Inbox list data distinguishes paused vs AI-covered threads
- *  6. Other tenant cannot see or reply in EK-Pousser_D threads
+ *  6. Other tenant cannot see or reply in PILOT_NAME threads
  *
  * Uses the sandbox-joined buyer phone so the reply is a real WhatsApp send.
  * Always resumes AI in finally so we don't leave the live buyer paused.
@@ -20,6 +20,8 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -161,9 +163,9 @@ async function main() {
   const { data: business } = await admin
     .from("businesses")
     .select("id, name, owner_user_id")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
-  if (!business) throw new Error("EK-Pousser_D not found");
+  if (!business) throw new Error(`${PILOT_SLUG} not found`);
 
   const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);
   const ownerEmail = owner?.user?.email;
@@ -430,7 +432,7 @@ async function main() {
       otherReply.status === 404 &&
       otherResume.status === 404;
     record(
-      "6. Other tenant cannot see or reply in EK-Pousser_D threads",
+      `6. Other tenant cannot see or reply in ${PILOT_SLUG} threads`,
       test6Pass,
       `leaked=${(leaked ?? []).length} reply=${otherReply.status} resume=${otherResume.status}`,
     );

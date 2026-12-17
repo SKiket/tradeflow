@@ -1,17 +1,22 @@
 /**
- * List and delete leftover verify/test rows. Never touches pilot shop EK-Pousser_D
+ * List and delete leftover verify/test rows. Never touches pilot shop PILOT_NAME
  * or businesses without a test marker.
  *
  *   node scripts/cleanup-verify-leftovers.mjs           # list only
  *   node scripts/cleanup-verify-leftovers.mjs --delete  # delete listed rows
  */
-import { createAdmin, loadVerifyEnv } from "./lib/verify-harness.mjs";
+import {
+  PILOT_NAME,
+  PILOT_SLUG,
+  createAdmin,
+  loadVerifyEnv,
+} from "./lib/verify-harness.mjs";
 
 loadVerifyEnv();
 const admin = createAdmin();
 const doDelete = process.argv.includes("--delete");
 
-const PILOT_NAMES = new Set(["EK-Pousser_D"]);
+const PILOT_NAMES = new Set([PILOT_NAME]);
 const TEST_SLUG_RE =
   /^(pk-|pd-|desc-|csv-|vf-|test-|tmp-|multi-|bill-|billing-|rls-|imp-|ag-|gate-|conn-|wa-|tenant-a$|tenant-b$|inbox-other-|step19-)/i;
 const TEST_NAME_RE =
@@ -61,7 +66,7 @@ async function main() {
   const { data: pilot } = await admin
     .from("businesses")
     .select("id")
-    .eq("name", "EK-Pousser_D")
+    .eq("slug", PILOT_SLUG)
     .maybeSingle();
 
   let orphanPending = [];
