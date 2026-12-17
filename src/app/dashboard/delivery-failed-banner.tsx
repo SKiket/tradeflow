@@ -46,10 +46,10 @@ export function DeliveryFailedBanner({
   return (
     <div
       role="alert"
-      className="border-b border-red-800/50 bg-red-600 px-4 py-3 text-white md:px-6"
+      className="border-b border-[var(--tf-border)] border-l-4 border-l-[var(--tf-status-danger)] bg-tradeflow-status-danger px-4 py-3 text-tradeflow-status-danger-text md:px-6"
     >
       <p className="text-sm font-semibold tracking-tight">{label}</p>
-      <p className="mt-1 text-sm text-red-50">
+      <p className="mt-1 text-sm text-[var(--tf-text-primary)]">
         {latestErrorText ? `Latest: ${latestErrorText}. ` : null}
         Buyers may be waiting — check the Inbox for messages marked
         &ldquo;Not delivered&rdquo;, &ldquo;Expired&rdquo;, or
@@ -59,7 +59,7 @@ export function DeliveryFailedBanner({
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Link
           href="/dashboard/inbox"
-          className="inline-flex h-9 items-center rounded-lg bg-white px-3 text-sm font-semibold text-red-700"
+          className="inline-flex h-9 items-center rounded-lg bg-[var(--copalla-navy)] px-3 text-sm font-semibold text-[var(--copalla-white)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)] focus-visible:ring-offset-2"
         >
           Open Inbox
         </Link>
@@ -67,12 +67,14 @@ export function DeliveryFailedBanner({
           type="button"
           onClick={() => void dismiss()}
           disabled={pending}
-          className="inline-flex h-9 items-center rounded-lg border border-white/70 px-3 text-sm font-medium text-white disabled:opacity-60"
+          className="inline-flex h-9 items-center rounded-lg border border-tradeflow-status-danger-border bg-[var(--tf-bg-surface)] px-3 text-sm font-medium text-tradeflow-status-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)] focus-visible:ring-offset-2 disabled:opacity-60"
         >
           {pending ? "Dismissing…" : "Dismiss"}
         </button>
       </div>
-      {error ? <p className="mt-2 text-sm text-red-100">{error}</p> : null}
+      {error ? (
+        <p className="mt-2 text-sm text-tradeflow-status-danger-text">{error}</p>
+      ) : null}
     </div>
   );
 }

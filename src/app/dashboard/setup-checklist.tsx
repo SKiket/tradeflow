@@ -18,14 +18,14 @@ export function SetupChecklist({ progress }: { progress: SetupProgress }) {
   return (
     <section
       data-setup-checklist=""
-      className="mb-6 rounded-xl border bg-muted/20 p-4"
+      className="mb-6 rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4"
     >
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
             Finish setting up your shop
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
             {done} of {total} done. WhatsApp connection will open after platform
             rollout — it is not required to finish this list.
           </p>
@@ -38,9 +38,12 @@ export function SetupChecklist({ progress }: { progress: SetupProgress }) {
               <span
                 className={cn(
                   "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full",
-                  item.state === "complete" && "bg-emerald-100 text-emerald-950",
-                  item.state === "incomplete" && "bg-muted text-muted-foreground",
-                  item.state === "pending" && "bg-amber-100 text-amber-950",
+                  item.state === "complete" &&
+                    "bg-tradeflow-status-success text-tradeflow-status-success-text",
+                  item.state === "incomplete" &&
+                    "bg-tradeflow-status-neutral text-tradeflow-status-neutral-text",
+                  item.state === "pending" &&
+                    "bg-tradeflow-status-warning text-tradeflow-status-warning-text",
                 )}
               >
                 {item.state === "complete" ? (
@@ -54,13 +57,13 @@ export function SetupChecklist({ progress }: { progress: SetupProgress }) {
               <span className="min-w-0">
                 <span
                   className={cn(
-                    "block text-sm font-medium",
-                    item.state === "complete" && "text-muted-foreground",
+                    "block text-sm font-medium text-[var(--tf-text-primary)]",
+                    item.state === "complete" && "text-[var(--tf-text-secondary)]",
                   )}
                 >
                   {item.label}
                 </span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">
+                <span className="mt-0.5 block text-xs text-[var(--tf-text-muted)]">
                   {item.detail}
                 </span>
               </span>
@@ -76,7 +79,7 @@ export function SetupChecklist({ progress }: { progress: SetupProgress }) {
               {item.state === "incomplete" && item.href ? (
                 <Link
                   href={item.href}
-                  className="block rounded-lg px-2 py-2 hover:bg-muted/60"
+                  className="block rounded-lg px-2 py-2 hover:bg-[var(--tf-bg-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
                 >
                   {row}
                 </Link>

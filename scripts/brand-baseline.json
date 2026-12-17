@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-17T21:03:02.462Z",
-  "total": 162,
+  "generatedAt": "2026-12-17T21:12:26.893Z",
+  "total": 119,
   "categories": {
     "hex": 10,
     "name": 15,
-    "twPalette": 40,
-    "statusColours": 97,
+    "twPalette": 34,
+    "statusColours": 60,
     "twArbitrary": 0
   },
   "zones": {
@@ -20,19 +20,17 @@
     "B": {
       "hex": 10,
       "name": 15,
-      "twPalette": 40,
-      "statusColours": 97,
+      "twPalette": 34,
+      "statusColours": 60,
       "twArbitrary": 0,
-      "total": 162
+      "total": 119
     }
   },
   "files": {
     "src/app/api/onboarding/stripe-connect/route.ts": 1,
     "src/app/api/storefront/checkout/route.ts": 1,
     "src/app/dashboard/analytics/page.tsx": 5,
-    "src/app/dashboard/billing-paused-banner.tsx": 8,
     "src/app/dashboard/customers/page.tsx": 4,
-    "src/app/dashboard/delivery-failed-banner.tsx": 5,
     "src/app/dashboard/disputes/[disputeId]/dispute-actions.tsx": 1,
     "src/app/dashboard/disputes/[disputeId]/dispute-resolution.tsx": 4,
     "src/app/dashboard/disputes/[disputeId]/page.tsx": 6,
@@ -40,20 +38,15 @@
     "src/app/dashboard/inbox/preview/page.tsx": 3,
     "src/app/dashboard/inbox/[threadId]/page.tsx": 8,
     "src/app/dashboard/inbox/[threadId]/thread-reply.tsx": 6,
-    "src/app/dashboard/open-disputes-banner.tsx": 6,
     "src/app/dashboard/orders/[orderId]/order-actions.tsx": 7,
     "src/app/dashboard/orders/[orderId]/page.tsx": 14,
-    "src/app/dashboard/payments-setup-banner.tsx": 4,
-    "src/app/dashboard/pending-replay-banner.tsx": 5,
     "src/app/dashboard/performance/page.tsx": 2,
     "src/app/dashboard/products/active-toggle.tsx": 4,
     "src/app/dashboard/products/import/import-form.tsx": 2,
     "src/app/dashboard/products/products-list.tsx": 5,
     "src/app/dashboard/products/stock-history.tsx": 2,
-    "src/app/dashboard/seller-attention-panel.tsx": 11,
     "src/app/dashboard/settings/settings-form.tsx": 6,
     "src/app/dashboard/settings/your-data-section.tsx": 2,
-    "src/app/dashboard/setup-checklist.tsx": 4,
     "src/app/dashboard/share/share-client.tsx": 7,
     "src/app/global-error.tsx": 4,
     "src/app/globals.css": 2,

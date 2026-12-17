@@ -5,15 +5,15 @@ export function PaymentsSetupBanner() {
   return (
     <div
       role="status"
-      className="border-b border-sky-800/30 bg-sky-50 px-4 py-3 text-sky-950 md:px-6"
+      className="border-b border-[var(--tf-border)] border-l-4 border-l-[var(--copalla-amber)] bg-tradeflow-status-warning px-4 py-3 text-tradeflow-status-warning-text md:px-6"
     >
       <p className="text-sm font-semibold">Finish your payment setup</p>
-      <p className="mt-1 text-sm text-sky-900/90">
+      <p className="mt-1 text-sm text-[var(--tf-text-primary)]">
         Buyers cannot pay by card until Stripe charges and transfers are
         enabled.{" "}
         <Link
           href="/dashboard/settings#stripe"
-          className="font-medium underline underline-offset-2"
+          className="font-medium text-[var(--copalla-navy)] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
         >
           Continue Stripe onboarding
         </Link>

@@ -11,17 +11,17 @@ export function PendingReplayBanner({ count }: { count: number }) {
   return (
     <div
       role="alert"
-      className="border-b border-amber-900/40 bg-amber-500 px-4 py-3 text-amber-950 md:px-6"
+      className="border-b border-[var(--tf-border)] border-l-4 border-l-[var(--copalla-amber)] bg-tradeflow-status-warning px-4 py-3 text-tradeflow-status-warning-text md:px-6"
     >
       <p className="text-sm font-semibold tracking-tight">{label}</p>
-      <p className="mt-1 text-sm">
+      <p className="mt-1 text-sm text-[var(--tf-text-primary)]">
         These WhatsApp messages could not be answered (often a send limit).
         Jelillow will retry automatically — open the Inbox to review.
       </p>
       <div className="mt-3">
         <Link
           href="/dashboard/inbox"
-          className="inline-flex h-9 items-center rounded-lg bg-amber-950 px-3 text-sm font-semibold text-amber-50"
+          className="inline-flex h-9 items-center rounded-lg bg-[var(--copalla-navy)] px-3 text-sm font-semibold text-[var(--copalla-white)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)] focus-visible:ring-offset-2"
         >
           Open Inbox
         </Link>
