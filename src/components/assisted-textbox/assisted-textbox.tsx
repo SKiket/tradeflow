@@ -38,6 +38,11 @@ type SuggestionState = {
   history: string[];
 };
 
+const BTN_PRIMARY =
+  "bg-[var(--copalla-navy)] text-[var(--copalla-white)] hover:bg-[var(--copalla-navy-deep)] focus-visible:border-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
+const BTN_SECONDARY =
+  "border-[var(--tf-border)] bg-[var(--tf-bg-surface)] text-[var(--copalla-navy)] hover:bg-[var(--tf-bg-page)] hover:text-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
+
 export function AssistedTextbox(props: AssistedTextboxProps) {
   const copy = assistUiCopy(props.uiLang);
   const [pending, setPending] = useState<"polish" | "draft" | null>(null);
@@ -142,7 +147,7 @@ export function AssistedTextbox(props: AssistedTextboxProps) {
   }
 
   return (
-    <div className="space-y-3" data-tf-assisted-textbox data-context={props.contextType}>
+    <div className="space-y-3 text-[var(--tf-text-primary)]" data-tf-assisted-textbox data-context={props.contextType}>
       <textarea
         id={props.id}
         value={props.value}
@@ -150,7 +155,7 @@ export function AssistedTextbox(props: AssistedTextboxProps) {
         rows={props.rows ?? 3}
         disabled={props.disabled || Boolean(pending)}
         required
-        className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="w-full rounded-lg border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-[var(--copalla-navy)] focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
         placeholder={props.placeholder}
       />
 
@@ -159,6 +164,7 @@ export function AssistedTextbox(props: AssistedTextboxProps) {
           type="button"
           variant="outline"
           size="sm"
+          className={BTN_SECONDARY}
           disabled={props.disabled || Boolean(pending) || !props.value.trim()}
           onClick={() => void runAssist("polish")}
           data-tf-assist-polish
@@ -169,6 +175,7 @@ export function AssistedTextbox(props: AssistedTextboxProps) {
           type="button"
           variant={props.sellerNeeded ? "default" : "outline"}
           size="sm"
+          className={props.sellerNeeded ? BTN_PRIMARY : BTN_SECONDARY}
           disabled={props.disabled || Boolean(pending)}
           onClick={() => void runAssist("draft")}
           data-tf-assist-draft
@@ -178,52 +185,66 @@ export function AssistedTextbox(props: AssistedTextboxProps) {
       </div>
 
       {error ? (
-        <p className="text-sm text-muted-foreground" data-tf-assist-error>
+        <p className="text-sm text-[var(--tf-text-secondary)]" data-tf-assist-error>
           {error}
         </p>
       ) : null}
 
       {blocked ? (
-        <p className="text-sm text-amber-800" data-tf-assist-placeholders>
+        <p className="text-sm text-tradeflow-status-warning-text" data-tf-assist-placeholders>
           {copy.placeholderHint}
         </p>
       ) : null}
 
       {suggestion ? (
         <div
-          className="space-y-2 rounded-lg border bg-muted/40 px-3 py-3"
+          className="space-y-2 rounded-lg border border-[var(--tf-border)] bg-[var(--tf-bg-page)] px-3 py-3"
           data-tf-assist-suggestion
         >
           {suggestion.translationLabel ? (
-            <p className="text-xs font-medium text-muted-foreground">
+            <p className="text-xs font-medium text-[var(--tf-text-secondary)]">
               {suggestion.translationLabel}
             </p>
           ) : null}
           <p className="whitespace-pre-wrap text-sm">{suggestion.text}</p>
           {suggestion.newDetails.length > 0 ? (
             <div
-              className="rounded-md border border-amber-200 bg-amber-50 px-2 py-2 text-xs text-amber-950"
+              className="rounded-md border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-2 py-2 text-xs text-tradeflow-status-warning-text"
               data-tf-assist-new-details
             >
               <p className="font-medium">{copy.checkDetails}</p>
               <ul className="mt-1 list-disc pl-4">
                 {suggestion.newDetails.map((hit, index) => (
                   <li key={`${hit.kind}-${hit.text}-${index}`}>
-                    <mark className="bg-amber-200 px-0.5">{hit.text}</mark>
-                    <span className="text-muted-foreground"> ({hit.kind})</span>
+                    <mark className="bg-[var(--tf-highlight-bg)] px-0.5 text-[var(--copalla-navy)]">
+                      {hit.text}
+                    </mark>
+                    <span className="text-[var(--tf-text-secondary)]"> ({hit.kind})</span>
                   </li>
                 ))}
               </ul>
             </div>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" onClick={useSuggestion}>
+            <Button type="button" size="sm" className={BTN_PRIMARY} onClick={useSuggestion}>
               {copy.useIt}
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={keepMine}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className={BTN_SECONDARY}
+              onClick={keepMine}
+            >
               {copy.keepMine}
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={undo}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="text-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]"
+              onClick={undo}
+            >
               {copy.undo}
             </Button>
           </div>

@@ -10,6 +10,11 @@ import { formatDateTime } from "@/lib/orders/display";
 const OUTSIDE_WINDOW_MESSAGE =
   "This may not deliver: the customer hasn't messaged in the last 24 hours and free-form replies can fail outside that window";
 
+const BTN_PRIMARY =
+  "bg-[var(--copalla-navy)] text-[var(--copalla-white)] hover:bg-[var(--copalla-navy-deep)] focus-visible:border-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
+const BTN_SECONDARY =
+  "border-[var(--tf-border)] bg-[var(--tf-bg-surface)] text-[var(--copalla-navy)] hover:bg-[var(--tf-bg-page)] hover:text-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
+
 function apiErrorMessage(json: unknown, status: number): string {
   if (json && typeof json === "object" && "error" in json) {
     const error = (json as { error: unknown }).error;
@@ -79,7 +84,10 @@ export function ThreadReplyForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3 rounded-xl border bg-card p-4">
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-3 rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 text-[var(--tf-text-primary)]"
+    >
       <label htmlFor="inbox-reply" className="text-sm font-medium">
         Reply
       </label>
@@ -98,15 +106,16 @@ export function ThreadReplyForm({
         onBlockSendChange={setPlaceholdersBlock}
       />
       {windowWarning ? (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+        <p className="rounded-lg border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-3 py-2 text-sm text-tradeflow-status-warning-text">
           {OUTSIDE_WINDOW_MESSAGE}
         </p>
       ) : null}
       {error ? (
-        <p className="text-sm text-destructive">{error}</p>
+        <p className="text-sm text-tradeflow-status-danger-text">{error}</p>
       ) : null}
       <Button
         type="submit"
+        className={BTN_PRIMARY}
         disabled={pending || !text.trim() || placeholdersBlock}
         data-tf-inbox-send
       >
@@ -154,17 +163,20 @@ export function ThreadAiPauseBanner({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3">
-      <p className="text-sm text-indigo-950">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-tradeflow-status-info-border bg-tradeflow-status-info px-4 py-3 text-tradeflow-status-info-text">
+      <p className="text-sm">
         AI replies paused until {formatDateTime(pausedUntil)} — you&apos;re
         handling this conversation.
       </p>
       <div className="flex items-center gap-2">
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        {error ? (
+          <p className="text-sm text-tradeflow-status-danger-text">{error}</p>
+        ) : null}
         <Button
           type="button"
           variant="outline"
           size="sm"
+          className={BTN_SECONDARY}
           disabled={pending}
           onClick={() => void resume()}
         >

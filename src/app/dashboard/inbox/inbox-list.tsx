@@ -41,10 +41,10 @@ export function InboxList({ threads }: { threads: InboxListRow[] }) {
 
   if (threads.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-muted/30 px-6 py-16 text-center">
-        <Inbox className="size-10 text-muted-foreground" />
+      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--tf-border)] bg-[var(--tf-bg-page)] px-6 py-16 text-center text-[var(--tf-text-primary)]">
+        <Inbox className="size-10 text-[var(--tf-text-muted)]" />
         <h2 className="mt-4 text-lg font-semibold">No conversations yet</h2>
-        <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+        <p className="mt-1 max-w-sm text-sm text-[var(--tf-text-secondary)]">
           When buyers message your shop WhatsApp, the full thread will appear
           here — including questions and order attempts that never became an
           order.
@@ -54,17 +54,17 @@ export function InboxList({ threads }: { threads: InboxListRow[] }) {
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 text-[var(--tf-text-primary)]">
       <div className="space-y-2 md:hidden">
         {threads.map((thread) => (
           <div
             key={thread.threadId}
-            className="rounded-xl border bg-card p-4 shadow-xs"
+            className="rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 shadow-xs"
           >
             <button
               type="button"
               onClick={() => router.push(`/dashboard/inbox/${thread.threadId}`)}
-              className="flex w-full flex-col gap-2 text-left"
+              className="flex w-full flex-col gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-sm font-semibold">
@@ -72,28 +72,28 @@ export function InboxList({ threads }: { threads: InboxListRow[] }) {
                 </span>
                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
                   {thread.aiPaused ? (
-                    <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-950 whitespace-nowrap">
+                    <span className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2 py-0.5 text-xs font-medium text-tradeflow-status-info-text whitespace-nowrap">
                       You&apos;re handling
                     </span>
                   ) : (
-                    <span className="inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-700 whitespace-nowrap">
+                    <span className="inline-flex items-center rounded-full border border-tradeflow-status-neutral-border bg-tradeflow-status-neutral px-2 py-0.5 text-xs font-medium text-tradeflow-status-neutral-text whitespace-nowrap">
                       AI covering
                     </span>
                   )}
                   <ThreadStatusBadge status={thread.status} />
                 </div>
               </div>
-              <p className="line-clamp-2 text-sm text-muted-foreground">
+              <p className="line-clamp-2 text-sm text-[var(--tf-text-secondary)]">
                 {thread.lastMessagePreview}
               </p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-[var(--tf-text-muted)]">
                 {formatDateTime(thread.lastMessageAt)}
               </p>
             </button>
             {thread.customerId ? (
               <Link
                 href={`/dashboard/customers/${thread.customerId}`}
-                className="mt-2 inline-block text-xs font-medium underline-offset-4 hover:underline"
+                className="mt-2 inline-block text-xs font-medium text-[var(--copalla-navy)] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
               >
                 View customer profile
               </Link>
@@ -102,9 +102,9 @@ export function InboxList({ threads }: { threads: InboxListRow[] }) {
         ))}
       </div>
 
-      <div className="hidden overflow-x-auto rounded-xl border md:block">
+      <div className="hidden overflow-x-auto rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] md:block">
         <table className="w-full text-sm">
-          <thead className="border-b bg-muted/40 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <thead className="border-b border-[var(--tf-border)] bg-[var(--tf-bg-page)] text-left text-xs font-medium uppercase tracking-wide text-[var(--tf-text-secondary)]">
             <tr>
               <th className="px-4 py-3">Customer</th>
               <th className="px-4 py-3">Last message</th>
@@ -118,7 +118,7 @@ export function InboxList({ threads }: { threads: InboxListRow[] }) {
               <tr
                 key={thread.threadId}
                 tabIndex={0}
-                className="cursor-pointer border-b last:border-b-0 hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
+                className="cursor-pointer border-b border-[var(--tf-border)] last:border-b-0 hover:bg-[var(--tf-bg-page)] focus-visible:bg-[var(--tf-bg-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--copalla-mint)]"
                 onClick={() =>
                   router.push(`/dashboard/inbox/${thread.threadId}`)
                 }
@@ -134,21 +134,21 @@ export function InboxList({ threads }: { threads: InboxListRow[] }) {
                     {thread.customerName || thread.customerPhone || "Unknown buyer"}
                   </p>
                   {thread.customerName && thread.customerPhone ? (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-[var(--tf-text-secondary)]">
                       {thread.customerPhone}
                     </p>
                   ) : null}
                   {thread.customerId ? (
                     <Link
                       href={`/dashboard/customers/${thread.customerId}`}
-                      className="mt-1 inline-block text-xs font-medium underline-offset-4 hover:underline"
+                      className="mt-1 inline-block text-xs font-medium text-[var(--copalla-navy)] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
                       onClick={(event) => event.stopPropagation()}
                     >
                       View profile
                     </Link>
                   ) : null}
                 </td>
-                <td className="max-w-md px-4 py-3 text-muted-foreground">
+                <td className="max-w-md px-4 py-3 text-[var(--tf-text-secondary)]">
                   <p className="line-clamp-2">{thread.lastMessagePreview}</p>
                 </td>
                 <td className="px-4 py-3">
@@ -156,14 +156,16 @@ export function InboxList({ threads }: { threads: InboxListRow[] }) {
                 </td>
                 <td className="px-4 py-3">
                   {thread.aiPaused ? (
-                    <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-950 whitespace-nowrap">
+                    <span className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2 py-0.5 text-xs font-medium text-tradeflow-status-info-text whitespace-nowrap">
                       You&apos;re handling
                     </span>
                   ) : (
-                    <span className="text-xs text-muted-foreground">AI covering</span>
+                    <span className="text-xs text-tradeflow-status-neutral-text">
+                      AI covering
+                    </span>
                   )}
                 </td>
-                <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                <td className="px-4 py-3 whitespace-nowrap text-[var(--tf-text-secondary)]">
                   {formatDateTime(thread.lastMessageAt)}
                 </td>
               </tr>

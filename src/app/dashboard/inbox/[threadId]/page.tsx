@@ -78,7 +78,7 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
     return (
       <div className="space-y-2">
         <h1 className="tf-page-heading">Conversation</h1>
-        <p className="text-sm text-destructive">
+        <p className="text-sm text-tradeflow-status-danger-text">
           Couldn&apos;t load this thread. {error.message}
         </p>
       </div>
@@ -148,11 +148,11 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6 text-[var(--tf-text-primary)]">
       <div>
         <Link
           href="/dashboard/inbox"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          className="inline-flex items-center gap-1 text-sm text-[var(--tf-text-secondary)] hover:text-[var(--tf-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
         >
           <ArrowLeft className="size-4" />
           Back to inbox
@@ -161,7 +161,7 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
           {firstCustomer?.name || firstCustomer?.phone_e164 || "Conversation"}
         </h1>
         {firstCustomer?.name && firstCustomer.phone_e164 ? (
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
             {firstCustomer.phone_e164}
           </p>
         ) : null}
@@ -169,7 +169,7 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
           <p className="mt-2">
             <Link
               href={`/dashboard/customers/${customerId}`}
-              className="text-sm font-medium underline-offset-4 hover:underline"
+              className="text-sm font-medium text-[var(--copalla-navy)] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
             >
               View customer profile
             </Link>
@@ -195,24 +195,26 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
             >
               <div
                 className={cn(
-                  "max-w-[85%] space-y-2 rounded-xl border px-4 py-3",
-                  inbound ? "bg-card" : "bg-muted/50",
+                  "max-w-[85%] space-y-2 rounded-xl border border-[var(--tf-border)] px-4 py-3",
+                  inbound
+                    ? "bg-[var(--tf-bg-surface)]"
+                    : "bg-[var(--tf-bg-page)]",
                 )}
               >
-                <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                <div className="flex items-center justify-between gap-3 text-xs text-[var(--tf-text-secondary)]">
                   <span className="font-medium">
                     {inbound ? "Buyer" : "Shop"}
                   </span>
                   <time>{formatDateTime(row.created_at as string)}</time>
                 </div>
                 {replay?.status === "pending" ? (
-                  <p className="text-xs font-semibold text-amber-800">
+                  <p className="text-xs font-semibold text-tradeflow-status-warning-text">
                     Waiting to retry
                     {replay.last_error ? `: ${replay.last_error}` : ""}
                   </p>
                 ) : null}
                 {replay?.status === "superseded" ? (
-                  <p className="text-xs font-semibold text-amber-800">
+                  <p className="text-xs font-semibold text-tradeflow-status-warning-text">
                     Replay cancelled
                     {replay.cancel_reason
                       ? `: ${replay.cancel_reason}`
@@ -220,7 +222,7 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
                   </p>
                 ) : null}
                 {replay?.status === "expired" ? (
-                  <p className="text-xs font-semibold text-red-700">
+                  <p className="text-xs font-semibold text-tradeflow-status-danger-text">
                     Replay expired
                     {replay.cancel_reason
                       ? `: ${replay.cancel_reason}`
@@ -229,7 +231,7 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
                 ) : null}
                 {row.source_kind === "voice_note" ? (
                   <div className="space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground">
+                    <p className="text-xs font-medium text-[var(--tf-text-secondary)]">
                       Voice note
                     </p>
                     <p className="whitespace-pre-wrap text-sm">
@@ -243,7 +245,7 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
                   </p>
                 )}
                 {!inbound && row.delivery_status === "failed" ? (
-                  <p className="text-xs font-semibold text-red-700">
+                  <p className="text-xs font-semibold text-tradeflow-status-danger-text">
                     Not delivered
                     {(row.delivery_error_text as string | null)?.trim()
                       ? `: ${(row.delivery_error_text as string).trim()}`
@@ -251,7 +253,7 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
                   </p>
                 ) : null}
                 {!inbound && row.delivery_status === "superseded" ? (
-                  <p className="text-xs font-semibold text-amber-800">
+                  <p className="text-xs font-semibold text-tradeflow-status-warning-text">
                     Superseded
                     {(row.delivery_error_text as string | null)?.trim()
                       ? `: ${(row.delivery_error_text as string).trim()}`
@@ -259,7 +261,7 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
                   </p>
                 ) : null}
                 {!inbound && row.delivery_status === "expired" ? (
-                  <p className="text-xs font-semibold text-red-700">
+                  <p className="text-xs font-semibold text-tradeflow-status-danger-text">
                     Expired
                     {(row.delivery_error_text as string | null)?.trim()
                       ? `: ${(row.delivery_error_text as string).trim()}`
@@ -267,7 +269,7 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
                   </p>
                 ) : null}
                 {!inbound && row.delivery_status === "failed_processing" ? (
-                  <p className="text-xs font-semibold text-red-700">
+                  <p className="text-xs font-semibold text-tradeflow-status-danger-text">
                     Processing failed
                     {(row.delivery_error_text as string | null)?.trim()
                       ? `: ${(row.delivery_error_text as string).trim()}`
@@ -275,27 +277,27 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
                   </p>
                 ) : null}
                 {!inbound && row.delivery_status === "simulated" ? (
-                  <p className="text-xs font-medium text-muted-foreground">
+                  <p className="text-xs font-medium text-[var(--tf-text-muted)]">
                     Simulated (test number)
                   </p>
                 ) : null}
                 {isAiPausedSkip(row.ai_parse_result) ? (
-                  <p className="text-xs font-medium text-amber-800">
+                  <p className="text-xs font-medium text-tradeflow-status-warning-text">
                     Needs seller reply — AI paused
                   </p>
                 ) : parse && (parse.intent || parse.confidence) ? (
-                  <div className="rounded-lg bg-muted/60 px-3 py-2 text-xs">
-                    <p className="font-medium text-foreground">
+                  <div className="rounded-lg border border-tradeflow-status-info-border bg-tradeflow-status-info px-3 py-2 text-xs text-tradeflow-status-info-text">
+                    <p className="font-medium">
                       Assistant classification
                     </p>
-                    <p className="mt-1 text-muted-foreground">
+                    <p className="mt-1 text-[var(--tf-text-secondary)]">
                       {parse.intent ? `Intent: ${parse.intent}` : "Intent unknown"}
                       {parse.confidence ? ` · Confidence: ${parse.confidence}` : ""}
                       {parse.needsClarification ? " · Needs clarification" : ""}
                       {parse.escalateToSeller ? " · Escalated to seller" : ""}
                     </p>
                     {parse.items.length > 0 ? (
-                      <ul className="mt-2 space-y-1 text-muted-foreground">
+                      <ul className="mt-2 space-y-1 text-[var(--tf-text-secondary)]">
                         {parse.items.map((item, index) => (
                           <li key={`${item.query}-${index}`}>
                             {item.quantity}× {item.query}
@@ -308,7 +310,7 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
                       </ul>
                     ) : null}
                     {parse.clarification ? (
-                      <p className="mt-2 text-muted-foreground">
+                      <p className="mt-2 text-[var(--tf-text-secondary)]">
                         Clarification: {parse.clarification}
                       </p>
                     ) : null}
