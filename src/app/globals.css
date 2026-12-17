@@ -51,72 +51,50 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  /* Base theme → Jelillow tokens (light-only; no .dark block). */
+  --background: var(--tf-bg-page);
+  --foreground: var(--tf-text-primary);
+  --card: var(--tf-bg-surface);
+  --card-foreground: var(--tf-text-primary);
+  --popover: var(--tf-bg-surface);
+  --popover-foreground: var(--tf-text-primary);
+  --primary: var(--copalla-navy);
+  --primary-foreground: var(--copalla-white);
+  --secondary: var(--copalla-teal-pale);
+  --secondary-foreground: var(--copalla-navy);
+  --muted: color-mix(in srgb, var(--copalla-navy) 5%, white);
+  --muted-foreground: var(--tf-text-secondary);
+  --accent: var(--copalla-teal-pale);
+  --accent-foreground: var(--copalla-navy);
+  --destructive: var(--tf-status-danger);
+  --border: var(--tf-border);
+  --input: var(--tf-border);
+  --ring: var(--copalla-mint);
+  --chart-1: var(--copalla-navy);
+  --chart-2: var(--copalla-teal);
+  --chart-3: var(--copalla-mint);
+  --chart-4: var(--copalla-amber);
+  --chart-5: var(--copalla-slate);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: var(--tf-dashboard-chrome-bg);
+  --sidebar-foreground: var(--tf-dashboard-chrome-text);
+  --sidebar-primary: var(--copalla-mint);
+  --sidebar-primary-foreground: var(--copalla-navy-deep);
+  --sidebar-accent: color-mix(in srgb, var(--copalla-navy-deep) 88%, white);
+  --sidebar-accent-foreground: var(--tf-dashboard-chrome-text);
+  --sidebar-border: color-mix(
+    in srgb,
+    var(--tf-dashboard-chrome-text) 14%,
+    transparent
+  );
+  --sidebar-ring: var(--copalla-mint);
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+/* Zone A — seller storefront / tracking / checkout: primary = tenant accent. */
+[data-tf-surface="storefront"] {
+  --primary: var(--tenant-accent);
+  --primary-foreground: var(--tenant-accent-text);
+  --ring: var(--tenant-accent);
 }
 
 /* Dashboard is always Jelillow/Copalla chrome — never tenant-themed. */
@@ -250,8 +228,7 @@
 }
 
 /* Public catalog / tracking — Jelillow palette, tenant accent on CTAs only. */
-[data-tf-surface="storefront"],
-[data-tf-surface="checkout"] {
+[data-tf-surface="storefront"] {
   background-color: var(--tf-bg-page);
   color: var(--tf-text-primary);
 }

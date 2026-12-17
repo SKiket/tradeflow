@@ -49,6 +49,12 @@ Define colours in `brand/colours/tradeflow-colours.css` (and the Tailwind map in
 
 `src/app/globals.css` also maps shadcn theme slots (`--background`, `--primary`, sidebar tokens, etc.) for chrome; do not invent new hex there outside going through the brand pack.
 
+## Base theme
+
+The shadcn/Tailwind semantic slots in `src/app/globals.css` `:root` (`--background`, `--foreground`, `--primary`, `--muted`, `--border`, `--ring`, `--sidebar*`, `--chart-*`, …) point at Jelillow tokens from `brand/colours/tradeflow-colours.css` via `var(...)` — never raw greyscale oklch. The app is **light-only** (no `.dark` theme block).
+
+Zone B chrome (dashboard, login, landing) inherits navy primary / mint ring / off-white background from `:root`. Zone A wrappers must set `data-tf-surface="storefront"` (and `tenantAccentStyle()` where the shop accent is known) so `--primary` / `--primary-foreground` / `--ring` remapped to `--tenant-accent` / `--tenant-accent-text`. Dashboard keeps `data-tf-surface="dashboard"` for its amber CTA chrome override.
+
 ## Hard rules
 
 1. **Never hard-code a hex colour** in `src/` UI code. Use the tokens above. Hex is allowed only in the pack / accent helpers / named brand colour constants (`src/lib/brand/constants.ts`, for places where CSS variables cannot be used such as QR codes and the global error page) / globals theme / Tailwind config / OG image code (see `scripts/check-brand.mjs` allowlist).

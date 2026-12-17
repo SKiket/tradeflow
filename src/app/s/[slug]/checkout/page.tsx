@@ -40,7 +40,7 @@ export default async function StorefrontCheckoutPage({
 
   if (!storefront.takingOrders) {
     return (
-      <div data-tf-surface="checkout" className="mx-auto min-h-full max-w-lg px-4 py-8">
+      <div data-tf-surface="storefront" className="mx-auto min-h-full max-w-lg px-4 py-8">
         <Link
           href={`/s/${storefront.slug}`}
           className="text-sm text-[var(--tf-text-secondary)] underline-offset-4 hover:underline"
@@ -65,7 +65,7 @@ export default async function StorefrontCheckoutPage({
   }
 
   return (
-    <div data-tf-surface="checkout" className="mx-auto min-h-full max-w-lg px-4 py-8">
+    <div data-tf-surface="storefront" className="mx-auto min-h-full max-w-lg px-4 py-8">
       <Link
         href={`/s/${storefront.slug}`}
         className="text-sm text-[var(--tf-text-secondary)] underline-offset-4 hover:underline"
