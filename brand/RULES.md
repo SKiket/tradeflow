@@ -1,0 +1,63 @@
+# Jelillow brand rules
+
+Every UI surface belongs to **exactly one** zone. Pick the zone before you write markup or styles. Run `npm run check:brand` before committing.
+
+## Zone A — Seller-branded (customer-facing)
+
+**Routes:** `/s/<slug>` (shop, product, checkout) and `/t/<orderRef>` (order tracking / return slip).
+
+**Brand source:** the seller’s `logo_url`, `banner_url`, and `storefront_accent_color` on `businesses`, applied via `tenantAccentStyle()` / `--tenant-accent` / `--tenant-accent-text` from `src/lib/brand/accent.ts`.
+
+**Jelillow presence:** only the small “Powered by Jelillow” footer (`src/components/brand/powered-by.tsx`). Do **not** use Jelillow navy / mint / amber as primary colours in this zone.
+
+## Zone B — Jelillow-branded (everything else)
+
+**Routes / surfaces:** landing `/`, `/login`, `/dashboard/**`, privacy, terms, error and not-found pages, emails, and any other non–Zone A UI.
+
+**Brand pack v1:**
+
+| Role | Hex | Prefer token |
+|------|-----|----------------|
+| Navy (text, primary buttons) | `#1E3B5D` | `--copalla-navy`, `--tf-bg-hero`, `--tf-text-on-amber` |
+| Mint (accents, focus) | `#3DD6C8` | `--copalla-mint`, `--tf-accent-mint`, `--tf-dashboard-accent` |
+| Amber (small accents only) | `#F5C518` | `--copalla-amber`, `--tf-cta-bg` |
+| Off-white (page background) | `#F7FBFD` | `--copalla-off-white`, `--tf-bg-page` |
+
+**Fonts:** Syne for headings (`--font-heading` / `--font-syne`), DM Sans for body (`--font-dm-sans` / body default). Already loaded in `src/app/layout.tsx` — do not add new font packages.
+
+**Logos:** only SVGs under `public/brand/` (`jelillow-logo-horizontal-primary.svg` on light, `jelillow-wordmark-white.svg` / navy wordmarks on dark). Never type “Jelillow” in Syne as a logo. The horizontal logo already includes “COMMERCE FOR WHATSAPP” — do not repeat that tagline beside it.
+
+## Allowed colour tokens
+
+Define colours in `brand/colours/tradeflow-colours.css` (and the Tailwind map in `brand/colours/tradeflow-tailwind.js`). In app code, reference tokens — do not paste hex.
+
+### `--copalla-*` (palette)
+
+`--copalla-teal`, `--copalla-teal-deep`, `--copalla-teal-pale`, `--copalla-mint`, `--copalla-amber`, `--copalla-orange`, `--copalla-navy`, `--copalla-navy-mid`, `--copalla-navy-deep`, `--copalla-off-white`, `--copalla-slate`, `--copalla-border`, `--copalla-white`, `--copalla-text-primary`, `--copalla-text-secondary`, `--copalla-text-muted`
+
+### `--tf-*` (semantic)
+
+`--tf-bg-page`, `--tf-bg-surface`, `--tf-bg-hero`, `--tf-border`, `--tf-text-primary`, `--tf-text-secondary`, `--tf-text-muted`, `--tf-text-on-navy`, `--tf-text-on-amber`, `--tf-cta-bg`, `--tf-cta-text`, `--tf-cta-hover`, `--tf-secondary-bg`, `--tf-secondary-text`, `--tf-secondary-hover`, `--tf-accent-mint`, `--tf-highlight-bg`, `--tf-dashboard-chrome-bg`, `--tf-dashboard-chrome-text`, `--tf-dashboard-accent`
+
+### Tenant (Zone A)
+
+`--tenant-accent`, `--tenant-accent-text` (set per shop via `tenantAccentStyle()`)
+
+### Tailwind colour keys (from `@config` / `tailwind.config.js`)
+
+`copalla.*` (e.g. `bg-copalla-navy`, `text-copalla-mint`) and `tradeflow.*` semantic aliases (e.g. `bg-tradeflow-cta`, `text-tradeflow-cta-text`, `bg-tradeflow-dashboard-chrome`). Prefer CSS variables in new work when either works.
+
+`src/app/globals.css` also maps shadcn theme slots (`--background`, `--primary`, sidebar tokens, etc.) for chrome; do not invent new hex there outside going through the brand pack.
+
+## Hard rules
+
+1. **Never hard-code a hex colour** in `src/` UI code. Use the tokens above. Hex is allowed only in the pack / accent helpers / globals theme / Tailwind config / OG image code (see `scripts/check-brand.mjs` allowlist).
+2. **Never use “TradeFlow” / “Tradeflow” in visible product copy.** The public name is **Jelillow**. Internal identifiers (`TRADEFLOW_*`, Stripe metadata keys, `X-TradeFlow-Verify`, `tradeflow-cart:`, `tradeflow-*` CSS class names, colour file imports) may remain — see the check-brand allowlist.
+3. **Logo = SVG files**, not typed wordmarks in Syne.
+
+## New page checklist
+
+1. Which zone is it — **A** (seller storefront / tracking) or **B** (Jelillow chrome)?
+2. Prefer shared components from `src/components/ui` and `src/components/brand`.
+3. Zone A: drive CTAs and accents with `var(--tenant-accent)` / `tenantAccentStyle()`; Zone B: Jelillow tokens only.
+4. Run `npm run check:brand` (ratchet: new or increased violations fail; use `--update-baseline` only when deliberately reducing debt).

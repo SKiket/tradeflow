@@ -1,0 +1,24 @@
+{
+  "generatedAt": "2026-12-17T20:22:35.921Z",
+  "total": 29,
+  "files": {
+    "src/app/api/onboarding/stripe-connect/route.ts": 1,
+    "src/app/api/storefront/checkout/route.ts": 1,
+    "src/app/dashboard/settings/settings-form.tsx": 2,
+    "src/app/dashboard/share/share-client.tsx": 4,
+    "src/app/global-error.tsx": 4,
+    "src/app/globals.css": 2,
+    "src/app/s/[slug]/checkout/checkout-form.tsx": 1,
+    "src/app/t/[orderRef]/return-slip/page.tsx": 3,
+    "src/lib/disputes/evidence.ts": 1,
+    "src/lib/disputes/resolve-order.ts": 1,
+    "src/lib/orders/refund-order.ts": 1,
+    "src/lib/orders/resolve-order-from-checkout.ts": 1,
+    "src/lib/orders/status.ts": 1,
+    "src/lib/pricing/config.ts": 1,
+    "src/lib/shippo/client.ts": 1,
+    "src/lib/storefront/catalog.ts": 2,
+    "src/lib/stripe/connect-capabilities.ts": 1,
+    "src/lib/stripe/connect.ts": 1
+  }
+}
