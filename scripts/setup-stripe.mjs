@@ -17,7 +17,7 @@ import Stripe from "stripe";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WEBHOOK_URL =
   process.env.WEBHOOK_URL ??
-  "https://tradeflow-tau-blush.vercel.app/api/webhooks/ingress";
+  "https://jelillow.com/api/webhooks/ingress";
 
 function loadEnv() {
   const env = {};
@@ -86,8 +86,8 @@ async function main() {
   // 3. Account onboarding link
   const link = await stripe.accountLinks.create({
     account: connected.id,
-    refresh_url: "https://tradeflow-tau-blush.vercel.app/onboarding",
-    return_url: "https://tradeflow-tau-blush.vercel.app/dashboard",
+    refresh_url: "https://jelillow.com/onboarding",
+    return_url: "https://jelillow.com/dashboard",
     type: "account_onboarding",
   });
   console.log("=== ONBOARDING LINK ===");

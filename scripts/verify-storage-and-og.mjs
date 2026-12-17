@@ -370,7 +370,7 @@ async function main() {
   const ogImage = metaContent(storefrontHtml, "property", "og:image");
   const ogUrl = metaContent(storefrontHtml, "property", "og:url");
   const twitterCard = metaContent(storefrontHtml, "name", "twitter:card");
-  const expectedOgUrl = `https://tradeflow-tau-blush.vercel.app/s/${ek.slug}`;
+  const expectedOgUrl = `https://jelillow.com/s/${ek.slug}`;
   const expectedDesc =
     (ek.bio ?? "").trim() || `Shop ${ek.name} on TradeFlow`;
   const ogPass =

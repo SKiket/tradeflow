@@ -4,7 +4,7 @@
 --
 -- Prerequisites: pg_cron and pg_net enabled; vault secrets:
 --   cron_shared_secret  = CRON_SHARED_SECRET env var
---   tradeflow_app_url   = https://tradeflow-tau-blush.vercel.app
+--   tradeflow_app_url   = https://jelillow.com
 
 CREATE EXTENSION IF NOT EXISTS pg_cron;
 CREATE EXTENSION IF NOT EXISTS pg_net;

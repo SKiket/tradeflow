@@ -51,7 +51,7 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       { name: "trackingNumber", sample: "AB123456789GB" },
       {
         name: "url",
-        sample: "https://tradeflow-tau-blush.vercel.app/t/TF-ABC123",
+        sample: "https://jelillow.com/t/TF-ABC123",
       },
     ],
     bodies: {
@@ -66,7 +66,7 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       { name: "orderRef", sample: "TF-ABC123" },
       {
         name: "url",
-        sample: "https://tradeflow-tau-blush.vercel.app/t/TF-ABC123",
+        sample: "https://jelillow.com/t/TF-ABC123",
       },
     ],
     bodies: {
@@ -115,7 +115,7 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       {
         name: "url",
         sample:
-          "https://tradeflow-tau-blush.vercel.app/t/TF-ABC123/return-slip",
+          "https://jelillow.com/t/TF-ABC123/return-slip",
       },
     ],
     bodies: {

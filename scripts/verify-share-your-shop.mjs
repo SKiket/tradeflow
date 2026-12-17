@@ -31,7 +31,7 @@ const results = [];
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const APP_ORIGIN = (
-  process.env.NEXT_PUBLIC_APP_URL || "https://tradeflow-tau-blush.vercel.app"
+  process.env.NEXT_PUBLIC_APP_URL || "https://jelillow.com"
 ).replace(/\/$/, "");
 
 function record(name, passed, detail) {

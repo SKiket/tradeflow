@@ -52,7 +52,7 @@ async function createOnboardedCustomAccount() {
     business_profile: {
       mcc: "5734",
       product_description: "TradeFlow test seller",
-      url: "https://tradeflow-tau-blush.vercel.app",
+      url: "https://jelillow.com",
     },
     individual: {
       first_name: "Test",

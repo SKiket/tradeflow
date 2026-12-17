@@ -1,4 +1,4 @@
-const PRODUCTION_ORIGIN = "https://tradeflow-tau-blush.vercel.app";
+const PRODUCTION_ORIGIN = "https://jelillow.com";
 
 /** Single public origin for storefront / tracking / OG — change custom domain here. */
 export function publicAppOrigin(): string {

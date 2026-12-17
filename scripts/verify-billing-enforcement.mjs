@@ -276,7 +276,7 @@ async function createConnectedAccount(email) {
     business_profile: {
       mcc: "5734",
       product_description: "TradeFlow billing enforcement verifier",
-      url: "https://tradeflow-tau-blush.vercel.app",
+      url: "https://jelillow.com",
     },
     individual: {
       first_name: "Billing",

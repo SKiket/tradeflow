@@ -8,7 +8,7 @@
  *
  * Run:
  *   node scripts/verify-tracking.mjs
- *   BASE_URL=https://tradeflow-tau-blush.vercel.app node scripts/verify-tracking.mjs
+ *   BASE_URL=https://jelillow.com node scripts/verify-tracking.mjs
  */
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -19,7 +19,7 @@ import { createClient } from "@supabase/supabase-js";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const EK_EMAIL = "sgkiket@gmail.com";
-const APP_ORIGIN = "https://tradeflow-tau-blush.vercel.app";
+const APP_ORIGIN = "https://jelillow.com";
 
 const SENSITIVE_FIELD_NAMES = [
   "stripe_payment_intent_id",

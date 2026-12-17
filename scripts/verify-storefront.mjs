@@ -11,7 +11,7 @@
  *
  * Run (dev server or production):
  *   node scripts/verify-storefront.mjs
- *   BASE_URL=https://tradeflow-tau-blush.vercel.app node scripts/verify-storefront.mjs
+ *   BASE_URL=https://jelillow.com node scripts/verify-storefront.mjs
  */
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -424,7 +424,7 @@ async function main() {
     cache: "no-store",
   });
   const settingsHtml = await settings.text();
-  const expectedUrl = `https://tradeflow-tau-blush.vercel.app/s/${business.slug}`;
+  const expectedUrl = `https://jelillow.com/s/${business.slug}`;
   const settingsPass =
     settings.status === 200 &&
     settingsHtml.includes("Storefront") &&

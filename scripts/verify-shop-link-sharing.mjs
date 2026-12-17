@@ -30,7 +30,7 @@ const tag = runId.replace(/^sl-/, "").slice(0, 10);
 const results = [];
 
 function publicAppOrigin() {
-  return (process.env.NEXT_PUBLIC_APP_URL || "https://tradeflow-tau-blush.vercel.app").replace(
+  return (process.env.NEXT_PUBLIC_APP_URL || "https://jelillow.com").replace(
     /\/$/,
     "",
   );
