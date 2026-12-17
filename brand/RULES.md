@@ -70,9 +70,17 @@ Zone B chrome (dashboard, login, landing) inherits navy primary / mint ring / of
    Do not use Tailwind default red/green/amber/slate palette classes for status. Success green (`#0F6B38`) and danger red (`#B42318`) exist only as status tokens (not marketing accents).
 5. **Logo = SVG files**, not typed wordmarks in Syne.
 
+## Route zone map
+
+`brand/zones.json` maps every App Router page / `not-found` / `error` / `global-error` to zone **A** or **B**. Patterns today: A = `/s/**`, `/t/**`, `/pay/**`; B = `/`, `/login`, `/auth/**`, `/onboarding/**`, `/dashboard/**`, `/global-error`. **Every new page must be added to `brand/zones.json`.** Zone A routes must set `data-tf-surface="storefront"` on the page or a parent layout (enforced by `npm run check:brand`).
+
+## Inline styles
+
+Do not put colour hex / `rgb()` / `hsl()` / CSS named colours, or `fontFamily` values of `system-ui` / `Arial` / `Helvetica` / `sans-serif`, in `style={{…}}` on `.tsx` files. Use tokens (`var(--…)`) or named constants from `src/lib/brand/constants.ts` (exempt). Layout metrics (padding, width, height %) are fine.
+
 ## New page checklist
 
-1. Which zone is it — **A** (seller storefront / tracking) or **B** (Jelillow chrome)?
+1. Which zone is it — **A** (seller storefront / tracking / pay) or **B** (Jelillow chrome)? Add the route to `brand/zones.json`.
 2. Prefer shared components from `src/components/ui` and `src/components/brand`.
-3. Zone A: drive CTAs and accents with `var(--tenant-accent)` / `tenantAccentStyle()`; Zone B: Jelillow tokens only.
+3. Zone A: `data-tf-surface="storefront"` + `tenantAccentStyle()` where the shop is known; Zone B: Jelillow tokens only.
 4. Run `npm run check:brand` (baseline is zero — any new violation fails; use `--update-baseline` only when deliberately changing the allowlist or packing new debt with intent).

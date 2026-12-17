@@ -1,0 +1,16 @@
+{
+  "description": "Route → brand zone. A = seller-branded; B = Jelillow-branded. Every src/app page/error file must match a pattern.",
+  "zones": [
+    { "pattern": "/s/**", "zone": "A" },
+    { "pattern": "/t/**", "zone": "A" },
+    { "pattern": "/pay/**", "zone": "A" },
+    { "pattern": "/", "zone": "B" },
+    { "pattern": "/login", "zone": "B" },
+    { "pattern": "/auth/**", "zone": "B" },
+    { "pattern": "/onboarding", "zone": "B" },
+    { "pattern": "/onboarding/**", "zone": "B" },
+    { "pattern": "/dashboard", "zone": "B" },
+    { "pattern": "/dashboard/**", "zone": "B" },
+    { "pattern": "/global-error", "zone": "B" }
+  ]
+}

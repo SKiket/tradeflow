@@ -158,7 +158,7 @@ function StorefrontHeader({ storefront }: { storefront: PublicStorefront }) {
           className="flex size-10 shrink-0 items-center justify-center rounded-[12px] text-sm font-semibold"
           style={{
             backgroundColor:
-              "color-mix(in srgb, var(--tenant-accent) 28%, white)",
+              "color-mix(in srgb, var(--tenant-accent) 28%, var(--copalla-white))",
             color: "var(--tenant-accent-text)",
             fontFamily: "var(--font-heading)",
           }}

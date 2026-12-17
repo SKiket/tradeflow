@@ -1,35 +1,28 @@
-# TradeFlow Brand Pack v1.0
-**August 2026 · Derived from Copalla Brand Pack v1.0**
+# Jelillow brand pack v1
 
-Direction chosen: **Amber warmth** — amber primary CTA, Copalla navy and
-teal retained for structure, off-white base. Full reasoning and usage
-rules in `guidelines/tradeflow-brand-guidelines.md`.
+Jelillow is Copalla’s WhatsApp commerce product. This pack is the source of
+truth for colour, type and logo usage in the app.
 
-## Quick start
+## Palette
 
-### Logos
-Use SVG files as the primary format. Never alter the Nodes mark's
-source colours (inherited rule from Copalla). PNG rasters can be
-exported from these SVGs later for contexts that don't support vector
-(email, some social platforms) — none are included yet in this v1 pack.
+Navy `#1E3B5D`, mint `#3DD6C8`, amber `#F5C518`, off-white `#F7FBFD` — plus
+supporting teal / slate / border tokens. Tokens live in
+`brand/colours/tradeflow-colours.css` (internal filename kept) and the Tailwind
+map in `brand/colours/tradeflow-tailwind.js`. Prefer CSS variables
+(`--copalla-*`, `--tf-*`) in app code.
 
-### Colours
-```css
-@import url('tradeflow-colours.css');
-background: var(--tf-cta-bg);
-color: var(--tf-cta-text);
-```
-Or via Tailwind: `bg-tradeflow-cta text-tradeflow-cta-text`
+## Fonts
 
-### Fonts
-```html
-<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
-```
+**Syne** for headings, **DM Sans** for body. Loaded in `src/app/layout.tsx`.
+Notes in `brand/fonts/tradeflow-typography.md` (filename kept).
 
-### The two-tier model, in one sentence
-Dashboard = always TradeFlow-branded. Storefront/checkout/tracking =
-TradeFlow-branded by default, personalisable per seller via
-`storefront_accent_color`, `logo_url`, `banner_url`.
+## Logos
 
-See `guidelines/tradeflow-brand-guidelines.md` for the full detail
-before implementing.
+SVG files live in `public/brand/` (`jelillow-logo-horizontal-primary.svg` on
+light, wordmarks on dark). Never type “Jelillow” in Syne as a logo.
+
+## Rules
+
+Hard rules, zones and the check ratchet: **`brand/RULES.md`**. Every UI page
+belongs to Zone A (seller storefront / tracking / pay) or Zone B (Jelillow
+chrome). Run `npm run check:brand` before committing.

@@ -1,7 +1,7 @@
-# TradeFlow Brand — Typography Guide
+# Jelillow Brand — Typography Guide
 Version 1.0 | August 2026
-Same type system as Copalla Brand Pack v1.0 (Syne + DM Sans) — TradeFlow
-does not introduce a third typeface. This document adds TradeFlow
+Same type system as Copalla Brand Pack v1.0 (Syne + DM Sans) — Jelillow
+does not introduce a third typeface. This document adds Jelillow
 surface-specific usage notes only.
 
 ---
@@ -20,7 +20,7 @@ surface-specific usage notes only.
 - **Google Fonts:** https://fonts.google.com/specimen/DM+Sans
 - **Import:** `@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&display=swap');`
 
-### Combined import for TradeFlow's codebase
+### Combined import for Jelillow's codebase
 ```html
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
 ```
@@ -43,7 +43,7 @@ surface-specific usage notes only.
 
 ---
 
-## TradeFlow surface-specific usage
+## Jelillow surface-specific usage
 
 - **Storefront (`/s/[slug]`):** Business/product names use Syne 700
   (H2/H3 scale) so each seller's shop still reads as a real, considered
@@ -78,4 +78,4 @@ surface-specific usage notes only.
 - Body text is always DM Sans Regular or Medium — never Syne
 - Minimum body text size is 13px for accessibility
 - Prices, quantities, and other factual data are always DM Sans,
-  never Syne, on every TradeFlow surface without exception
+  never Syne, on every Jelillow surface without exception

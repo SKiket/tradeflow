@@ -5,12 +5,16 @@
  *   (a) raw #RGB / #RRGGBB hex outside an allowlist of token/OG files
  *   (b) TradeFlow / Tradeflow / TRADEFLOW outside internal-identifier allowlist
  *   (c) Tailwind default-palette utilities + arbitrary rgb/hsl/… colours in .ts/.tsx
+ *   (d) inline style={{…}} colour / banned fontFamily literals in src TSX
+ *   (e) every page/error route covered by brand/zones.json; Zone A has data-tf-surface="storefront"
+ *   (f) no public/ filename containing "tradeflow"
  *
  *   npm run check:brand
  *   node scripts/check-brand.mjs --update-baseline
  *
  * First run (no baseline) writes scripts/brand-baseline.json and exits 0.
  * Later runs fail only if a file's count rises or a new file gains violations.
+ * Hard fails (d–f) always exit 1 regardless of baseline.
  */
 import { readdirSync, readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, relative, dirname, basename, sep } from "node:path";
@@ -18,6 +22,8 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = join(root, "src");
+const PUBLIC = join(root, "public");
+const ZONES_PATH = join(root, "brand", "zones.json");
 const BASELINE_PATH = join(root, "scripts", "brand-baseline.json");
 const updateBaseline = process.argv.includes("--update-baseline");
 
@@ -251,7 +257,194 @@ function printBreakdown(categories, zones) {
   );
 }
 
+const NAMED_COLOUR_RE =
+  /^(?:aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategray|slategrey|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen)$/i;
+
+const BANNED_FONT_RE =
+  /(?:^|,\s*)(?:system-ui|Arial|Helvetica|sans-serif)(?=,|$)/i;
+const STYLE_PROP_COLOUR_RE =
+  /\b(?:color|background|backgroundColor|borderColor|outlineColor|fill|stroke|caretColor|textDecorationColor|columnRuleColor)\s*:\s*(["'`])([\s\S]*?)\1/g;
+const STYLE_PROP_FONT_RE =
+  /\bfontFamily\s*:\s*(["'`])([\s\S]*?)\1/g;
+
+function extractStyleBlocks(source) {
+  const blocks = [];
+  const needle = "style={{";
+  let from = 0;
+  while (from < source.length) {
+    const start = source.indexOf(needle, from);
+    if (start === -1) break;
+    let i = start + needle.length;
+    let depth = 1;
+    while (i < source.length && depth > 0) {
+      const ch = source[i];
+      if (ch === "{") depth += 1;
+      else if (ch === "}") depth -= 1;
+      i += 1;
+    }
+    blocks.push(source.slice(start + needle.length, i - 1));
+    from = i;
+  }
+  return blocks;
+}
+
+function colourLiteralBad(value) {
+  const v = value.trim();
+  if (!v) return false;
+  if (/^var\(--/.test(v)) return false;
+  if (/^color-mix\(/i.test(v) && !HEX_RE.test(v) && !/\brgba?\(|\bhsla?\(/i.test(v)) {
+    // color-mix with only vars / percentages — allow
+    const withoutVars = v.replace(/var\(--[^)]+\)/g, "");
+    if (!HEX_RE.test(withoutVars) && !/\brgba?\(|\bhsla?\(/i.test(withoutVars)) {
+      return false;
+    }
+  }
+  if (HEX_RE.test(v)) return true;
+  if (/\brgba?\(|\bhsla?\(/i.test(v)) return true;
+  if (NAMED_COLOUR_RE.test(v)) return true;
+  return false;
+}
+
+/**
+ * Count inline style colour / banned fontFamily string literals in a .tsx file.
+ * Identifiers and var(--…) values are allowed. constants.ts is exempt.
+ */
+function countInlineStyleIssues(source, relPosix) {
+  if (relPosix === "src/lib/brand/constants.ts") return 0;
+  if (!relPosix.endsWith(".tsx")) return 0;
+  let count = 0;
+  for (const block of extractStyleBlocks(source)) {
+    STYLE_PROP_COLOUR_RE.lastIndex = 0;
+    let m;
+    while ((m = STYLE_PROP_COLOUR_RE.exec(block)) !== null) {
+      if (colourLiteralBad(m[2])) count += 1;
+    }
+    STYLE_PROP_FONT_RE.lastIndex = 0;
+    while ((m = STYLE_PROP_FONT_RE.exec(block)) !== null) {
+      if (BANNED_FONT_RE.test(m[2])) count += 1;
+    }
+  }
+  return count;
+}
+
+function walkNamed(dir, out = [], filterFn = () => true) {
+  if (!existsSync(dir)) return out;
+  for (const name of readdirSync(dir)) {
+    if (name === "node_modules" || name === ".next") continue;
+    const full = join(dir, name);
+    const st = statSync(full);
+    if (st.isDirectory()) walkNamed(full, out, filterFn);
+    else if (filterFn(name, full)) out.push(full);
+  }
+  return out;
+}
+
+function filePathToRoute(relPosix) {
+  if (relPosix === "src/app/global-error.tsx") return "/global-error";
+  let rest = relPosix.replace(/^src\/app\//, "");
+  rest = rest.replace(/\/(?:page|not-found|error)\.tsx$/, "");
+  rest = rest.replace(/^(?:page|not-found|error)\.tsx$/, "");
+  if (!rest) return "/";
+  return `/${rest}`;
+}
+
+function patternToRegExp(pattern) {
+  if (pattern === "/") return /^\/$/;
+  const escaped = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*/g, "§§")
+    .replace(/\*/g, "[^/]*")
+    .replace(/§§/g, ".*");
+  return new RegExp(`^${escaped}$`);
+}
+
+function loadZonePatterns() {
+  if (!existsSync(ZONES_PATH)) {
+    throw new Error(`Missing ${toPosix(relative(root, ZONES_PATH))}`);
+  }
+  const data = JSON.parse(readFileSync(ZONES_PATH, "utf8"));
+  return (data.zones ?? []).map((z) => ({
+    pattern: z.pattern,
+    zone: z.zone,
+    re: patternToRegExp(z.pattern),
+  }));
+}
+
+function matchZone(route, patterns) {
+  // Prefer longer / more specific patterns (more path segments, then longer string).
+  const ranked = [...patterns].sort((a, b) => {
+    const as = a.pattern.split("/").filter(Boolean).length;
+    const bs = b.pattern.split("/").filter(Boolean).length;
+    if (bs !== as) return bs - as;
+    return b.pattern.length - a.pattern.length;
+  });
+  for (const p of ranked) {
+    if (p.re.test(route)) return p.zone;
+  }
+  return null;
+}
+
+function collectRouteSurfaceSources(absPagePath) {
+  const sources = [readFileSync(absPagePath, "utf8")];
+  let dir = dirname(absPagePath);
+  const appDir = join(root, "src", "app");
+  while (dir.startsWith(appDir)) {
+    const layout = join(dir, "layout.tsx");
+    if (existsSync(layout)) sources.push(readFileSync(layout, "utf8"));
+    if (dir === appDir) break;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return sources;
+}
+
+function hasStorefrontSurface(absPagePath) {
+  return collectRouteSurfaceSources(absPagePath).some((src) =>
+    /data-tf-surface=["']storefront["']/.test(src),
+  );
+}
+
+function checkRouteZones() {
+  const patterns = loadZonePatterns();
+  const hardFails = [];
+  const routeFiles = walkNamed(join(root, "src", "app"), [], (name) =>
+    /^(?:page|not-found|error|global-error)\.tsx$/.test(name),
+  );
+  for (const abs of routeFiles) {
+    const rel = toPosix(relative(root, abs));
+    const route = filePathToRoute(rel);
+    const zone = matchZone(route, patterns);
+    if (!zone) {
+      hardFails.push(
+        `add this route to brand/zones.json (zone A seller-branded or B Jelillow-branded): ${route} (${rel})`,
+      );
+      continue;
+    }
+    if (zone === "A" && !hasStorefrontSurface(abs)) {
+      hardFails.push(
+        `Zone A route ${route} (${rel}) must set data-tf-surface="storefront" on the page or a parent layout`,
+      );
+    }
+  }
+  return hardFails;
+}
+
+function checkPublicTradeflowNames() {
+  const hardFails = [];
+  const files = walkNamed(PUBLIC, [], () => true);
+  for (const abs of files) {
+    const rel = toPosix(relative(root, abs));
+    if (/tradeflow/i.test(basename(abs))) {
+      hardFails.push(`public file name contains "tradeflow": ${rel}`);
+    }
+  }
+  return hardFails;
+}
+
 function main() {
+  const hardFails = [...checkRouteZones(), ...checkPublicTradeflowNames()];
+
   const paths = walk(SRC);
   const current = {};
   const categories = emptyCategories();
@@ -264,6 +457,15 @@ function main() {
   for (const abs of paths) {
     const rel = toPosix(relative(root, abs));
     const { total: n, categories: fileCats } = scanFile(abs, rel);
+    const inline = countInlineStyleIssues(
+      readFileSync(abs, "utf8"),
+      rel,
+    );
+    if (inline > 0) {
+      hardFails.push(
+        `${rel}: ${inline} inline style colour/fontFamily literal(s) — use tokens or src/lib/brand/constants.ts`,
+      );
+    }
     if (n > 0) {
       current[rel] = n;
       total += n;
@@ -287,6 +489,12 @@ function main() {
     for (const [file, n] of sorted.slice(0, 10)) {
       console.log(`  ${n}\t${file}`);
     }
+  }
+
+  if (hardFails.length) {
+    console.error("\nFAIL — brand hard rules:");
+    for (const line of hardFails) console.error(`  ${line}`);
+    process.exit(1);
   }
 
   const baseline = loadBaseline();

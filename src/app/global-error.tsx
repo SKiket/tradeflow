@@ -25,7 +25,7 @@ export default function GlobalError({
     <html lang="en">
       <body
         style={{
-          fontFamily: "system-ui, sans-serif",
+          fontFamily: "DM Sans, Syne, ui-sans-serif",
           margin: 0,
           padding: "2rem",
           background: GLOBAL_ERROR_BG,

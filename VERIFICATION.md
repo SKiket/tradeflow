@@ -1,6 +1,6 @@
 # Verification log
 
-TradeFlow has two kinds of verification. Do not treat them as equivalent.
+Jelillow has two kinds of verification. Do not treat them as equivalent.
 
 ## Scripted / synthetic (localhost)
 
@@ -25,4 +25,4 @@ Those runs remain useful for regression, but they are not an end-to-end commerce
 | Pay | Real **Pay by Bank** test payment completed |
 | After pay | Order confirmed (`PAID`); buyer and seller WhatsApp notifications both received on the actual devices |
 
-This path used production ingress (`https://tradeflow-tau-blush.vercel.app/api/webhooks/ingress`) after the sandbox inbound URL was pointed at TradeFlow (it had been Twilio’s demo Function `timberwolf-mastiff-9776.twil.io/demo-reply`) and after ingress learned to route Twilio WhatsApp without a custom `X-Source` header.
+This path used production ingress (`https://tradeflow-tau-blush.vercel.app/api/webhooks/ingress`) after the sandbox inbound URL was pointed at Jelillow (it had been Twilio’s demo Function `timberwolf-mastiff-9776.twil.io/demo-reply`) and after ingress learned to route Twilio WhatsApp without a custom `X-Source` header.
