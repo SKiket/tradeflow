@@ -157,7 +157,7 @@ export function DisputeResolution({
       </ul>
 
       {comparison.acceptMayCostLess ? (
-        <p className="text-sm text-amber-900">
+        <p className="text-sm text-tradeflow-status-warning-text">
           This order is under {formatPence(receivedFeePence + counterFeePence)}.
           Accepting may cost less than contesting and losing.
         </p>
@@ -183,7 +183,7 @@ export function DisputeResolution({
               Accept the dispute…
             </Button>
           ) : (
-            <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
+            <div className="space-y-2 rounded-md border border-tradeflow-status-warning-border bg-tradeflow-status-warning p-3 text-sm text-tradeflow-status-warning-text">
               <p>
                 Confirm: you will lose {comparison.amount} and pay{" "}
                 {comparison.received}. This cannot be undone.
@@ -247,7 +247,9 @@ export function DisputeResolution({
       )}
 
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {success ? <p className="text-sm text-emerald-700">{success}</p> : null}
+      {success ? (
+        <p className="text-sm text-tradeflow-status-success-text">{success}</p>
+      ) : null}
       {copiedNote ? (
         <p className="text-sm text-muted-foreground">{copiedNote}</p>
       ) : null}

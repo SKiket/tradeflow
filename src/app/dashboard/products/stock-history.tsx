@@ -118,10 +118,10 @@ function VariantHistory({
                   className={cn(
                     "shrink-0 tabular-nums font-semibold",
                     row.change > 0
-                      ? "text-emerald-700"
+                      ? "text-tradeflow-status-success-text"
                       : row.change < 0
-                        ? "text-rose-700"
-                        : "text-muted-foreground",
+                        ? "text-tradeflow-status-danger-text"
+                        : "text-[var(--tf-text-muted)]",
                   )}
                 >
                   {line.change}

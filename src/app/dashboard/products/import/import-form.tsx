@@ -192,9 +192,12 @@ export function CatalogImportForm() {
         </p>
       ) : null}
       {success ? (
-        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
+        <p className="rounded-lg border border-tradeflow-status-success-border bg-tradeflow-status-success px-3 py-2 text-sm text-tradeflow-status-success-text">
           {success}{" "}
-          <Link href="/dashboard/products" className="font-medium underline-offset-4 hover:underline">
+          <Link
+            href="/dashboard/products"
+            className="font-medium text-[var(--copalla-navy)] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
+          >
             View products
           </Link>
         </p>

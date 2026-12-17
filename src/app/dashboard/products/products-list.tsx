@@ -20,7 +20,7 @@ export type ProductListRow = {
 
 function LowStockBadge() {
   return (
-    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-950">
+    <span className="rounded-full border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-2 py-0.5 text-xs font-medium text-tradeflow-status-warning-text">
       Low stock
     </span>
   );
@@ -71,8 +71,10 @@ export function ProductsList({ products }: { products: ProductListRow[] }) {
                 router.push(`/dashboard/products/${product.id}`);
               }
             }}
-            className={`flex w-full cursor-pointer flex-col gap-2 rounded-xl border p-4 text-left shadow-xs transition-colors hover:bg-muted/40 ${
-              product.low_stock ? "border-amber-200 bg-amber-50/70" : "bg-card"
+            className={`flex w-full cursor-pointer flex-col gap-2 rounded-xl border p-4 text-left shadow-xs transition-colors hover:bg-[var(--tf-bg-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)] ${
+              product.low_stock
+                ? "border-tradeflow-status-warning-border bg-tradeflow-status-warning"
+                : "border-[var(--tf-border)] bg-[var(--tf-bg-surface)]"
             }`}
           >
             <div className="flex items-center justify-between gap-2">
@@ -108,8 +110,8 @@ export function ProductsList({ products }: { products: ProductListRow[] }) {
               <tr
                 key={product.id}
                 tabIndex={0}
-                className={`cursor-pointer border-b last:border-b-0 hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none ${
-                  product.low_stock ? "bg-amber-50/70" : ""
+                className={`cursor-pointer border-b border-[var(--tf-border)] last:border-b-0 hover:bg-[var(--tf-bg-page)] focus-visible:bg-[var(--tf-bg-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--copalla-mint)] ${
+                  product.low_stock ? "bg-tradeflow-status-warning" : ""
                 }`}
                 onClick={() => router.push(`/dashboard/products/${product.id}`)}
                 onKeyDown={(event) => {

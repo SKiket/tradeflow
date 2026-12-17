@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-17T21:26:58.397Z",
-  "total": 70,
+  "generatedAt": "2026-12-17T21:39:18.262Z",
+  "total": 40,
   "categories": {
     "hex": 10,
     "name": 15,
-    "twPalette": 19,
-    "statusColours": 26,
+    "twPalette": 4,
+    "statusColours": 11,
     "twArbitrary": 0
   },
   "zones": {
@@ -20,25 +20,16 @@
     "B": {
       "hex": 10,
       "name": 15,
-      "twPalette": 19,
-      "statusColours": 26,
+      "twPalette": 4,
+      "statusColours": 11,
       "twArbitrary": 0,
-      "total": 70
+      "total": 40
     }
   },
   "files": {
     "src/app/api/onboarding/stripe-connect/route.ts": 1,
     "src/app/api/storefront/checkout/route.ts": 1,
     "src/app/dashboard/analytics/page.tsx": 5,
-    "src/app/dashboard/customers/page.tsx": 4,
-    "src/app/dashboard/disputes/[disputeId]/dispute-actions.tsx": 1,
-    "src/app/dashboard/disputes/[disputeId]/dispute-resolution.tsx": 4,
-    "src/app/dashboard/disputes/[disputeId]/page.tsx": 6,
-    "src/app/dashboard/performance/page.tsx": 2,
-    "src/app/dashboard/products/active-toggle.tsx": 4,
-    "src/app/dashboard/products/import/import-form.tsx": 2,
-    "src/app/dashboard/products/products-list.tsx": 5,
-    "src/app/dashboard/products/stock-history.tsx": 2,
     "src/app/dashboard/settings/settings-form.tsx": 6,
     "src/app/dashboard/settings/your-data-section.tsx": 2,
     "src/app/dashboard/share/share-client.tsx": 7,

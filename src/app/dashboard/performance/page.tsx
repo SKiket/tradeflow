@@ -277,10 +277,12 @@ function MetricCard({
       <p
         className={cn(
           "mt-1 text-xs font-medium",
-          formatted.direction === "up" && "text-emerald-700",
-          formatted.direction === "down" && "text-rose-700",
+          formatted.direction === "up" &&
+            "text-tradeflow-status-success-text",
+          formatted.direction === "down" &&
+            "text-tradeflow-status-danger-text",
           (formatted.direction === "flat" || formatted.direction === "none") &&
-            "text-muted-foreground",
+            "text-[var(--tf-text-muted)]",
         )}
       >
         {formatted.text}

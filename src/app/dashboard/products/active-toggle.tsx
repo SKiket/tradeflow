@@ -52,8 +52,10 @@ export function ActiveToggle({
       disabled={pending}
       title={error ?? (value ? "Deactivate product" : "Activate product")}
       className={cn(
-        "rounded-full px-2 py-0.5 text-xs font-medium",
-        value ? "bg-emerald-100 text-emerald-950" : "bg-zinc-100 text-zinc-600",
+        "rounded-full px-2 py-0.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]",
+        value
+          ? "bg-tradeflow-status-success text-tradeflow-status-success-text"
+          : "bg-tradeflow-status-neutral text-tradeflow-status-neutral-text",
       )}
       aria-pressed={value}
     >

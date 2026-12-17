@@ -125,7 +125,9 @@ export function DisputeActions({
       </div>
 
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {success ? <p className="text-sm text-emerald-700">{success}</p> : null}
+      {success ? (
+        <p className="text-sm text-tradeflow-status-success-text">{success}</p>
+      ) : null}
     </div>
   );
 }

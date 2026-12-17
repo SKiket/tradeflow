@@ -208,7 +208,7 @@ export default async function DisputeDetailPage({ params }: PageProps) {
       />
 
       {!open && dispute.outcome === "lost" ? (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-950">
+        <div className="rounded-lg border border-tradeflow-status-danger-border bg-tradeflow-status-danger p-4 text-sm text-tradeflow-status-danger-text">
           <p className="font-medium">This dispute was lost</p>
           <p className="mt-1">
             Recovered via transfer:{" "}
@@ -234,7 +234,7 @@ export default async function DisputeDetailPage({ params }: PageProps) {
       ) : null}
 
       {!open && dispute.outcome === "won" ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+        <div className="rounded-lg border border-tradeflow-status-success-border bg-tradeflow-status-success p-4 text-sm text-tradeflow-status-success-text">
           <p className="font-medium">This dispute was won</p>
           <p className="mt-1">
             Funds were reinstated

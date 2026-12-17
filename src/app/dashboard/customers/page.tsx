@@ -142,7 +142,7 @@ export default async function CustomersPage({
           {lapsedCount > 0 ? (
             <Link
               href="/dashboard/customers?segment=lapsed"
-              className="block rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 hover:bg-amber-100"
+              className="block rounded-xl border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-4 py-3 text-sm text-tradeflow-status-warning-text hover:bg-[var(--tf-bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
             >
               {`${lapsedCount} customer${lapsedCount === 1 ? "" : "s"} haven't ordered in ${LAPSED_AFTER_DAYS}+ days`}
             </Link>
