@@ -40,24 +40,39 @@ const STATUS_LABELS: Record<string, string> = {
   [ORDER_STATUS.PENDING]: "Pending",
 };
 
-/** Distinct badge colours so a seller can scan status at a glance. */
+/** Tone classes — label text carries the exact status; colour is the tone only. */
+const STATUS_TONE = {
+  success:
+    "border border-tradeflow-status-success-border bg-tradeflow-status-success text-tradeflow-status-success-text",
+  warning:
+    "border border-tradeflow-status-warning-border bg-tradeflow-status-warning text-tradeflow-status-warning-text",
+  danger:
+    "border border-tradeflow-status-danger-border bg-tradeflow-status-danger text-tradeflow-status-danger-text",
+  info: "border border-tradeflow-status-info-border bg-tradeflow-status-info text-tradeflow-status-info-text",
+  progress:
+    "border border-tradeflow-status-progress-border bg-tradeflow-status-progress text-tradeflow-status-progress-text",
+  neutral:
+    "border border-tradeflow-status-neutral-border bg-tradeflow-status-neutral text-tradeflow-status-neutral-text",
+} as const;
+
+/** Distinct badge tones so a seller can scan status at a glance. */
 const STATUS_BADGE: Record<string, string> = {
-  [ORDER_STATUS.PENDING_CONFIRMATION]: "bg-amber-100 text-amber-950",
-  [ORDER_STATUS.AWAITING_PAYMENT]: "bg-sky-100 text-sky-950",
-  [ORDER_STATUS.PAID]: "bg-emerald-100 text-emerald-950",
-  [ORDER_STATUS.DISPATCHED]: "bg-indigo-100 text-indigo-950",
-  [ORDER_STATUS.DELIVERED]: "bg-teal-100 text-teal-950",
-  [ORDER_STATUS.RETURN_REQUESTED]: "bg-amber-100 text-amber-950",
-  [ORDER_STATUS.RETURN_APPROVED]: "bg-sky-100 text-sky-950",
-  [ORDER_STATUS.RETURN_DECLINED]: "bg-stone-200 text-stone-800",
-  [ORDER_STATUS.RETURNED]: "bg-cyan-100 text-cyan-950",
-  [ORDER_STATUS.REFUND_PENDING]: "bg-orange-100 text-orange-950",
-  [ORDER_STATUS.PARTIALLY_REFUNDED]: "bg-violet-100 text-violet-950",
-  [ORDER_STATUS.REFUNDED]: "bg-rose-100 text-rose-950",
-  [ORDER_STATUS.PAYMENT_FAILED]: "bg-red-100 text-red-950",
-  [ORDER_STATUS.EXPIRED]: "bg-stone-200 text-stone-800",
-  [ORDER_STATUS.CANCELLED]: "bg-zinc-100 text-zinc-600",
-  [ORDER_STATUS.PENDING]: "bg-zinc-100 text-zinc-700",
+  [ORDER_STATUS.PENDING_CONFIRMATION]: STATUS_TONE.warning,
+  [ORDER_STATUS.AWAITING_PAYMENT]: STATUS_TONE.warning,
+  [ORDER_STATUS.PAID]: STATUS_TONE.success,
+  [ORDER_STATUS.DISPATCHED]: STATUS_TONE.info,
+  [ORDER_STATUS.DELIVERED]: STATUS_TONE.success,
+  [ORDER_STATUS.RETURN_REQUESTED]: STATUS_TONE.warning,
+  [ORDER_STATUS.RETURN_APPROVED]: STATUS_TONE.info,
+  [ORDER_STATUS.RETURN_DECLINED]: STATUS_TONE.danger,
+  [ORDER_STATUS.RETURNED]: STATUS_TONE.progress,
+  [ORDER_STATUS.REFUND_PENDING]: STATUS_TONE.warning,
+  [ORDER_STATUS.PARTIALLY_REFUNDED]: STATUS_TONE.progress,
+  [ORDER_STATUS.REFUNDED]: STATUS_TONE.success,
+  [ORDER_STATUS.PAYMENT_FAILED]: STATUS_TONE.danger,
+  [ORDER_STATUS.EXPIRED]: STATUS_TONE.neutral,
+  [ORDER_STATUS.CANCELLED]: STATUS_TONE.neutral,
+  [ORDER_STATUS.PENDING]: STATUS_TONE.neutral,
 };
 
 export function statusLabel(status: string): string {
@@ -65,7 +80,7 @@ export function statusLabel(status: string): string {
 }
 
 export function statusBadgeClass(status: string): string {
-  return STATUS_BADGE[status] ?? "bg-zinc-100 text-zinc-700";
+  return STATUS_BADGE[status] ?? STATUS_TONE.neutral;
 }
 
 export function formatPence(pence: number): string {

@@ -43,6 +43,39 @@ const tradeflow = {
   // Real per-tenant values come from businesses.storefront_accent_color
   // at render time, not from this static config.
   'tenant-accent-default': copalla.amber,
+  // Status badge tones — CSS variables from tradeflow-colours.css
+  status: {
+    success: {
+      DEFAULT: 'var(--tf-status-success-bg)',
+      text: 'var(--tf-status-success-text)',
+      border: 'var(--tf-status-success-border)',
+    },
+    warning: {
+      DEFAULT: 'var(--tf-status-warning-bg)',
+      text: 'var(--tf-status-warning-text)',
+      border: 'var(--tf-status-warning-border)',
+    },
+    danger: {
+      DEFAULT: 'var(--tf-status-danger-bg)',
+      text: 'var(--tf-status-danger-text)',
+      border: 'var(--tf-status-danger-border)',
+    },
+    info: {
+      DEFAULT: 'var(--tf-status-info-bg)',
+      text: 'var(--tf-status-info-text)',
+      border: 'var(--tf-status-info-border)',
+    },
+    progress: {
+      DEFAULT: 'var(--tf-status-progress-bg)',
+      text: 'var(--tf-status-progress-text)',
+      border: 'var(--tf-status-progress-border)',
+    },
+    neutral: {
+      DEFAULT: 'var(--tf-status-neutral-bg)',
+      text: 'var(--tf-status-neutral-text)',
+      border: 'var(--tf-status-neutral-border)',
+    },
+  },
 };
 
 module.exports = { copalla, tradeflow };
@@ -52,4 +85,5 @@ module.exports = { copalla, tradeflow };
  *   bg-copalla-navy          text-copalla-mint
  *   bg-tradeflow-cta          text-tradeflow-cta-text
  *   bg-tradeflow-dashboard-chrome
+ *   bg-tradeflow-status-success text-tradeflow-status-success-text
  */

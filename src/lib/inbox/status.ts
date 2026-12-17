@@ -16,11 +16,11 @@ export function threadStatusLabel(status: InboxThreadStatus): string {
 export function threadStatusClass(status: InboxThreadStatus): string {
   switch (status) {
     case "needs_reply":
-      return "bg-amber-100 text-amber-950";
+      return "border border-tradeflow-status-warning-border bg-tradeflow-status-warning text-tradeflow-status-warning-text";
     case "order_placed":
-      return "bg-emerald-100 text-emerald-950";
+      return "border border-tradeflow-status-success-border bg-tradeflow-status-success text-tradeflow-status-success-text";
     default:
-      return "bg-zinc-100 text-zinc-700";
+      return "border border-tradeflow-status-neutral-border bg-tradeflow-status-neutral text-tradeflow-status-neutral-text";
   }
 }
 
