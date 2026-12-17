@@ -65,7 +65,7 @@ export function WhatsAppCartButton({
         href={built.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="flex min-h-11 w-full items-center justify-center rounded-[12px] border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] px-3 text-sm font-semibold text-[var(--tf-text)] hover:bg-[var(--tf-bg-page)]"
+        className="flex min-h-11 w-full items-center justify-center rounded-full border border-[var(--copalla-navy)] bg-transparent px-3 text-sm font-semibold text-[var(--copalla-navy)] hover:bg-[color-mix(in_srgb,var(--copalla-navy)_6%,white)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2"
       >
         Order these on WhatsApp
       </a>

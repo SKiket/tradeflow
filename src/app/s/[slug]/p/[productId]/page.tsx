@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 
-import { LegalFooter } from "@/components/brand/legal-footer";
-import { formatPence } from "@/lib/orders/display";
 import { resolveOgImageUrl, shareMetadata } from "@/lib/seo/open-graph";
 import { fetchPublicProduct } from "@/lib/storefront/catalog";
-import { productUrl, shopUrl } from "@/lib/storefront/url";
+import { productUrl } from "@/lib/storefront/url";
+
+import { ProductView } from "./product-view";
 
 export const dynamic = "force-dynamic";
 
@@ -54,53 +53,5 @@ export default async function StorefrontProductPage({
   const page = await fetchPublicProduct(slug, productId);
   if (!page) notFound();
 
-  const { storefront, product } = page;
-  const shopHref = shopUrl({ slug: storefront.slug });
-  const image = product.photoUrl || product.imageUrls[0] || null;
-
-  return (
-    <div className="mx-auto min-h-full max-w-lg px-4 pb-10 pt-6">
-      <p className="text-sm text-[var(--tf-text-secondary)]">
-        <Link href={shopHref} className="underline-offset-4 hover:underline">
-          {storefront.name}
-        </Link>
-      </p>
-      <h1 className="mt-3 font-[family-name:var(--font-heading)] text-2xl font-semibold tracking-[-0.3px]">
-        {product.name}
-      </h1>
-      <p className="mt-1 text-base font-medium">
-        {formatPence(product.pricePence)}
-      </p>
-      {image ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={image}
-          alt={product.name}
-          className="mt-4 aspect-square w-full rounded-[16px] object-cover"
-        />
-      ) : null}
-      {product.description?.trim() ? (
-        <p className="mt-4 whitespace-pre-wrap text-sm text-[var(--tf-text-secondary)]">
-          {product.description.trim()}
-        </p>
-      ) : null}
-      {product.variants.length > 0 ? (
-        <ul className="mt-4 space-y-1 text-sm">
-          {product.variants.map((variant) => (
-            <li key={variant.id}>
-              {variant.label?.trim() || "Standard"}
-              {variant.stockStatus === "out_of_stock"
-                ? " — out of stock"
-                : variant.stockStatus === "low_stock"
-                  ? " — low stock"
-                  : variant.stockStatus === "in_stock"
-                    ? " — in stock"
-                    : ""}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <LegalFooter className="mt-10 border-t border-[var(--tf-border)]" />
-    </div>
-  );
+  return <ProductView page={page} />;
 }

@@ -159,11 +159,21 @@
   }
 }
 
+/* Kit exception: quieter checkout pay — navy pill, white text. */
+@utility tf-checkout-pay {
+  background-color: var(--copalla-navy);
+  color: var(--copalla-white);
+  &:hover {
+    background-color: var(--copalla-navy-deep);
+  }
+}
+
 .tf-storefront-hero {
-  background-color: color-mix(
-    in srgb,
-    var(--tenant-accent) 18%,
-    var(--tf-bg-page)
+  background: linear-gradient(
+    105deg,
+    var(--tf-bg-page) 0%,
+    color-mix(in srgb, var(--tf-highlight-bg) 85%, var(--tf-bg-page)) 42%,
+    color-mix(in srgb, var(--tenant-accent) 14%, var(--tf-bg-page)) 100%
   );
 }
 
@@ -182,26 +192,25 @@
 }
 
 .tf-product-slot {
-  background-color: color-mix(
-    in srgb,
-    var(--tenant-accent) 8%,
-    var(--tf-bg-page)
-  );
+  background-color: var(--tf-bg-page);
 }
 
 .tf-cart-bar {
   background-color: color-mix(
     in srgb,
-    var(--tf-bg-surface) 92%,
+    var(--tf-bg-page) 88%,
     transparent
   );
 }
 
 .tf-nodes-ring {
-  color: var(--tenant-accent);
-  circle {
-    stroke: currentColor;
-    opacity: 0.32;
+  .tf-nodes-ring-mint {
+    stroke: var(--copalla-mint);
+    opacity: 0.55;
+  }
+  .tf-nodes-ring-amber {
+    stroke: var(--copalla-amber);
+    opacity: 0.7;
   }
 }
 

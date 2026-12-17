@@ -1,4 +1,4 @@
-/** Direction 5 motif: two overlapping outline rings as decorative art. */
+/** Kit motif: overlapping mint + amber outline rings. */
 export function NodesRingMotif({ className }: { className?: string }) {
   return (
     <svg
@@ -6,8 +6,22 @@ export function NodesRingMotif({ className }: { className?: string }) {
       className={`tf-nodes-ring ${className ?? "h-[70%] w-[70%]"}`}
       aria-hidden
     >
-      <circle cx="32" cy="45" r="26" fill="none" strokeWidth="5" />
-      <circle cx="58" cy="45" r="26" fill="none" strokeWidth="5" />
+      <circle
+        cx="32"
+        cy="45"
+        r="26"
+        fill="none"
+        strokeWidth="5"
+        className="tf-nodes-ring-mint"
+      />
+      <circle
+        cx="58"
+        cy="45"
+        r="26"
+        fill="none"
+        strokeWidth="5"
+        className="tf-nodes-ring-amber"
+      />
     </svg>
   );
 }

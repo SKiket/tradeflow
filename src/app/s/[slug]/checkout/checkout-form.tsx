@@ -40,7 +40,7 @@ export function CheckoutForm({ storefront }: { storefront: PublicStorefront }) {
         </p>
         <Link
           href={`/s/${storefront.slug}`}
-          className="mt-4 inline-flex min-h-11 items-center justify-center rounded-[12px] border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] px-4 text-sm font-semibold"
+          className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--copalla-navy)] bg-[var(--tf-bg-surface)] px-4 text-sm font-semibold text-[var(--copalla-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2"
         >
           Back to catalog
         </Link>
@@ -87,7 +87,7 @@ export function CheckoutForm({ storefront }: { storefront: PublicStorefront }) {
 
   return (
     <div className="space-y-6">
-      <div className="overflow-hidden rounded-[16px] border border-[var(--tf-border)] bg-[var(--tf-bg-surface)]">
+      <div className="overflow-hidden rounded-2xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)]">
         <ul className="divide-y divide-[var(--tf-border)]">
           {resolved.map((line) => (
             <li key={line.variantId} className="px-4 py-4">
@@ -160,7 +160,7 @@ export function CheckoutForm({ storefront }: { storefront: PublicStorefront }) {
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-4 rounded-[16px] border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4"
+        className="space-y-4 rounded-2xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4"
       >
         <div className="space-y-1.5">
           <label htmlFor="checkout-name" className="text-sm font-medium">
@@ -207,7 +207,7 @@ export function CheckoutForm({ storefront }: { storefront: PublicStorefront }) {
         <button
           type="submit"
           disabled={submitting || !cart.hydrated || resolved.length === 0}
-          className="tf-storefront-cta flex min-h-11 w-full items-center justify-center rounded-[12px] px-3 text-sm font-semibold disabled:opacity-50"
+          className="tf-checkout-pay flex min-h-11 w-full items-center justify-center rounded-full px-3 text-sm font-semibold disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2"
         >
           {submitting ? "Placing order…" : "Place order"}
         </button>

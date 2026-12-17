@@ -42,7 +42,7 @@ export default async function StorefrontCheckoutPage({
       <div data-tf-surface="storefront" className="mx-auto min-h-full max-w-lg px-4 py-8">
         <Link
           href={`/s/${storefront.slug}`}
-          className="text-sm text-[var(--tf-text-secondary)] underline-offset-4 hover:underline"
+          className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2"
         >
           ← Back to shop
         </Link>
@@ -64,7 +64,7 @@ export default async function StorefrontCheckoutPage({
     <div data-tf-surface="storefront" className="mx-auto min-h-full max-w-lg px-4 py-8">
       <Link
         href={`/s/${storefront.slug}`}
-        className="text-sm text-[var(--tf-text-secondary)] underline-offset-4 hover:underline"
+        className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2"
       >
         ← Back to catalog
       </Link>
