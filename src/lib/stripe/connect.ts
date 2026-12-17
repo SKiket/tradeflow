@@ -5,7 +5,7 @@ import { getStripe } from "@/lib/stripe/client";
 /**
  * Create a Stripe Express connected account for a seller.
  *
- * Express accounts use Stripe's hosted onboarding, so TradeFlow never
+ * Express accounts use Stripe's hosted onboarding, so Jelillow never
  * captures raw bank details — Stripe collects and verifies them directly.
  */
 export async function createExpressConnectedAccount(params: {

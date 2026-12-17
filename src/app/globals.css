@@ -119,7 +119,7 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
-/* Dashboard is always TradeFlow/Copalla chrome — never tenant-themed. */
+/* Dashboard is always Jelillow/Copalla chrome — never tenant-themed. */
 [data-tf-surface="dashboard"] {
   --sidebar: var(--tf-dashboard-chrome-bg);
   --sidebar-foreground: var(--tf-dashboard-chrome-text);
@@ -249,7 +249,7 @@
   color: var(--tf-text-secondary);
 }
 
-/* Public catalog / tracking — TradeFlow palette, tenant accent on CTAs only. */
+/* Public catalog / tracking — Jelillow palette, tenant accent on CTAs only. */
 [data-tf-surface="storefront"],
 [data-tf-surface="checkout"] {
   background-color: var(--tf-bg-page);

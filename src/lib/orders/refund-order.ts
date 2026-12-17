@@ -127,7 +127,7 @@ export async function initiateRefund(
   const reasonText = options?.reason?.trim() || null;
 
   // reverse_transfer: pull refund from connected account.
-  // refund_application_fee: return TradeFlow's fee in proportion (sellers
+  // refund_application_fee: return Jelillow's fee in proportion (sellers
   // do not pay our fee on refunds). Buyer refund amount is unchanged.
   const stripeRefund = await getStripe().refunds.create({
     payment_intent: row.stripe_payment_intent_id,

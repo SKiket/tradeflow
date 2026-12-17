@@ -45,12 +45,12 @@ export type PublicStorefront = {
   bio: string | null;
   logoUrl: string | null;
   bannerUrl: string | null;
-  /** Raw DB value; null means the TradeFlow amber default. */
+  /** Raw DB value; null means the Jelillow amber default. */
   accentColor: string | null;
   acceptingOrders: boolean;
   /** Shop WhatsApp E.164 when configured (for cart deep-links). */
   whatsappPhoneE164: string | null;
-  /** False when TradeFlow billing is not trialing/active — shop exists, catalog hidden. */
+  /** False when Jelillow billing is not trialing/active — shop exists, catalog hidden. */
   takingOrders: boolean;
   /** True when the seller closed the shop (grace or pending purge). */
   shopClosed: boolean;

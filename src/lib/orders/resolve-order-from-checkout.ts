@@ -2,7 +2,7 @@ import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * Resolve a TradeFlow order id from a Stripe Checkout Session.
+ * Resolve a Jelillow order id from a Stripe Checkout Session.
  * Checks metadata.order_id first, then stripe_checkout_session_id on orders.
  */
 export async function resolveOrderIdFromCheckoutSession(

@@ -127,7 +127,7 @@ export function clearPricingCache(): void {
 }
 
 /**
- * Application fee for a TradeFlow checkout, honouring trial + config.
+ * Application fee for a Jelillow checkout, honouring trial + config.
  * Returns 0 when fee should not be charged (caller may omit Stripe field).
  */
 export function applicationFeeForCheckout(params: {

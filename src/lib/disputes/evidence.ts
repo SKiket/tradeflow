@@ -245,7 +245,7 @@ export async function buildDisputeEvidence(
 
   const evidence: Stripe.DisputeUpdateParams.Evidence = {
     customer_name: customer?.name?.trim() || undefined,
-    customer_email_address: undefined, // TradeFlow holds WhatsApp, not email
+    customer_email_address: undefined, // Jelillow holds WhatsApp, not email
     billing_address: shippingAddress ?? undefined,
     shipping_address: shippingAddress ?? undefined,
     product_description: productDescription,

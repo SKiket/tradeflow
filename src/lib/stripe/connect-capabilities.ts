@@ -12,7 +12,7 @@ export type ConnectCapabilitySnapshot = {
 
 /**
  * True when the connected account can receive destination charges / transfers.
- * Independent of TradeFlow subscription billing (canAcceptOrders).
+ * Independent of Jelillow subscription billing (canAcceptOrders).
  */
 export function canTakeCardPayments(
   business: ConnectCapabilitySnapshot | null | undefined,

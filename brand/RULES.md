@@ -69,4 +69,4 @@ Define colours in `brand/colours/tradeflow-colours.css` (and the Tailwind map in
 1. Which zone is it — **A** (seller storefront / tracking) or **B** (Jelillow chrome)?
 2. Prefer shared components from `src/components/ui` and `src/components/brand`.
 3. Zone A: drive CTAs and accents with `var(--tenant-accent)` / `tenantAccentStyle()`; Zone B: Jelillow tokens only.
-4. Run `npm run check:brand` (ratchet: new or increased violations fail; use `--update-baseline` only when deliberately reducing debt).
+4. Run `npm run check:brand` (baseline is zero — any new violation fails; use `--update-baseline` only when deliberately changing the allowlist or packing new debt with intent).

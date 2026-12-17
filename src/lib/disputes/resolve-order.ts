@@ -12,7 +12,7 @@ export type DisputeOrderMatch = {
 };
 
 /**
- * Map a Stripe Dispute → TradeFlow order.
+ * Map a Stripe Dispute → Jelillow order.
  * Path: charge → payment_intent → orders.stripe_payment_intent_id,
  * fallback PaymentIntent / Checkout Session metadata.order_id.
  */

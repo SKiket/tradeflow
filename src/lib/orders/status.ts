@@ -1,4 +1,4 @@
-/** Order status values used by TradeFlow. */
+/** Order status values used by Jelillow. */
 export const ORDER_STATUS = {
   /** Default legacy status from schema — not used by draft confirmation flow. */
   PENDING: "PENDING",

@@ -14,7 +14,7 @@ import { createClient } from "@/lib/supabase/server";
  * Creates a connected account (if one does not yet exist), stores its id on
  * businesses.stripe_connected_account_id, then returns a hosted onboarding
  * link the client redirects to. Stripe collects and verifies bank details
- * directly, so TradeFlow never handles raw payout credentials.
+ * directly, so Jelillow never handles raw payout credentials.
  */
 export async function POST(request: NextRequest) {
   const supabase = await createClient();

@@ -6,7 +6,7 @@ import {
 } from "@/lib/orders/place-storefront-order";
 
 /**
- * Public storefront checkout. No auth — the buyer is not a TradeFlow user.
+ * Public storefront checkout. No auth — the buyer is not a Jelillow user.
  * Trusts nothing from the body except as input to placeStorefrontOrder,
  * which re-prices from the catalog and re-checks live stock.
  */

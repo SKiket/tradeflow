@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-17T21:47:57.547Z",
-  "total": 15,
+  "generatedAt": "2026-12-17T22:01:41.364Z",
+  "total": 0,
   "categories": {
     "hex": 0,
-    "name": 15,
+    "name": 0,
     "twPalette": 0,
     "statusColours": 0,
     "twArbitrary": 0
@@ -19,26 +19,12 @@
     },
     "B": {
       "hex": 0,
-      "name": 15,
+      "name": 0,
       "twPalette": 0,
       "statusColours": 0,
       "twArbitrary": 0,
-      "total": 15
+      "total": 0
     }
   },
-  "files": {
-    "src/app/api/onboarding/stripe-connect/route.ts": 1,
-    "src/app/api/storefront/checkout/route.ts": 1,
-    "src/app/globals.css": 2,
-    "src/lib/disputes/evidence.ts": 1,
-    "src/lib/disputes/resolve-order.ts": 1,
-    "src/lib/orders/refund-order.ts": 1,
-    "src/lib/orders/resolve-order-from-checkout.ts": 1,
-    "src/lib/orders/status.ts": 1,
-    "src/lib/pricing/config.ts": 1,
-    "src/lib/shippo/client.ts": 1,
-    "src/lib/storefront/catalog.ts": 2,
-    "src/lib/stripe/connect-capabilities.ts": 1,
-    "src/lib/stripe/connect.ts": 1
-  }
+  "files": {}
 }

@@ -2,7 +2,7 @@
  * Thin Shippo REST client (API version 2018-02-08).
  *
  * Parcel assumption: one 20×15×10 cm box (small padded mailer / shoe-box
- * scale). That size covers typical TradeFlow SKUs (mug, soap, tote,
+ * scale). That size covers typical Jelillow SKUs (mug, soap, tote,
  * sneakers). Weight is the real sum of variant weight_grams × quantity;
  * we do not shop box sizes or split multi-parcel shipments.
  */
