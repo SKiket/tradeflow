@@ -17,7 +17,7 @@ export function RequestReturnForm({ orderRef }: { orderRef: string }) {
 
   if (done === "auto_approved") {
     return (
-      <p className="mt-3 text-sm text-zinc-700">
+      <p className="mt-3 text-sm text-[var(--tf-text-primary)]">
         Return approved for {orderRef}. Print your return slip — you arrange
         and pay return postage.
       </p>
@@ -26,7 +26,7 @@ export function RequestReturnForm({ orderRef }: { orderRef: string }) {
 
   if (done === "requested") {
     return (
-      <p className="mt-3 text-sm text-zinc-700">
+      <p className="mt-3 text-sm text-[var(--tf-text-primary)]">
         Return requested for {orderRef}. We&apos;ll let you know once the seller
         has reviewed it.
       </p>
@@ -73,9 +73,9 @@ export function RequestReturnForm({ orderRef }: { orderRef: string }) {
       }}
     >
       <label className="block text-sm">
-        <span className="font-medium text-zinc-800">Reason</span>
+        <span className="font-medium text-[var(--tf-text-primary)]">Reason</span>
         <select
-          className="mt-1 block w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm"
+          className="mt-1 block w-full rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] px-3 py-2 text-sm"
           value={reason}
           onChange={(event) => setReason(event.target.value as ReturnReason)}
           disabled={pending}
@@ -88,9 +88,11 @@ export function RequestReturnForm({ orderRef }: { orderRef: string }) {
         </select>
       </label>
       <label className="block text-sm">
-        <span className="font-medium text-zinc-800">Details (optional)</span>
+        <span className="font-medium text-[var(--tf-text-primary)]">
+          Details (optional)
+        </span>
         <textarea
-          className="mt-1 block w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm"
+          className="mt-1 block w-full rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] px-3 py-2 text-sm"
           rows={3}
           value={detail}
           onChange={(event) => setDetail(event.target.value)}
@@ -99,7 +101,9 @@ export function RequestReturnForm({ orderRef }: { orderRef: string }) {
         />
       </label>
       {error ? (
-        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>
+        <p className="rounded-lg border border-tradeflow-status-danger-border bg-tradeflow-status-danger px-3 py-2 text-sm text-tradeflow-status-danger-text">
+          {error}
+        </p>
       ) : null}
       <button
         type="submit"

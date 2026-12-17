@@ -76,7 +76,7 @@ export function CheckoutForm({ storefront }: { storefront: PublicStorefront }) {
         return;
       }
       cart.clear();
-      // Stripe hosted Checkout is Stripe's own UI — TradeFlow does not theme it.
+      // Stripe hosted Checkout is Stripe's own UI — Jelillow does not theme it.
       window.location.assign(json.checkoutUrl);
     } catch {
       setError("Could not place that order. Check your connection and try again.");
@@ -199,7 +199,7 @@ export function CheckoutForm({ storefront }: { storefront: PublicStorefront }) {
         </div>
 
         {error ? (
-          <p className="rounded-[12px] border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-950">
+          <p className="rounded-[12px] border border-tradeflow-status-danger-border bg-tradeflow-status-danger px-3 py-2 text-sm text-tradeflow-status-danger-text">
             {error}
           </p>
         ) : null}

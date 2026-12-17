@@ -116,14 +116,13 @@ const RETURN_OPEN_STATUSES = new Set<string>([
 
 function TrackingView({ order }: { order: PublicTrackingOrder }) {
   const refunded = order.refundedAmountPence > 0;
-  const delivered = AFTER_DELIVERED.has(order.status);
   const canRequestReturn = order.status === ORDER_STATUS.DELIVERED;
   const returnInProgress = RETURN_OPEN_STATUSES.has(order.status);
 
   return (
     <div
       data-tf-surface="storefront"
-      className="mx-auto min-h-full max-w-lg px-4 py-8"
+      className="mx-auto min-h-full max-w-lg bg-[var(--tf-bg-page)] px-4 py-8 text-[var(--tf-text-primary)]"
       style={tenantAccentStyle(order.accentColor)}
     >
       <header className="flex items-start gap-3">
@@ -132,13 +131,15 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
           <img
             src={order.logoUrl}
             alt=""
-            className="size-12 shrink-0 rounded-2xl object-cover ring-1 ring-zinc-200"
+            className="size-12 shrink-0 rounded-2xl object-cover ring-1 ring-[var(--tf-border)]"
           />
         ) : null}
         <div className="min-w-0">
-          <p className="text-sm font-medium text-zinc-700">{order.businessName}</p>
+          <p className="text-sm font-medium text-[var(--tf-text-primary)]">
+            {order.businessName}
+          </p>
           <h1 className="tf-page-heading mt-1">{order.orderRef}</h1>
-          <p className="mt-1 text-sm text-zinc-600">
+          <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
             {statusLabel(order.status)} · placed {formatDateTime(order.createdAt)}
           </p>
         </div>
@@ -147,21 +148,20 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
       <ol className="mt-6 grid grid-cols-4 gap-2">
         {MILESTONES.map((step) => {
           const done = step.reached.has(order.status);
-          const isDeliveredStep = step.label === "Delivered";
           return (
             <li key={step.label} className="text-center">
               <span
                 className={`mx-auto block size-3 rounded-full ${
-                  done && isDeliveredStep && delivered
-                    ? "bg-[var(--tf-accent-mint)]"
-                    : done
-                      ? "bg-zinc-900"
-                      : "bg-zinc-300"
+                  done
+                    ? "bg-[var(--tenant-accent)]"
+                    : "bg-[var(--tf-border)]"
                 }`}
               />
               <p
                 className={`mt-2 text-[11px] leading-4 ${
-                  done ? "font-medium text-zinc-900" : "text-zinc-400"
+                  done
+                    ? "font-medium text-[var(--tf-text-primary)]"
+                    : "text-[var(--tf-text-muted)]"
                 }`}
               >
                 {step.label}
@@ -172,19 +172,21 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
       </ol>
 
       {order.shipment?.trackingNumber ? (
-        <section className="mt-8 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+        <section className="mt-8 rounded-2xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
             Tracking
           </p>
           {order.shipment.carrier ? (
-            <p className="mt-1 text-sm text-zinc-600">{order.shipment.carrier}</p>
+            <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
+              {order.shipment.carrier}
+            </p>
           ) : null}
           {order.shipment.trackingUrl ? (
             <a
               href={order.shipment.trackingUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-2 block break-all text-base font-semibold text-zinc-900 underline-offset-4 hover:underline"
+              className="mt-2 block break-all text-base font-semibold text-[var(--tf-text-primary)] underline underline-offset-4"
             >
               {order.shipment.trackingNumber}
             </a>
@@ -207,13 +209,15 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
       ) : null}
 
       <section className="mt-8">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
           Items
         </h2>
         {order.items.length === 0 ? (
-          <p className="mt-2 text-sm text-zinc-600">No items on this order.</p>
+          <p className="mt-2 text-sm text-[var(--tf-text-secondary)]">
+            No items on this order.
+          </p>
         ) : (
-          <ul className="mt-2 divide-y rounded-2xl border border-zinc-200 bg-white">
+          <ul className="mt-2 divide-y divide-[var(--tf-border)] rounded-2xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)]">
             {order.items.map((item, index) => (
               <li
                 key={`${item.productName}-${item.variantLabel ?? "default"}-${index}`}
@@ -222,10 +226,15 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
                 <p>
                   <span className="font-medium">{item.productName}</span>
                   {item.variantLabel ? (
-                    <span className="text-zinc-600"> ({item.variantLabel})</span>
+                    <span className="text-[var(--tf-text-secondary)]">
+                      {" "}
+                      ({item.variantLabel})
+                    </span>
                   ) : null}
                 </p>
-                <p className="tabular-nums text-zinc-600">×{item.quantity}</p>
+                <p className="tabular-nums text-[var(--tf-text-secondary)]">
+                  ×{item.quantity}
+                </p>
               </li>
             ))}
           </ul>
@@ -234,18 +243,18 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
           Total {formatPence(order.totalPence)}
         </p>
         {refunded ? (
-          <p className="mt-1 text-right text-sm text-zinc-600">
+          <p className="mt-1 text-right text-sm text-[var(--tf-text-secondary)]">
             Refunded {formatPence(order.refundedAmountPence)}
           </p>
         ) : null}
       </section>
 
       {canRequestReturn ? (
-        <section className="mt-8 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
+        <section className="mt-8 rounded-2xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 shadow-sm">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
             Request a return
           </h2>
-          <p className="mt-1 text-sm text-zinc-600">
+          <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
             You arrange and pay return postage. The seller will review your
             request first.
           </p>
@@ -254,11 +263,13 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
       ) : null}
 
       {returnInProgress ? (
-        <section className="mt-8 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
+        <section className="mt-8 rounded-2xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 shadow-sm">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
             Return
           </h2>
-          <p className="mt-2 text-sm text-zinc-700">{statusLabel(order.status)}</p>
+          <p className="mt-2 text-sm text-[var(--tf-text-primary)]">
+            {statusLabel(order.status)}
+          </p>
           {order.status === ORDER_STATUS.RETURN_APPROVED ||
           order.status === ORDER_STATUS.RETURNED ? (
             <a
@@ -272,20 +283,22 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
       ) : null}
 
       <section className="mt-8">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
           Status timeline
         </h2>
         {order.history.length === 0 ? (
-          <p className="mt-2 text-sm text-zinc-600">No status updates yet.</p>
+          <p className="mt-2 text-sm text-[var(--tf-text-secondary)]">
+            No status updates yet.
+          </p>
         ) : (
-          <ol className="mt-2 divide-y rounded-2xl border border-zinc-200 bg-white">
+          <ol className="mt-2 divide-y divide-[var(--tf-border)] rounded-2xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)]">
             {order.history.map((event, index) => (
               <li
                 key={`${event.status}-${event.at}-${index}`}
                 className="flex flex-col gap-1 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
               >
                 <p className="font-medium">{statusLabel(event.status)}</p>
-                <time className="text-xs text-zinc-500 whitespace-nowrap">
+                <time className="text-xs text-[var(--tf-text-secondary)] whitespace-nowrap">
                   {formatDateTime(event.at)}
                 </time>
               </li>

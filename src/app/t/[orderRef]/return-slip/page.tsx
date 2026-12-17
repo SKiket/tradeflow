@@ -61,39 +61,39 @@ function ReturnSlipView({ slip }: { slip: PublicReturnSlip }) {
       <style>{`
         @media print {
           @page { margin: 16mm; }
-          html, body { background: #fff !important; color: #000 !important; }
+          html, body { background: white !important; color: black !important; }
           .return-slip-no-print { display: none !important; }
           .return-slip-sheet {
             box-shadow: none !important;
-            border: 1px solid #000 !important;
+            border: 1px solid black !important;
           }
         }
       `}</style>
-      <div className="mx-auto min-h-full max-w-lg px-4 py-8 text-zinc-900">
+      <div className="mx-auto min-h-full max-w-lg bg-[var(--tf-bg-page)] px-4 py-8 text-[var(--tf-text-primary)]">
         <div className="return-slip-no-print mb-6 flex items-center justify-between gap-3">
           <a
             href={orderTrackingUrl(slip.orderRef)}
-            className="text-sm text-zinc-600 underline-offset-4 hover:underline"
+            className="text-sm text-[var(--tf-text-primary)] underline underline-offset-4"
           >
             Back to order
           </a>
           <PrintSlipButton />
         </div>
 
-        <article className="return-slip-sheet rounded-2xl border border-zinc-300 bg-white p-6">
-          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+        <article className="return-slip-sheet rounded-2xl border border-[var(--tf-border)] border-t-4 border-t-[var(--tenant-accent)] bg-[var(--tf-bg-surface)] p-6">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
             Return slip
           </p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">
             {slip.orderRef}
           </h1>
-          <p className="mt-1 text-sm text-zinc-600">
+          <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
             Enclose this slip with your parcel. You arrange and pay return
             postage.
           </p>
 
-          <section className="mt-6">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+          <section className="mt-6 border-t border-[var(--tf-border)] pt-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
               Return to
             </h2>
             <address className="mt-2 not-italic leading-6">
@@ -107,8 +107,8 @@ function ReturnSlipView({ slip }: { slip: PublicReturnSlip }) {
           </section>
 
           {slip.items.length > 0 ? (
-            <section className="mt-6">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            <section className="mt-6 border-t border-[var(--tf-border)] pt-4">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
                 Items
               </h2>
               <ul className="mt-2 space-y-1 text-sm">
