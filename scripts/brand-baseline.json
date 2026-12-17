@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-17T21:12:26.893Z",
-  "total": 119,
+  "generatedAt": "2026-12-17T21:19:13.841Z",
+  "total": 98,
   "categories": {
     "hex": 10,
     "name": 15,
-    "twPalette": 34,
-    "statusColours": 60,
+    "twPalette": 28,
+    "statusColours": 45,
     "twArbitrary": 0
   },
   "zones": {
@@ -20,10 +20,10 @@
     "B": {
       "hex": 10,
       "name": 15,
-      "twPalette": 34,
-      "statusColours": 60,
+      "twPalette": 28,
+      "statusColours": 45,
       "twArbitrary": 0,
-      "total": 119
+      "total": 98
     }
   },
   "files": {
@@ -38,8 +38,6 @@
     "src/app/dashboard/inbox/preview/page.tsx": 3,
     "src/app/dashboard/inbox/[threadId]/page.tsx": 8,
     "src/app/dashboard/inbox/[threadId]/thread-reply.tsx": 6,
-    "src/app/dashboard/orders/[orderId]/order-actions.tsx": 7,
-    "src/app/dashboard/orders/[orderId]/page.tsx": 14,
     "src/app/dashboard/performance/page.tsx": 2,
     "src/app/dashboard/products/active-toggle.tsx": 4,
     "src/app/dashboard/products/import/import-form.tsx": 2,

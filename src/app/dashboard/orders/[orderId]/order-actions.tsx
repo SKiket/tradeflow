@@ -39,6 +39,13 @@ export type OrderActionsProps = {
   };
 };
 
+const BTN_PRIMARY =
+  "bg-[var(--copalla-navy)] text-[var(--copalla-white)] hover:bg-[var(--copalla-navy-deep)] focus-visible:border-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
+const BTN_SECONDARY =
+  "border-[var(--tf-border)] bg-[var(--tf-bg-surface)] text-[var(--copalla-navy)] hover:bg-[var(--tf-bg-page)] hover:text-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
+const BTN_DANGER =
+  "border-tradeflow-status-danger-border bg-tradeflow-status-danger text-tradeflow-status-danger-text hover:bg-tradeflow-status-danger focus-visible:border-tradeflow-status-danger-border focus-visible:ring-[var(--copalla-mint)]";
+
 function apiErrorMessage(json: unknown, status: number): string {
   if (json && typeof json === "object" && "error" in json) {
     const error = (json as { error: unknown }).error;
@@ -214,11 +221,11 @@ export function OrderActions({
   }
 
   return (
-    <section className="space-y-3">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+    <section className="space-y-3 text-[var(--tf-text-primary)]">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
         Actions
       </h2>
-      <div className="space-y-4 rounded-xl border p-4">
+      <div className="space-y-4 rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4">
         {canDispatch && (
           <form
             className="space-y-3"
@@ -238,22 +245,23 @@ export function OrderActions({
             }}
           >
             <p className="text-sm font-medium">Buy a shipping label</p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-[var(--tf-text-secondary)]">
               Rates come from Shippo. Parcel is a single 20×15×10 cm box;
               weight is the sum of item weights.
               {weightGrams !== null ? ` Current parcel: ${weightGrams} g.` : ""}
             </p>
             {ratesLoading ? (
-              <p className="text-sm text-muted-foreground">Fetching rates…</p>
+              <p className="text-sm text-[var(--tf-text-secondary)]">Fetching rates…</p>
             ) : ratesError ? (
               <div className="space-y-2">
-                <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                <p className="rounded-lg border border-tradeflow-status-danger-border bg-tradeflow-status-danger px-3 py-2 text-sm text-tradeflow-status-danger-text">
                   {ratesError}
                 </p>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
+                  className={BTN_SECONDARY}
                   disabled={pending !== null || ratesLoading}
                   onClick={() => {
                     void loadRates();
@@ -270,8 +278,8 @@ export function OrderActions({
                     key={rate.objectId}
                     className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2 text-sm ${
                       selectedRateId === rate.objectId
-                        ? "border-foreground bg-muted/40"
-                        : "border-border"
+                        ? "border-[var(--copalla-navy)] bg-[var(--tf-bg-page)]"
+                        : "border-[var(--tf-border)]"
                     }`}
                   >
                     <input
@@ -286,7 +294,7 @@ export function OrderActions({
                       <span className="font-medium">
                         {rate.carrier} · {rate.service}
                       </span>
-                      <span className="text-muted-foreground">
+                      <span className="text-[var(--tf-text-secondary)]">
                         {formatRatePrice(rate.amount, rate.currency)} ·{" "}
                         {formatEta(rate.estimatedDays)}
                       </span>
@@ -297,6 +305,7 @@ export function OrderActions({
             )}
             <Button
               type="submit"
+              className={BTN_PRIMARY}
               disabled={
                 pending !== null ||
                 ratesLoading ||
@@ -321,14 +330,14 @@ export function OrderActions({
               });
             }}
           >
-            <Button type="submit" disabled={pending !== null}>
+            <Button type="submit" className={BTN_PRIMARY} disabled={pending !== null}>
               {pending === "deliver" ? "Updating…" : "Mark as Delivered"}
             </Button>
           </form>
         )}
 
         {showAutoApprovedLabel && (
-          <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-950">
+          <p className="rounded-lg border border-tradeflow-status-info-border bg-tradeflow-status-info px-3 py-2 text-sm text-tradeflow-status-info-text">
             Auto-approved — statutory cooling-off right
           </p>
         )}
@@ -338,18 +347,18 @@ export function OrderActions({
             <p className="text-sm font-medium">Return request</p>
             <dl className="space-y-1 text-sm">
               <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Reason</dt>
+                <dt className="text-[var(--tf-text-secondary)]">Reason</dt>
                 <dd className="font-medium">{reasonLabel ?? "—"}</dd>
               </div>
               {returnReasonDetail?.trim() ? (
                 <div>
-                  <dt className="text-muted-foreground">Details</dt>
+                  <dt className="text-[var(--tf-text-secondary)]">Details</dt>
                   <dd className="mt-1 whitespace-pre-wrap">{returnReasonDetail}</dd>
                 </div>
               ) : null}
               {returnNotes?.trim() ? (
                 <div>
-                  <dt className="text-muted-foreground">Notes</dt>
+                  <dt className="text-[var(--tf-text-secondary)]">Notes</dt>
                   <dd className="mt-1 whitespace-pre-wrap">{returnNotes}</dd>
                 </div>
               ) : null}
@@ -367,6 +376,7 @@ export function OrderActions({
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
+                className={BTN_PRIMARY}
                 disabled={pending !== null}
                 onClick={() => {
                   void run("approve", async () => {
@@ -383,6 +393,7 @@ export function OrderActions({
               <Button
                 type="button"
                 variant="outline"
+                className={BTN_SECONDARY}
                 disabled={pending !== null}
                 onClick={() => {
                   void run("decline", async () => {
@@ -417,7 +428,7 @@ export function OrderActions({
             }}
           >
             <p className="text-sm font-medium">Returned parcel</p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-xs text-[var(--tf-text-secondary)]">
               Buyer tracking slip: /t/{orderRef}/return-slip
             </p>
             {hasTrackedInventory ? (
@@ -435,21 +446,21 @@ export function OrderActions({
                   />
                   <span>{restockCopy.addBackToStock}</span>
                 </label>
-                <p className="pl-6 text-xs text-muted-foreground">
+                <p className="pl-6 text-xs text-[var(--tf-text-secondary)]">
                   {restockCopy.addBackHelper}
                 </p>
               </div>
             ) : null}
-            <Button type="submit" className="mt-3" disabled={pending !== null}>
+            <Button type="submit" className={`mt-3 ${BTN_PRIMARY}`} disabled={pending !== null}>
               {pending === "returned" ? "Updating…" : "Mark as Returned"}
             </Button>
           </form>
         )}
 
         {disputeOpen && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+          <div className="rounded-lg border border-tradeflow-status-warning-border bg-tradeflow-status-warning p-3 text-sm text-tradeflow-status-warning-text">
             <p className="font-medium">Refund unavailable</p>
-            <p className="mt-1">
+            <p className="mt-1 text-[var(--tf-text-primary)]">
               This order has an open payment dispute. Refunding a disputed
               charge can lead to double loss — wait until the dispute is closed,
               then refund from the order page if needed.
@@ -479,7 +490,7 @@ export function OrderActions({
             }}
           >
             <p className="text-sm font-medium">Issue refund</p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-[var(--tf-text-secondary)]">
               Jelillow&apos;s fee is returned on refunds (in proportion for
               partial refunds). The buyer receives the refund amount you enter.
             </p>
@@ -498,11 +509,11 @@ export function OrderActions({
                   disabled={pending !== null}
                   required
                 />
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-[var(--tf-text-secondary)]">
                   Refundable: {formatPence(remainingPence)}
                 </p>
                 {refundOverCap && (
-                  <p className="text-xs text-destructive">
+                  <p className="text-xs text-tradeflow-status-danger-text">
                     Amount is over the refundable total.
                   </p>
                 )}
@@ -521,6 +532,7 @@ export function OrderActions({
             <Button
               type="submit"
               variant="destructive"
+              className={BTN_DANGER}
               disabled={pending !== null}
             >
               {pending === "refund" ? "Submitting…" : "Issue Refund"}
@@ -529,12 +541,12 @@ export function OrderActions({
         )}
 
         {error && (
-          <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <p className="rounded-lg border border-tradeflow-status-danger-border bg-tradeflow-status-danger px-3 py-2 text-sm text-tradeflow-status-danger-text">
             {error}
           </p>
         )}
         {success && !error && (
-          <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+          <p className="rounded-lg border border-tradeflow-status-success-border bg-tradeflow-status-success px-3 py-2 text-sm text-tradeflow-status-success-text">
             {success}
           </p>
         )}

@@ -141,11 +141,11 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
         : null;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
+    <div className="mx-auto max-w-3xl space-y-8 text-[var(--tf-text-primary)]">
       <div>
         <Link
           href="/dashboard/orders"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          className="inline-flex items-center gap-1 text-sm text-[var(--tf-text-secondary)] hover:text-[var(--tf-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
         >
           <ArrowLeft className="size-4" />
           Back to orders
@@ -156,7 +156,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
           </h1>
           <StatusBadge status={order.status as string} />
           {order.return_auto_approved ? (
-            <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-950">
+            <span className="rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2.5 py-1 text-xs font-medium text-tradeflow-status-info-text">
               Auto-approved — statutory cooling-off right
             </span>
           ) : null}
@@ -164,7 +164,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
         {openDispute ? (
           <p
             role="alert"
-            className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+            className="mt-3 rounded-lg border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-3 py-2 text-sm text-tradeflow-status-warning-text"
           >
             This order has an open payment dispute
             {openDispute.evidence_due_by
@@ -173,7 +173,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
             .{" "}
             <Link
               href={`/dashboard/disputes/${openDispute.id}`}
-              className="font-medium underline-offset-2 hover:underline"
+              className="font-medium text-[var(--copalla-navy)] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
             >
               Review dispute
             </Link>
@@ -186,7 +186,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
         (order.status as string) === "AWAITING_PAYMENT" ? (
           <p
             role="status"
-            className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+            className="mt-3 rounded-lg border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-3 py-2 text-sm text-tradeflow-status-warning-text"
           >
             Payment reminder could not be delivered to the buyer after several
             tries. You may want to follow up another way or resend a payment
@@ -196,12 +196,12 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
         {(fraudWarnings ?? [])[0] ? (
           <div
             role="status"
-            className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+            className="mt-3 rounded-lg border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-3 py-2 text-sm text-tradeflow-status-warning-text"
           >
             {(fraudWarnings ?? [])[0]!.actionable ? (
               <>
                 <p className="font-medium">Early fraud warning</p>
-                <p className="mt-1">
+                <p className="mt-1 text-[var(--tf-text-primary)]">
                   The card network flagged this payment as possibly fraudulent.
                   Refunding now usually avoids a £20 dispute fee and a lost
                   sale. If you have already dispatched the goods and have proof
@@ -218,14 +218,14 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
           </div>
         ) : null}
         {deliveryIssue ? (
-          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <p className="mt-3 rounded-lg border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-3 py-2 text-sm text-tradeflow-status-warning-text">
             Delivery problem — carrier reports {deliveryIssue}
             {order.tracking_updated_at
               ? ` · updated ${formatDateTime(order.tracking_updated_at as string)}`
               : ""}
           </p>
         ) : null}
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
           Placed {formatDateTime(order.created_at as string)}
           {order.channel ? ` · ${order.channel}` : ""}
         </p>
@@ -234,16 +234,16 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
             href={trackingUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sm font-medium underline-offset-4 hover:underline"
+            className="text-sm font-medium text-[var(--copalla-navy)] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
           >
             Buyer tracking page
           </a>
-            <span className="mt-1 block break-all text-xs text-muted-foreground">
+            <span className="mt-1 block break-all text-xs text-[var(--tf-text-muted)]">
             {trackingUrl}
           </span>
         </p>
         {(order.dispatch_carrier || order.dispatch_tracking_number) && (
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
             {order.dispatch_carrier ? String(order.dispatch_carrier) : "Shipped"}
             {order.dispatch_tracking_number
               ? ` · ${String(order.dispatch_tracking_number)}`
@@ -257,7 +257,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                 href={order.dispatch_label_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                className="inline-flex items-center rounded-lg border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] px-3 py-1.5 text-sm font-medium text-[var(--copalla-navy)] hover:bg-[var(--tf-bg-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
               >
                 View shipping label
               </a>
@@ -286,11 +286,11 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
 
       {returnRestocked !== null ? (
         <p
-          className="text-sm text-muted-foreground"
+          className="text-sm text-[var(--tf-text-secondary)]"
           data-tf-returned-to-stock={returnRestocked ? "yes" : "no"}
         >
           {restockLabels.returnedToStock}:{" "}
-          <span className="font-medium text-foreground">
+          <span className="font-medium text-[var(--tf-text-primary)]">
             {returnRestocked
               ? restockLabels.returnedToStockYes
               : restockLabels.returnedToStockNo}
@@ -299,17 +299,17 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
       ) : null}
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
           Customer
         </h2>
-        <dl className="rounded-xl border divide-y">
+        <dl className="divide-y divide-[var(--tf-border)] rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)]">
           <div className="flex justify-between gap-4 px-4 py-3 text-sm">
-            <dt className="text-muted-foreground">Phone</dt>
+            <dt className="text-[var(--tf-text-secondary)]">Phone</dt>
             <dd className="font-medium">
               {customerId && customer?.phone_e164 ? (
                 <Link
                   href={`/dashboard/customers/${customerId}`}
-                  className="underline-offset-4 hover:underline"
+                  className="text-[var(--copalla-navy)] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
                 >
                   {customer.phone_e164}
                 </Link>
@@ -319,12 +319,12 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
             </dd>
           </div>
           <div className="flex justify-between gap-4 px-4 py-3 text-sm">
-            <dt className="text-muted-foreground">Name</dt>
+            <dt className="text-[var(--tf-text-secondary)]">Name</dt>
             <dd className="font-medium">
               {customerId && customer?.name ? (
                 <Link
                   href={`/dashboard/customers/${customerId}`}
-                  className="underline-offset-4 hover:underline"
+                  className="text-[var(--copalla-navy)] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
                 >
                   {customer.name}
                 </Link>
@@ -337,7 +337,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
             <div className="px-4 py-3 text-sm">
               <Link
                 href={`/dashboard/customers/${customerId}`}
-                className="font-medium underline-offset-4 hover:underline"
+                className="font-medium text-[var(--copalla-navy)] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
               >
                 View customer profile
               </Link>
@@ -347,15 +347,15 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
           Delivery address
         </h2>
         {shipping.length === 0 ? (
-          <p className="rounded-xl border px-4 py-6 text-sm text-muted-foreground">
+          <p className="rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] px-4 py-6 text-sm text-[var(--tf-text-secondary)]">
             No delivery address captured yet.
           </p>
         ) : (
-          <address className="rounded-xl border px-4 py-3 text-sm not-italic leading-6">
+          <address className="rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] px-4 py-3 text-sm not-italic leading-6">
             {shipping.map((line) => (
               <p key={line}>{line}</p>
             ))}
@@ -364,17 +364,17 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
           Items
         </h2>
         {lines.length === 0 ? (
-          <p className="rounded-xl border px-4 py-6 text-sm text-muted-foreground">
+          <p className="rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] px-4 py-6 text-sm text-[var(--tf-text-secondary)]">
             No line items on this order.
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-xl border">
+          <div className="overflow-x-auto rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)]">
             <table className="w-full text-sm">
-              <thead className="border-b bg-muted/40 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <thead className="border-b border-[var(--tf-border)] bg-[var(--tf-bg-page)] text-left text-xs font-medium uppercase tracking-wide text-[var(--tf-text-secondary)]">
                 <tr>
                   <th className="px-4 py-3">Product</th>
                   <th className="px-4 py-3">Variant</th>
@@ -385,9 +385,9 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
               </thead>
               <tbody>
                 {lines.map((line) => (
-                  <tr key={line.id} className="border-b last:border-b-0">
+                  <tr key={line.id} className="border-b border-[var(--tf-border)] last:border-b-0">
                     <td className="px-4 py-3 font-medium">{line.productName}</td>
-                    <td className="px-4 py-3 text-muted-foreground">
+                    <td className="px-4 py-3 text-[var(--tf-text-secondary)]">
                       {line.variantLabel ?? "—"}
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">
@@ -403,7 +403,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t bg-muted/30">
+                <tr className="border-t border-[var(--tf-border)] bg-[var(--tf-bg-page)]">
                   <td colSpan={4} className="px-4 py-3 text-right font-medium">
                     Total
                   </td>
@@ -425,7 +425,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
           if (paidViaJelillow && fee != null && fee >= 0) {
             const receive = Math.max(0, total - fee);
             return (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-[var(--tf-text-secondary)]">
                 Order total {formatPence(total)}, Jelillow fee{" "}
                 {formatPence(fee)}, you receive {formatPence(receive)}.
                 Jelillow&apos;s fee is returned on refunds.
@@ -434,7 +434,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
           }
           if (!paidViaJelillow && (order.status as string) !== "AWAITING_PAYMENT") {
             return (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-[var(--tf-text-secondary)]">
                 Order total {formatPence(total)}. No Jelillow order fee
                 (not paid through Jelillow).
               </p>
@@ -445,15 +445,15 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
           Status history
         </h2>
         {(history ?? []).length === 0 ? (
-          <p className="rounded-xl border px-4 py-6 text-sm text-muted-foreground">
+          <p className="rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] px-4 py-6 text-sm text-[var(--tf-text-secondary)]">
             No status changes recorded.
           </p>
         ) : (
-          <ol className="rounded-xl border divide-y">
+          <ol className="divide-y divide-[var(--tf-border)] rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)]">
             {(history ?? []).map((entry) => (
               <li
                 key={entry.id as string}
@@ -462,7 +462,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                 <p>
                   {entry.from_status ? (
                     <>
-                      <span className="text-muted-foreground">
+                      <span className="text-[var(--tf-text-secondary)]">
                         {statusLabel(entry.from_status as string)}
                       </span>
                       {" → "}
@@ -479,7 +479,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                     </>
                   )}
                 </p>
-                <time className="text-xs text-muted-foreground whitespace-nowrap">
+                <time className="text-xs text-[var(--tf-text-muted)] whitespace-nowrap">
                   {formatDateTime(entry.changed_at as string)}
                 </time>
               </li>
