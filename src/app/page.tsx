@@ -7,7 +7,7 @@ import { LegalLinks } from "@/components/brand/legal-links";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
-  title: "TradeFlow",
+  title: "Jelillow",
   description: "Sell on WhatsApp. Get paid. Stay in control.",
 };
 
@@ -46,11 +46,11 @@ export default async function Home() {
       <div className="flex w-full max-w-sm flex-col items-center gap-8 text-center">
         <div className="space-y-4">
           <img
-            src="/brand/tradeflow-wordmark-navy.svg"
-            alt="TradeFlow"
-            className="mx-auto h-9 w-auto"
+            src="/brand/jelillow-logo-horizontal-primary.svg"
+            alt="Jelillow"
+            className="mx-auto h-12 w-auto"
           />
-          <h1 className="sr-only">TradeFlow</h1>
+          <h1 className="sr-only">Jelillow</h1>
           <p className="text-base leading-relaxed text-muted-foreground sm:text-lg">
             {copy.tagline}
           </p>

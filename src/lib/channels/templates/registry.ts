@@ -153,8 +153,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       { name: "total", sample: "£34.50" },
     ],
     bodies: {
-      en: "New order {{1}} from {{2}} for {{3}}. Open your TradeFlow dashboard to review it.",
-      fr: "Nouvelle commande {{1}} de {{2}} pour {{3}}. Ouvrez votre tableau de bord TradeFlow pour la consulter.",
+      en: "New order {{1}} from {{2}} for {{3}}. Open your Jelillow dashboard to review it.",
+      fr: "Nouvelle commande {{1}} de {{2}} pour {{3}}. Ouvrez votre tableau de bord Jelillow pour la consulter.",
     },
   },
   {
@@ -162,8 +162,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     category: "utility",
     variables: [{ name: "ref", sample: "TF-ABC123" }],
     bodies: {
-      en: "A refund for order {{1}} could not be completed. Please check the order in your TradeFlow dashboard.",
-      fr: "Un remboursement pour la commande {{1}} n'a pas pu être effectué. Veuillez vérifier la commande dans votre tableau de bord TradeFlow.",
+      en: "A refund for order {{1}} could not be completed. Please check the order in your Jelillow dashboard.",
+      fr: "Un remboursement pour la commande {{1}} n'a pas pu être effectué. Veuillez vérifier la commande dans votre tableau de bord Jelillow.",
     },
   },
   {
@@ -174,8 +174,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       { name: "count", sample: "2" },
     ],
     bodies: {
-      en: "Stock is low for {{1}}: {{2}} left. Update your inventory in your TradeFlow dashboard.",
-      fr: "Le stock est bas pour {{1}} : il reste {{2}}. Mettez à jour votre inventaire dans votre tableau de bord TradeFlow.",
+      en: "Stock is low for {{1}}: {{2}} left. Update your inventory in your Jelillow dashboard.",
+      fr: "Le stock est bas pour {{1}} : il reste {{2}}. Mettez à jour votre inventaire dans votre tableau de bord Jelillow.",
     },
   },
   {
@@ -186,8 +186,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       { name: "ref", sample: "TF-ABC123" },
     ],
     bodies: {
-      en: "A buyer ({{1}}) needs your attention on order {{2}}. Open your TradeFlow inbox to reply.",
-      fr: "Un acheteur ({{1}}) a besoin de votre attention concernant la commande {{2}}. Ouvrez votre boîte de réception TradeFlow pour répondre.",
+      en: "A buyer ({{1}}) needs your attention on order {{2}}. Open your Jelillow inbox to reply.",
+      fr: "Un acheteur ({{1}}) a besoin de votre attention concernant la commande {{2}}. Ouvrez votre boîte de réception Jelillow pour répondre.",
     },
   },
   {
@@ -201,8 +201,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       },
     ],
     bodies: {
-      en: "There is a delivery problem with order {{1}}: the carrier reports {{2}}. Open your TradeFlow dashboard for details.",
-      fr: "Il y a un problème de livraison pour la commande {{1}} : le transporteur signale {{2}}. Ouvrez votre tableau de bord TradeFlow pour plus de détails.",
+      en: "There is a delivery problem with order {{1}}: the carrier reports {{2}}. Open your Jelillow dashboard for details.",
+      fr: "Il y a un problème de livraison pour la commande {{1}} : le transporteur signale {{2}}. Ouvrez votre tableau de bord Jelillow pour plus de détails.",
     },
   },
   {
@@ -213,8 +213,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       { name: "deadlineDate", sample: "30 Nov 2026" },
     ],
     bodies: {
-      en: "A customer has disputed the payment for order {{1}}. The response deadline is {{2}}. Open your TradeFlow dashboard to review and add details.",
-      fr: "Un client a contesté le paiement de la commande {{1}}. La date limite de réponse est le {{2}}. Ouvrez votre tableau de bord TradeFlow pour vérifier et ajouter des détails.",
+      en: "A customer has disputed the payment for order {{1}}. The response deadline is {{2}}. Open your Jelillow dashboard to review and add details.",
+      fr: "Un client a contesté le paiement de la commande {{1}}. La date limite de réponse est le {{2}}. Ouvrez votre tableau de bord Jelillow pour vérifier et ajouter des détails.",
     },
   },
   {
@@ -225,8 +225,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       { name: "outcome", sample: "won" },
     ],
     bodies: {
-      en: "The payment dispute for order {{1}} has closed: you {{2}}. Open your TradeFlow dashboard for details.",
-      fr: "Le litige de paiement pour la commande {{1}} est clos : {{2}}. Ouvrez votre tableau de bord TradeFlow pour plus de détails.",
+      en: "The payment dispute for order {{1}} has closed: you {{2}}. Open your Jelillow dashboard for details.",
+      fr: "Le litige de paiement pour la commande {{1}} est clos : {{2}}. Ouvrez votre tableau de bord Jelillow pour plus de détails.",
     },
   },
   {
@@ -237,8 +237,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       { name: "deadlineDate", sample: "30 Nov 2026" },
     ],
     bodies: {
-      en: "Reminder: your response to the payment dispute for order {{1}} is due by {{2}}. Contesting adds a £20 counter fee. Open your TradeFlow dashboard to confirm your evidence.",
-      fr: "Rappel : votre réponse au litige de paiement pour la commande {{1}} est due pour le {{2}}. Contester ajoute des frais de contre-argument de 20 £. Ouvrez votre tableau de bord TradeFlow pour confirmer vos preuves.",
+      en: "Reminder: your response to the payment dispute for order {{1}} is due by {{2}}. Contesting adds a £20 counter fee. Open your Jelillow dashboard to confirm your evidence.",
+      fr: "Rappel : votre réponse au litige de paiement pour la commande {{1}} est due pour le {{2}}. Contester ajoute des frais de contre-argument de 20 £. Ouvrez votre tableau de bord Jelillow pour confirmer vos preuves.",
     },
   },
   {
@@ -251,8 +251,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       { name: "owed", sample: "£0.00" },
     ],
     bodies: {
-      en: "For the lost payment dispute on order {{1}}, we recovered {{2}} via {{3}} covering dispute fees and any unrecovered chargeback. Remaining owed: {{4}}. Open your TradeFlow dashboard for details.",
-      fr: "Pour le litige de paiement perdu sur la commande {{1}}, nous avons récupéré {{2}} via {{3}} pour les frais de litige et tout rétrofacturation non récupérée. Reste dû : {{4}}. Ouvrez votre tableau de bord TradeFlow pour plus de détails.",
+      en: "For the lost payment dispute on order {{1}}, we recovered {{2}} via {{3}} covering dispute fees and any unrecovered chargeback. Remaining owed: {{4}}. Open your Jelillow dashboard for details.",
+      fr: "Pour le litige de paiement perdu sur la commande {{1}}, nous avons récupéré {{2}} via {{3}} pour les frais de litige et tout rétrofacturation non récupérée. Reste dû : {{4}}. Ouvrez votre tableau de bord Jelillow pour plus de détails.",
     },
   },
   {
@@ -260,8 +260,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     category: "utility",
     variables: [{ name: "orderRef", sample: "TF-ABC123" }],
     bodies: {
-      en: "A card network early fraud warning was raised for order {{1}}. Refunding now usually avoids a dispute fee. Open the order in your TradeFlow dashboard to decide.",
-      fr: "Une alerte fraude précoce du réseau de cartes a été émise pour la commande {{1}}. Un remboursement maintenant évite souvent des frais de litige. Ouvrez la commande dans votre tableau de bord TradeFlow pour décider.",
+      en: "A card network early fraud warning was raised for order {{1}}. Refunding now usually avoids a dispute fee. Open the order in your Jelillow dashboard to decide.",
+      fr: "Une alerte fraude précoce du réseau de cartes a été émise pour la commande {{1}}. Un remboursement maintenant évite souvent des frais de litige. Ouvrez la commande dans votre tableau de bord Jelillow pour décider.",
     },
   },
 ] as const;

@@ -85,7 +85,7 @@ export async function notifySellerDisputeOpened(params: {
   evidenceDueBy: string | null;
 }): Promise<DisputeNotifyResult> {
   const deadline = formatDeadline(params.evidenceDueBy);
-  const text = `A customer has disputed the payment for order ${params.orderRef}. The response deadline is ${deadline}. Open your TradeFlow dashboard to review and add details.`;
+  const text = `A customer has disputed the payment for order ${params.orderRef}. The response deadline is ${deadline}. Open your Jelillow dashboard to review and add details.`;
   return sendSellerDisputeMessage({
     supabase: params.supabase,
     businessId: params.businessId,
@@ -104,7 +104,7 @@ export async function notifySellerDisputeClosed(params: {
   orderRef: string;
   outcome: "won" | "lost";
 }): Promise<DisputeNotifyResult> {
-  const text = `The payment dispute for order ${params.orderRef} has closed: you ${params.outcome}. Open your TradeFlow dashboard for details.`;
+  const text = `The payment dispute for order ${params.orderRef} has closed: you ${params.outcome}. Open your Jelillow dashboard for details.`;
   return sendSellerDisputeMessage({
     supabase: params.supabase,
     businessId: params.businessId,
@@ -128,7 +128,7 @@ export async function notifySellerDisputeReminder(params: {
   const counterNote = params.mentionCounterFee
     ? " Contesting adds a £20 counter fee (returned only if you win)."
     : "";
-  const text = `Reminder: your response to the payment dispute for order ${params.orderRef} is due by ${deadline}.${counterNote} Open your TradeFlow dashboard to confirm your evidence.`;
+  const text = `Reminder: your response to the payment dispute for order ${params.orderRef} is due by ${deadline}.${counterNote} Open your Jelillow dashboard to confirm your evidence.`;
   return sendSellerDisputeMessage({
     supabase: params.supabase,
     businessId: params.businessId,
@@ -146,7 +146,7 @@ export async function notifySellerDisputeAutoSubmitted(params: {
   businessId: string;
   orderRef: string;
 }): Promise<DisputeNotifyResult> {
-  const text = `We submitted the evidence pack for the payment dispute on order ${params.orderRef} because the deadline was approaching. Open your TradeFlow dashboard for details.`;
+  const text = `We submitted the evidence pack for the payment dispute on order ${params.orderRef} because the deadline was approaching. Open your Jelillow dashboard for details.`;
   return sendSellerDisputeMessage({
     supabase: params.supabase,
     businessId: params.businessId,
@@ -194,11 +194,11 @@ export async function notifySellerDisputeCharge(params: {
 
   let text: string;
   if (params.recoveryStatus === "recovered") {
-    text = `For the lost payment dispute on order ${params.orderRef}, we recovered ${taken} via ${how} (dispute fees plus any unrecovered chargeback). Nothing further is owed. Open your TradeFlow dashboard for details.`;
+    text = `For the lost payment dispute on order ${params.orderRef}, we recovered ${taken} via ${how} (dispute fees plus any unrecovered chargeback). Nothing further is owed. Open your Jelillow dashboard for details.`;
   } else if (params.recoveryStatus === "partial") {
     text = `For the lost payment dispute on order ${params.orderRef}, we recovered ${taken} via ${how} (dispute fees plus any unrecovered chargeback). ${owed} remains owed. Update your card in Manage billing to clear the balance.`;
   } else {
-    text = `For the lost payment dispute on order ${params.orderRef}, ${owed} is still owed for dispute fees and unrecovered chargeback (${how}). Update your card or pay to resume taking orders. Open Manage billing in TradeFlow.`;
+    text = `For the lost payment dispute on order ${params.orderRef}, ${owed} is still owed for dispute fees and unrecovered chargeback (${how}). Update your card or pay to resume taking orders. Open Manage billing in Jelillow.`;
   }
 
   return sendSellerDisputeMessage({
@@ -223,7 +223,7 @@ export async function notifySellerFraudWarning(params: {
   businessId: string;
   orderRef: string;
 }): Promise<DisputeNotifyResult> {
-  const text = `A card network early fraud warning was raised for order ${params.orderRef}. Refunding now usually avoids a dispute fee. Open the order in your TradeFlow dashboard to decide.`;
+  const text = `A card network early fraud warning was raised for order ${params.orderRef}. Refunding now usually avoids a dispute fee. Open the order in your Jelillow dashboard to decide.`;
   return sendSellerDisputeMessage({
     supabase: params.supabase,
     businessId: params.businessId,

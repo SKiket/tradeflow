@@ -5,7 +5,7 @@ let cached: Stripe | null = null;
 /**
  * Lazily-instantiated Stripe client (server-only).
  *
- * TradeFlow uses its own dedicated Stripe account — separate from the
+ * Jelillow uses its own dedicated Stripe account — separate from the
  * Marketing Platform — so a multi-tenant Connect platform never shares an
  * account with unrelated first-party billing.
  */
@@ -21,7 +21,7 @@ export function getStripe(): Stripe {
     // Pin the API version the integration was written against so Stripe
     // account-level upgrades never silently change behaviour.
     apiVersion: "2026-06-24.dahlia",
-    appInfo: { name: "TradeFlow" },
+    appInfo: { name: "Jelillow" },
   });
   return cached;
 }

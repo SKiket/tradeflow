@@ -134,7 +134,7 @@ export function sellerBillingStatus(params: {
   if (!params.customerId && !status) {
     return {
       headline: "Billing: Not set up",
-      detail: `No TradeFlow subscription yet. Start a ${trialDays}-day trial — card required, monthly fee not charged until it ends.${
+      detail: `No Jelillow subscription yet. Start a ${trialDays}-day trial — card required, monthly fee not charged until it ends.${
         orderFeeInTrial
           ? " Per-order fees still apply on card/Pay by Bank sales during the trial."
           : ""
@@ -165,7 +165,7 @@ export function sellerBillingStatus(params: {
   if (status === "active") {
     return {
       headline: `Active — ${plan}`,
-      detail: "Your TradeFlow subscription is current.",
+      detail: "Your Jelillow subscription is current.",
       action: "manage",
     };
   }
@@ -199,7 +199,7 @@ export function sellerBillingStatus(params: {
     headline: params.customerId ? "Billing on file" : "Billing: Not set up",
     detail: status
       ? `Stripe status: ${status}.`
-      : "No TradeFlow subscription yet.",
+      : "No Jelillow subscription yet.",
     action: params.customerId ? "manage" : "start_trial",
   };
 }

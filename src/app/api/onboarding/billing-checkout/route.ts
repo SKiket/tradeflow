@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     })
   ) {
     return NextResponse.json(
-      { error: "A TradeFlow subscription is already in place. Use Manage billing to update it." },
+      { error: "A Jelillow subscription is already in place. Use Manage billing to update it." },
       { status: 400 },
     );
   }

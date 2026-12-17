@@ -87,7 +87,7 @@ export const ORDER_PARSE_SCHEMA: JSONSchema7 = {
   additionalProperties: false,
 };
 
-const SYSTEM_PROMPT = `You are TradeFlow's order-parsing assistant for a small commerce business.
+const SYSTEM_PROMPT = `You are Jelillow's order-parsing assistant for a small commerce business.
 
 Given a customer's latest inbound message, recent thread context, and the business's ACTIVE product catalog, you must:
 

@@ -67,13 +67,13 @@ export const SHOP_UNAVAILABLE_STOREFRONT_HEADLINE =
   "This shop isn't currently taking orders";
 
 export const SHOP_UNAVAILABLE_STOREFRONT_DETAIL =
-  "New orders are paused while the seller updates their TradeFlow billing. Existing orders will still be fulfilled.";
+  "New orders are paused while the seller updates their Jelillow billing. Existing orders will still be fulfilled.";
 
 /** Seller closed the shop (grace or tombstone). Prefer t("billing.shop_closed", lang). */
 export const SHOP_CLOSED_STOREFRONT_HEADLINE = "This shop has closed";
 
 export const SHOP_CLOSED_STOREFRONT_DETAIL =
-  "This shop is no longer selling on TradeFlow.";
+  "This shop is no longer selling on Jelillow.";
 
 export type OrdersPausedBanner = {
   title: string;
@@ -143,7 +143,7 @@ export function ordersPausedBanner(params: {
 
   return {
     title: "Your shop is not accepting new orders",
-    body: "TradeFlow billing is not active. Open Manage billing to fix this. Existing paid orders are unaffected.",
+    body: "Jelillow billing is not active. Open Manage billing to fix this. Existing paid orders are unaffected.",
   };
 }
 

@@ -91,7 +91,7 @@ export async function notifySellerOfPaymentsUnavailable(params: {
   orderRef: string;
   supabase: SupabaseClient;
 }): Promise<SellerNotifyResult> {
-  const text = `A buyer confirmed order ${params.orderRef}, but card payments are not ready on your Stripe account. Finish payment setup in TradeFlow Settings → Stripe so you can send a payment link. The order is saved and unpaid.`;
+  const text = `A buyer confirmed order ${params.orderRef}, but card payments are not ready on your Stripe account. Finish payment setup in Jelillow Settings → Stripe so you can send a payment link. The order is saved and unpaid.`;
   return notifySeller({
     businessId: params.businessId,
     text,
@@ -116,7 +116,7 @@ export async function notifySellerOfPaymentReminderFailed(params: {
   orderRef: string;
   supabase: SupabaseClient;
 }): Promise<SellerNotifyResult> {
-  const text = `We could not send the unpaid-order payment reminder for ${params.orderRef} after several tries. Open the order in your TradeFlow dashboard — the buyer may still need a payment link.`;
+  const text = `We could not send the unpaid-order payment reminder for ${params.orderRef} after several tries. Open the order in your Jelillow dashboard — the buyer may still need a payment link.`;
   return notifySeller({
     businessId: params.businessId,
     text,
@@ -167,7 +167,7 @@ export async function notifySellerOfComplaint(params: {
   orderRef: string;
   supabase: SupabaseClient;
 }): Promise<SellerNotifyResult> {
-  const text = `A buyer (${params.customerPhoneE164}) mentioned a payment complaint on ${params.orderRef}. Open your TradeFlow inbox to reply — do not argue about refunds in chat.`;
+  const text = `A buyer (${params.customerPhoneE164}) mentioned a payment complaint on ${params.orderRef}. Open your Jelillow inbox to reply — do not argue about refunds in chat.`;
   return notifySeller({
     businessId: params.businessId,
     text,
@@ -214,8 +214,8 @@ export async function notifySellerOfDeliveryIssue(params: {
   const phrase = deliveryIssuePhrase(params.issue, sellerLang);
   const text =
     sellerLang === "fr"
-      ? `Il y a un problème de livraison pour la commande ${params.orderRef} : le transporteur signale ${phrase}. Ouvrez votre tableau de bord TradeFlow pour plus de détails.`
-      : `There is a delivery problem with order ${params.orderRef}: the carrier reports ${phrase}. Open your TradeFlow dashboard for details.`;
+      ? `Il y a un problème de livraison pour la commande ${params.orderRef} : le transporteur signale ${phrase}. Ouvrez votre tableau de bord Jelillow pour plus de détails.`
+      : `There is a delivery problem with order ${params.orderRef}: the carrier reports ${phrase}. Open your Jelillow dashboard for details.`;
 
   return notifySeller({
     businessId: params.businessId,

@@ -13,7 +13,12 @@ export default async function LoginPage({
     <main className="flex flex-1 flex-col items-center justify-center p-6">
       <div className="w-full max-w-sm space-y-6">
         <div className="space-y-1 text-center">
-          <h1 className="text-2xl font-semibold tracking-tight">TradeFlow</h1>
+          <img
+            src="/brand/jelillow-logo-horizontal-primary.svg"
+            alt="Jelillow"
+            className="mx-auto h-12 w-auto"
+          />
+          <h1 className="sr-only">Jelillow</h1>
           <p className="text-sm text-muted-foreground">
             Sign in with a magic link — no password required.
           </p>

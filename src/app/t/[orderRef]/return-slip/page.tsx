@@ -36,7 +36,7 @@ export async function generateMetadata({
     description: `Return slip for ${slip.orderRef}`,
     url: `${orderTrackingUrl(slip.orderRef)}/return-slip`,
     imageUrl: resolveOgImageUrl(null, null),
-    imageAlt: "TradeFlow",
+    imageAlt: "Jelillow",
   });
 }
 

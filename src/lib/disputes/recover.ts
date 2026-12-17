@@ -212,7 +212,7 @@ export async function recoverLostDisputeFunds(
       transferId,
       {
         amount: reverseAmount,
-        description: `TradeFlow dispute recovery ${disputeId}`,
+        description: `Jelillow dispute recovery ${disputeId}`,
         metadata: {
           dispute_id: disputeId,
           purpose: "lost_dispute_recovery",
@@ -297,7 +297,7 @@ async function accountDebitConnected(
         amount: amountPence,
         currency: currency.toLowerCase(),
         source: connectedAccountId,
-        description: `TradeFlow dispute recovery ${disputeId}`,
+        description: `Jelillow dispute recovery ${disputeId}`,
         metadata: {
           dispute_id: disputeId,
           purpose: "lost_dispute_account_debit",

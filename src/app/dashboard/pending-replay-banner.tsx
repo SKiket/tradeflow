@@ -16,7 +16,7 @@ export function PendingReplayBanner({ count }: { count: number }) {
       <p className="text-sm font-semibold tracking-tight">{label}</p>
       <p className="mt-1 text-sm">
         These WhatsApp messages could not be answered (often a send limit).
-        TradeFlow will retry automatically — open the Inbox to review.
+        Jelillow will retry automatically — open the Inbox to review.
       </p>
       <div className="mt-3">
         <Link

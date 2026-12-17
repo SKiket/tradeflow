@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { StorefrontLegalFooter } from "@/components/brand/legal-links";
-import { PoweredByTradeFlow } from "@/components/brand/powered-by";
+import { PoweredByJelillow } from "@/components/brand/powered-by";
 import { fetchPublicStorefront } from "@/lib/storefront/catalog";
 import {
   SHOP_UNAVAILABLE_STOREFRONT_DETAIL,
@@ -57,7 +57,7 @@ export default async function StorefrontCheckoutPage({
           </p>
         </div>
         <footer className="mt-10">
-          <PoweredByTradeFlow />
+          <PoweredByJelillow />
           <StorefrontLegalFooter />
         </footer>
       </div>
@@ -78,7 +78,7 @@ export default async function StorefrontCheckoutPage({
         <CheckoutForm storefront={storefront} />
       </div>
       <footer className="mt-10">
-        <PoweredByTradeFlow />
+        <PoweredByJelillow />
         <StorefrontLegalFooter />
       </footer>
     </div>

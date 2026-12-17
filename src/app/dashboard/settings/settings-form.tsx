@@ -577,7 +577,7 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
             : "No connected account ID"}
         </p>
         <p className="text-xs text-muted-foreground">
-          This is how buyers pay you. TradeFlow billing (your £19/month
+          This is how buyers pay you. Jelillow billing (your £19/month
           subscription plus per-order fees) is separate, below.
         </p>
         {!business.stripe_charges_enabled ||
@@ -657,7 +657,7 @@ function AccentPicker({
     <div className="space-y-2 pt-2">
       <Label>Shop accent colour</Label>
       <p className="text-xs text-muted-foreground">
-        Used on your public storefront&apos;s buttons. Leave as TradeFlow amber
+        Used on your public storefront&apos;s buttons. Leave as Jelillow amber
         unless you want a colour of your own. Save settings to apply.
       </p>
       <div className="flex flex-wrap items-center gap-2">

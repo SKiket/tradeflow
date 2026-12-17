@@ -111,7 +111,7 @@ export function DisputeActions({
 
       <div className="space-y-2 border-t pt-4">
         <p className="text-sm text-muted-foreground">
-          Submission is one-shot. Confirm only when you are ready — TradeFlow
+          Submission is one-shot. Confirm only when you are ready — Jelillow
           will also submit automatically 24 hours before the deadline if you
           have not.
         </p>

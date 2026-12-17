@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="TradeFlow app icon">
-  <title>TradeFlow app icon</title>
-  <rect width="512" height="512" rx="112" fill="#1E3B5D"/>
-  <circle cx="205" cy="256" r="104" fill="none" stroke="#3DD6C8" stroke-width="26"/>
-  <circle cx="307" cy="256" r="104" fill="none" stroke="#F5C518" stroke-width="26"/>
-  <circle cx="256" cy="256" r="24" fill="#1E3B5D" stroke="#FFFFFF" stroke-width="12"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img"><rect width="64" height="64" fill="#1E3B5D" rx="14.32"/><g transform="translate(10.88 10.88) scale(0.35)"><g transform="scale(1.5)"><circle cx="26" cy="40" r="22" fill="none" stroke="#3DD6C8" stroke-width="5"/><circle cx="54" cy="40" r="22" fill="none" stroke="#F5C518" stroke-width="5"/><circle cx="40" cy="40" r="7" fill="#1E3B5D" stroke="#FFFFFF" stroke-width="2"/></g></g></svg>

@@ -116,7 +116,7 @@ async function main() {
       !/create-next-app/i.test(html) &&
       !/Create Next App/i.test(html);
     const hasBrand =
-      /TradeFlow/i.test(html) &&
+      /Jelillow/i.test(html) &&
       /Sell on WhatsApp\. Get paid\. Stay in control\./i.test(html);
     const hasSignIn =
       /data-tf-home-signin/i.test(html) && /href="\/login"/i.test(html);

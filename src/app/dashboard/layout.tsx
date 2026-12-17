@@ -64,8 +64,8 @@ export default async function DashboardLayout({
           <Link href="/dashboard/orders" className="block">
             {/* Wordmark: w-56 is too tight for the full dark lockup tagline. */}
             <img
-              src="/brand/tradeflow-wordmark-white.svg"
-              alt="TradeFlow"
+              src="/brand/jelillow-wordmark-white.svg"
+              alt="Jelillow"
               className="h-6 w-auto"
             />
           </Link>

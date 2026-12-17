@@ -145,7 +145,7 @@ export function DisputeResolution({
         </li>
         <li>
           <span className="font-medium">Contest with evidence and win:</span>{" "}
-          you keep the sale and owe £0. TradeFlow absorbs the received fee; any
+          you keep the sale and owe £0. Jelillow absorbs the received fee; any
           counter fee Stripe charged is returned on a win.
         </li>
         <li>

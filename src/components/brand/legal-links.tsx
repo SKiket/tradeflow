@@ -30,7 +30,7 @@ export function LegalLinks({
   );
 }
 
-/** Understated footer pair, matching Powered by TradeFlow. */
+/** Understated footer pair, matching Powered by Jelillow. */
 export function StorefrontLegalFooter() {
   return (
     <LegalLinks

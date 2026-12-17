@@ -36,7 +36,7 @@ export default async function DisputesPage() {
       <div>
         <h1 className="tf-page-heading">Disputes</h1>
         <p className="text-sm text-muted-foreground">
-          Payment disputes from customers. TradeFlow prepares evidence; you
+          Payment disputes from customers. Jelillow prepares evidence; you
           confirm before the deadline. Lost disputes (amount + fee) come out of
           your payouts.
         </p>

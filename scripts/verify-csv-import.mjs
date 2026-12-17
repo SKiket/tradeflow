@@ -272,7 +272,7 @@ async function main() {
     });
     const templateText = await template.text();
     record(
-      "1a. Template downloads with TradeFlow columns and example single + multi-variant rows",
+      "1a. Template downloads with Jelillow columns and example single + multi-variant rows",
       template.status === 200 &&
         templateText.includes("product_name") &&
         templateText.includes("price_gbp") &&

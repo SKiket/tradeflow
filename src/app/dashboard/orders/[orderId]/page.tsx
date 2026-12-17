@@ -421,22 +421,22 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
             typeof order.application_fee_pence === "number"
               ? (order.application_fee_pence as number)
               : null;
-          const paidViaTradeFlow = Boolean(order.stripe_payment_intent_id);
-          if (paidViaTradeFlow && fee != null && fee >= 0) {
+          const paidViaJelillow = Boolean(order.stripe_payment_intent_id);
+          if (paidViaJelillow && fee != null && fee >= 0) {
             const receive = Math.max(0, total - fee);
             return (
               <p className="text-sm text-muted-foreground">
-                Order total {formatPence(total)}, TradeFlow fee{" "}
+                Order total {formatPence(total)}, Jelillow fee{" "}
                 {formatPence(fee)}, you receive {formatPence(receive)}.
-                TradeFlow&apos;s fee is returned on refunds.
+                Jelillow&apos;s fee is returned on refunds.
               </p>
             );
           }
-          if (!paidViaTradeFlow && (order.status as string) !== "AWAITING_PAYMENT") {
+          if (!paidViaJelillow && (order.status as string) !== "AWAITING_PAYMENT") {
             return (
               <p className="text-sm text-muted-foreground">
-                Order total {formatPence(total)}. No TradeFlow order fee
-                (not paid through TradeFlow).
+                Order total {formatPence(total)}. No Jelillow order fee
+                (not paid through Jelillow).
               </p>
             );
           }

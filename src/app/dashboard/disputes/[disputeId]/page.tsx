@@ -194,7 +194,7 @@ export default async function DisputeDetailPage({ params }: PageProps) {
       <div className="rounded-lg border bg-muted/30 p-4 text-sm">
         <p className="font-medium">Evidence pack preview</p>
         <p className="mt-1 text-muted-foreground">
-          TradeFlow stages customer details for this order, line items,
+          Jelillow stages customer details for this order, line items,
           shipping and tracking, delivery confirmation, your returns policy,
           a short timeline, and the WhatsApp conversation as a file. Nothing is
           final until you confirm (or auto-submit runs).

@@ -404,8 +404,8 @@ async function main() {
     "utf8",
   );
   record(
-    "8. order detail shows total / TradeFlow fee / you receive",
-    orderPage.includes("TradeFlow fee") && orderPage.includes("you receive"),
+    "8. order detail shows total / Jelillow fee / you receive",
+    orderPage.includes("Jelillow fee") && orderPage.includes("you receive"),
   );
 
   // ---------- Refund behaviour probe (leave code unchanged) ----------

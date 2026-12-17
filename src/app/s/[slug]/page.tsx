@@ -24,7 +24,7 @@ export async function generateMetadata({
   }
   const url = storefrontUrl(storefront.slug);
   const description =
-    storefront.bio?.trim() || `Shop ${storefront.name} on TradeFlow`;
+    storefront.bio?.trim() || `Shop ${storefront.name} on Jelillow`;
   return shareMetadata({
     title: storefront.name,
     description,

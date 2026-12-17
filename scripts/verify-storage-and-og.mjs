@@ -373,7 +373,7 @@ async function main() {
   const twitterCard = metaContent(storefrontHtml, "name", "twitter:card");
   const expectedOgUrl = `https://jelillow.com/s/${ek.slug}`;
   const expectedDesc =
-    (ek.bio ?? "").trim() || `Shop ${ek.name} on TradeFlow`;
+    (ek.bio ?? "").trim() || `Shop ${ek.name} on Jelillow`;
   const ogPass =
     ogTitle === ek.name &&
     ogDescription === expectedDesc &&

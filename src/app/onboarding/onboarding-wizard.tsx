@@ -383,7 +383,7 @@ export function OnboardingWizard({
             <h2 className="font-medium">Get paid with Stripe</h2>
             <p className="text-sm text-muted-foreground">
               Connect your bank securely through Stripe. Stripe collects and
-              verifies your details directly — TradeFlow never stores your raw
+              verifies your details directly — Jelillow never stores your raw
               bank information. This is how buyers pay you.
             </p>
             <Button
@@ -414,7 +414,7 @@ export function OnboardingWizard({
             Cash or outside payments carry no order fee.
           </p>
           <p className="text-xs text-muted-foreground">
-            After the trial: {planSummary}, taken from each TradeFlow payment via
+            After the trial: {planSummary}, taken from each Jelillow payment via
             Stripe Connect. WhatsApp inbox setup comes later from your
             dashboard.
           </p>

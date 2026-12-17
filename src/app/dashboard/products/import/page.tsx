@@ -19,7 +19,7 @@ export default async function CatalogImportPage() {
         </Link>
         <h1 className="tf-page-heading mt-3">Import catalog</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Create many products at once from a TradeFlow CSV. Nothing is saved
+          Create many products at once from a Jelillow CSV. Nothing is saved
           until you confirm a file with no errors.
         </p>
       </div>

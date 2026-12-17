@@ -129,7 +129,7 @@ export async function buildSellerDataExport(
       {
         name: "README.txt",
         content:
-          "TradeFlow seller data export.\n" +
+          "Jelillow seller data export.\n" +
           `Columns for products match the catalogue importer: ${CSV_COLUMNS.join(", ")}.\n` +
           "Messages are plain text (newest 5000). Contains personal data — store securely.\n",
       },

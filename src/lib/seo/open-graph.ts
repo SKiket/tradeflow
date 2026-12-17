@@ -17,7 +17,7 @@ function toAbsoluteUrl(value: string): string | null {
   return null;
 }
 
-/** Banner, then logo, then the TradeFlow default — never an empty image. */
+/** Banner, then logo, then the Jelillow default — never an empty image. */
 export function resolveOgImageUrl(
   bannerUrl?: string | null,
   logoUrl?: string | null,
@@ -48,7 +48,7 @@ export function shareMetadata(options: {
     alternates: { canonical: url },
     openGraph: {
       type: "website",
-      siteName: "TradeFlow",
+      siteName: "Jelillow",
       title,
       description,
       url,

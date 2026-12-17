@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 
-import { PoweredByTradeFlow } from "@/components/brand/powered-by";
+import { PoweredByJelillow } from "@/components/brand/powered-by";
 import { tenantAccentStyle } from "@/lib/brand/accent";
 import {
   formatDateTime,
@@ -94,7 +94,7 @@ export async function generateMetadata({
     description: "Track your order",
     url: orderTrackingUrl(order.orderRef),
     imageUrl: resolveOgImageUrl(order.bannerUrl, order.logoUrl),
-    imageAlt: "TradeFlow",
+    imageAlt: "Jelillow",
   });
 }
 
@@ -294,7 +294,7 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
         )}
       </section>
 
-      <PoweredByTradeFlow />
+      <PoweredByJelillow />
     </div>
   );
 }

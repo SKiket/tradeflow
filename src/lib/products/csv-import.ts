@@ -244,7 +244,7 @@ function sameOptionalText(a: string | null, b: string | null): boolean {
 }
 
 /**
- * Parse a TradeFlow catalog CSV. Groups rows by case-insensitive
+ * Parse a Jelillow catalog CSV. Groups rows by case-insensitive
  * product_name. Does not write to the database.
  */
 export function parseCatalogCsv(
@@ -316,7 +316,7 @@ export function parseCatalogCsv(
       errors.push({
         row: 1,
         field: name,
-        message: `Unknown column "${name}". Use the TradeFlow template columns.`,
+        message: `Unknown column "${name}". Use the Jelillow template columns.`,
       });
     }
   }

@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 
-/** Copalla amber — TradeFlow's default storefront CTA when a seller has not set a colour. */
+/** Copalla amber — Jelillow's default storefront CTA when a seller has not set a colour. */
 export const TRADEFLOW_STOREFRONT_ACCENT = "#F5C518";
 export const TRADEFLOW_ACCENT_TEXT_ON_LIGHT = "#1E3B5D";
 export const TRADEFLOW_ACCENT_TEXT_ON_DARK = "#FFFFFF";
@@ -44,7 +44,7 @@ export function tenantAccentStyle(value: unknown): TenantAccentStyle {
 }
 
 export const STOREFRONT_ACCENT_PRESETS = [
-  { id: "default", label: "TradeFlow amber", value: null as string | null },
+  { id: "default", label: "Jelillow amber", value: null as string | null },
   { id: "teal", label: "Teal", value: "#177EA1" },
   { id: "coral", label: "Coral", value: "#E07A5F" },
   { id: "navy", label: "Navy", value: "#1E3B5D" },

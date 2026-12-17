@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { notFound } from "next/navigation";
 
 import { StorefrontLegalFooter } from "@/components/brand/legal-links";
-import { PoweredByTradeFlow } from "@/components/brand/powered-by";
+import { PoweredByJelillow } from "@/components/brand/powered-by";
 import { formatPence } from "@/lib/orders/display";
 import { resolveOgImageUrl, shareMetadata } from "@/lib/seo/open-graph";
 import { fetchPublicProduct } from "@/lib/storefront/catalog";
@@ -102,7 +102,7 @@ export default async function StorefrontProductPage({
         </ul>
       ) : null}
       <footer className="mt-10 border-t border-[var(--tf-border)] pt-8">
-        <PoweredByTradeFlow />
+        <PoweredByJelillow />
         <StorefrontLegalFooter />
       </footer>
     </div>
