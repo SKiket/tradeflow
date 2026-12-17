@@ -1,5 +1,10 @@
 /**
- * Jelillow brand ratchet — fails when NEW hex or TradeFlow-name violations appear.
+ * Jelillow brand ratchet — fails when NEW brand violations appear.
+ *
+ * Rules:
+ *   (a) raw #RGB / #RRGGBB hex outside an allowlist of token/OG files
+ *   (b) TradeFlow / Tradeflow / TRADEFLOW outside internal-identifier allowlist
+ *   (c) Tailwind default-palette utilities + arbitrary rgb/hsl/… colours in .ts/.tsx
  *
  *   npm run check:brand
  *   node scripts/check-brand.mjs --update-baseline
@@ -19,6 +24,29 @@ const updateBaseline = process.argv.includes("--update-baseline");
 const HEX_RE = /#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})\b/g;
 const NAME_RE = /TradeFlow|Tradeflow|TRADEFLOW/g;
 
+const TW_PROPS =
+  "bg|text|border|ring|fill|stroke|from|to|via|divide|outline|decoration|placeholder|accent|shadow|caret";
+const TW_PALETTES =
+  "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
+const TW_STEPS = "50|100|200|300|400|500|600|700|800|900|950";
+const TW_STATUS_PALETTES = new Set(["red", "green", "amber"]);
+
+/** Matches hover:md:dark:bg-red-500/50 etc. */
+const TW_PALETTE_RE = new RegExp(
+  String.raw`(?:^|[^a-zA-Z0-9_-])((?:[a-z0-9_/-]+:)*(?:${TW_PROPS})-(${TW_PALETTES})-(?:${TW_STEPS})(?:/\d{1,3})?)(?![a-zA-Z0-9_-])`,
+  "g",
+);
+
+/**
+ * Arbitrary colour values: text-[rgb(...)], bg-[hsl(...)], etc.
+ * Hex arbitrary (bg-[#abc]) is skipped here — rule (a) already counts the #hex.
+ * var(--token) arbitrary values are allowed (brand tokens).
+ */
+const TW_ARBITRARY_RE = new RegExp(
+  String.raw`(?:^|[^a-zA-Z0-9_-])((?:[a-z0-9_/-]+:)*(?:${TW_PROPS})-\[(?:rgba?|hsla?|oklch|oklab|hwb|lab|lch|color)\([^\]\n]*\)\])(?![a-zA-Z0-9_-])`,
+  "g",
+);
+
 /** Internal identifiers / plumbing allowed to keep TradeFlow / tradeflow. */
 const NAME_ALLOW_RES = [
   /\bTRADEFLOW_[A-Z0-9_]+\b/,
@@ -36,6 +64,7 @@ const NAME_ALLOW_RES = [
 ];
 
 const EXT_RE = /\.(?:ts|tsx|css)$/i;
+const TS_EXT_RE = /\.(?:ts|tsx)$/i;
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
@@ -64,9 +93,11 @@ function isHexExempt(relPosix) {
   return false;
 }
 
-function stripStringsForNameScan(source) {
-  // Keep content for hex (hex in strings still counts). For names we scan raw.
-  return source;
+function zoneFor(relPosix) {
+  if (relPosix.startsWith("src/app/s/") || relPosix.startsWith("src/app/t/")) {
+    return "A";
+  }
+  return "B";
 }
 
 function countHex(source) {
@@ -75,11 +106,9 @@ function countHex(source) {
 }
 
 function isAllowedNameOccurrence(line, matchText) {
-  // Prefer whole-line allow when the match is clearly plumbing.
   for (const re of NAME_ALLOW_RES) {
     re.lastIndex = 0;
     if (re.test(line)) {
-      // Ensure this allow rule actually covers this match (not a false neighbour).
       if (matchText === "TRADEFLOW" && /\bTRADEFLOW_[A-Z0-9_]+\b/.test(line)) {
         return true;
       }
@@ -94,7 +123,6 @@ function isAllowedNameOccurrence(line, matchText) {
         ) {
           return true;
         }
-        // Comment / prose "TradeFlow" is NOT allowed (counts toward baseline).
         return false;
       }
       if (matchText === "TRADEFLOW") return /\bTRADEFLOW_/.test(line);
@@ -103,10 +131,7 @@ function isAllowedNameOccurrence(line, matchText) {
   if (/\bTRADEFLOW_[A-Z0-9_]+\b/.test(line) && matchText === "TRADEFLOW") {
     return true;
   }
-  if (
-    matchText === "TradeFlow" &&
-    /[Xx]-TradeFlow-Verify/.test(line)
-  ) {
+  if (matchText === "TradeFlow" && /[Xx]-TradeFlow-Verify/.test(line)) {
     return true;
   }
   return false;
@@ -125,13 +150,71 @@ function countDisallowedNames(source) {
   return count;
 }
 
-function scanFile(absPath) {
-  const rel = toPosix(relative(root, absPath));
+function countTwPalette(source) {
+  let palette = 0;
+  let status = 0;
+  TW_PALETTE_RE.lastIndex = 0;
+  let m;
+  while ((m = TW_PALETTE_RE.exec(source)) !== null) {
+    const colourFamily = m[2];
+    if (TW_STATUS_PALETTES.has(colourFamily)) status += 1;
+    else palette += 1;
+  }
+  return { palette, status };
+}
+
+function countTwArbitrary(source) {
+  const matches = source.match(TW_ARBITRARY_RE);
+  return matches ? matches.length : 0;
+}
+
+/**
+ * @returns {{ total: number, categories: Record<string, number> }}
+ */
+function scanFile(absPath, relPosix) {
   const source = readFileSync(absPath, "utf8");
-  let n = 0;
-  if (!isHexExempt(rel)) n += countHex(source);
-  n += countDisallowedNames(stripStringsForNameScan(source));
-  return n;
+  const categories = {
+    hex: 0,
+    name: 0,
+    twPalette: 0,
+    statusColours: 0,
+    twArbitrary: 0,
+  };
+
+  if (!isHexExempt(relPosix)) categories.hex = countHex(source);
+  categories.name = countDisallowedNames(source);
+
+  if (TS_EXT_RE.test(absPath)) {
+    const tw = countTwPalette(source);
+    categories.twPalette = tw.palette;
+    categories.statusColours = tw.status;
+    categories.twArbitrary = countTwArbitrary(source);
+  }
+
+  const total =
+    categories.hex +
+    categories.name +
+    categories.twPalette +
+    categories.statusColours +
+    categories.twArbitrary;
+
+  return { total, categories };
+}
+
+function emptyCategories() {
+  return {
+    hex: 0,
+    name: 0,
+    twPalette: 0,
+    statusColours: 0,
+    twArbitrary: 0,
+  };
+}
+
+function addCategories(into, add) {
+  for (const key of Object.keys(add)) {
+    into[key] = (into[key] ?? 0) + add[key];
+  }
 }
 
 function loadBaseline() {
@@ -139,34 +222,65 @@ function loadBaseline() {
   return JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
 }
 
-function writeBaseline(files, total) {
+function writeBaseline(files, total, categories, zones) {
   const payload = {
     generatedAt: new Date().toISOString(),
     total,
+    categories,
+    zones,
     files,
   };
   writeFileSync(BASELINE_PATH, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
   return payload;
 }
 
+function printBreakdown(categories, zones) {
+  console.log("categories:");
+  console.log(`  hex:            ${categories.hex}`);
+  console.log(`  name:           ${categories.name}`);
+  console.log(`  twPalette:      ${categories.twPalette}`);
+  console.log(`  statusColours:  ${categories.statusColours}  (red/green/amber — counted; tokens later)`);
+  console.log(`  twArbitrary:    ${categories.twArbitrary}`);
+  console.log("zones:");
+  console.log(
+    `  A (seller /s /t): ${zones.A.total}  (twPalette=${zones.A.twPalette}, status=${zones.A.statusColours}, hex=${zones.A.hex}, name=${zones.A.name}, arb=${zones.A.twArbitrary})`,
+  );
+  console.log(
+    `  B (Jelillow):     ${zones.B.total}  (twPalette=${zones.B.twPalette}, status=${zones.B.statusColours}, hex=${zones.B.hex}, name=${zones.B.name}, arb=${zones.B.twArbitrary})`,
+  );
+}
+
 function main() {
-  const files = walk(SRC);
+  const paths = walk(SRC);
   const current = {};
+  const categories = emptyCategories();
+  const zones = {
+    A: { ...emptyCategories(), total: 0 },
+    B: { ...emptyCategories(), total: 0 },
+  };
   let total = 0;
-  for (const abs of files) {
+
+  for (const abs of paths) {
     const rel = toPosix(relative(root, abs));
-    const n = scanFile(abs);
+    const { total: n, categories: fileCats } = scanFile(abs, rel);
     if (n > 0) {
       current[rel] = n;
       total += n;
+      addCategories(categories, fileCats);
+      const z = zoneFor(rel);
+      addCategories(zones[z], fileCats);
+      zones[z].total += n;
     }
   }
 
-  const sorted = Object.entries(current).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const sorted = Object.entries(current).sort(
+    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+  );
 
   console.log("=== check-brand ===");
   console.log(`files with violations: ${sorted.length}`);
   console.log(`remaining total: ${total}`);
+  printBreakdown(categories, zones);
   if (sorted.length) {
     console.log("top files:");
     for (const [file, n] of sorted.slice(0, 10)) {
@@ -176,7 +290,10 @@ function main() {
 
   const baseline = loadBaseline();
   if (!baseline || updateBaseline) {
-    writeBaseline(current, total);
+    writeBaseline(current, total, categories, {
+      A: zones.A,
+      B: zones.B,
+    });
     console.log(
       updateBaseline
         ? `baseline updated → ${BASELINE_PATH} (total=${total})`

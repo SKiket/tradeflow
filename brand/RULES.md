@@ -53,7 +53,9 @@ Define colours in `brand/colours/tradeflow-colours.css` (and the Tailwind map in
 
 1. **Never hard-code a hex colour** in `src/` UI code. Use the tokens above. Hex is allowed only in the pack / accent helpers / globals theme / Tailwind config / OG image code (see `scripts/check-brand.mjs` allowlist).
 2. **Never use “TradeFlow” / “Tradeflow” in visible product copy.** The public name is **Jelillow**. Internal identifiers (`TRADEFLOW_*`, Stripe metadata keys, `X-TradeFlow-Verify`, `tradeflow-cart:`, `tradeflow-*` CSS class names, colour file imports) may remain — see the check-brand allowlist.
-3. **Logo = SVG files**, not typed wordmarks in Syne.
+3. **No Tailwind default palette colours** (`bg-slate-*`, `text-red-500`, `border-gray-200`, `hover:text-zinc-700`, …) and **no arbitrary colour values** (`bg-[#…]`, `text-[rgb(…)]`, `bg-[hsl(…)]`). Use brand tokens / Tailwind keys `copalla.*` and `tradeflow.*` (or `var(--tenant-accent)` in Zone A) instead. `npm run check:brand` enforces this with a ratchet.
+4. **Status colours:** red / green / amber Tailwind classes used for errors, success and warnings are still counted (they are off-brand until we add dedicated status tokens). Prefer not to add new ones; a later step will replace the baseline set with brand status tokens in one go.
+5. **Logo = SVG files**, not typed wordmarks in Syne.
 
 ## New page checklist
 
