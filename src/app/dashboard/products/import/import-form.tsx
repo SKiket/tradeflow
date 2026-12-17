@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -193,9 +194,9 @@ export function CatalogImportForm() {
       {success ? (
         <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
           {success}{" "}
-          <a href="/dashboard/products" className="font-medium underline-offset-4 hover:underline">
+          <Link href="/dashboard/products" className="font-medium underline-offset-4 hover:underline">
             View products
-          </a>
+          </Link>
         </p>
       ) : null}
 

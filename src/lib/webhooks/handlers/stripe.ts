@@ -353,7 +353,7 @@ async function handleCheckoutSessionExpired(
   session: Stripe.Checkout.Session,
 ): Promise<StripeHandlerResult> {
   const supabase = createAdminClient();
-  let orderId = await resolveOrderIdFromCheckoutSession(supabase, session);
+  const orderId = await resolveOrderIdFromCheckoutSession(supabase, session);
 
   if (!orderId) {
     console.info("[stripe-webhook] checkout.session.expired without order", {

@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
       status: 200,
       headers: {
         "Content-Type": "application/zip",
-        "Content-Disposition": `attachment; filename="tradeflow-data-${slug}-${date}.zip"`,
+        "Content-Disposition": `attachment; filename="jelillow-data-${slug}-${date}.zip"`,
         "Cache-Control": "no-store",
       },
     });

@@ -29,13 +29,6 @@ interface OrderItemRow {
   product_variant_id: string;
 }
 
-interface VariantRow {
-  id: string;
-  stock_quantity: number;
-  reserved_quantity: number;
-  track_inventory: boolean;
-}
-
 /**
  * Lazy sweep: release expired holds for THIS business only.
  *

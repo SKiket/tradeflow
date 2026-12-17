@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 
 import {
   buildWhatsAppCartLink,
@@ -18,6 +18,10 @@ function browsingLang(): "en" | "fr" {
   return raw.toLowerCase().startsWith("fr") ? "fr" : "en";
 }
 
+function subscribeNoop(): () => void {
+  return () => {};
+}
+
 export function WhatsAppCartButton({
   storefront,
   lines,
@@ -27,10 +31,7 @@ export function WhatsAppCartButton({
 }) {
   const show =
     Boolean(storefront.whatsappPhoneE164) && storefront.takingOrders;
-  const [lang, setLang] = useState<"en" | "fr">("en");
-  useEffect(() => {
-    setLang(browsingLang());
-  }, []);
+  const lang = useSyncExternalStore(subscribeNoop, browsingLang, () => "en" as const);
 
   const built = useMemo(() => {
     if (!show || !storefront.whatsappPhoneE164) return null;

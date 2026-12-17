@@ -1,12 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import QRCode from "qrcode";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { whatsappDigitsFromPhoneOrLink } from "@/lib/storefront/whatsapp-cart";
+
+function subscribeNoop(): () => void {
+  return () => {};
+}
+
+function getCanNativeShare(): boolean {
+  return typeof navigator !== "undefined" && typeof navigator.share === "function";
+}
 
 /** Serializable labels only — no functions (RSC → client). */
 export type ShareClientLabels = {
@@ -53,7 +68,11 @@ export function ShareClient(props: ShareClientProps) {
   } = props;
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [canNativeShare, setCanNativeShare] = useState(false);
+  const canNativeShare = useSyncExternalStore(
+    subscribeNoop,
+    getCanNativeShare,
+    () => false,
+  );
   const [svgMarkup, setSvgMarkup] = useState<string>("");
   const [statusText, setStatusText] = useState(initialStatusText);
   const printRef = useRef<HTMLDivElement>(null);
@@ -74,12 +93,6 @@ export function ShareClient(props: ShareClientProps) {
   const statusWaUrl = useMemo(() => {
     return `https://wa.me/?text=${encodeURIComponent(statusText)}`;
   }, [statusText]);
-
-  useEffect(() => {
-    setCanNativeShare(
-      typeof navigator !== "undefined" && typeof navigator.share === "function",
-    );
-  }, []);
 
   useEffect(() => {
     let cancelled = false;

@@ -130,6 +130,7 @@ export function OrderActions({
   const [ratesLoading, setRatesLoading] = useState(false);
   const [ratesError, setRatesError] = useState<string | null>(null);
   const [refundAmount, setRefundAmount] = useState(remainingPounds);
+  const [prevRemainingPence, setPrevRemainingPence] = useState(remainingPence);
   const [refundReason, setRefundReason] = useState("");
   const [decisionNotes, setDecisionNotes] = useState("");
   const [pending, setPending] = useState<
@@ -138,9 +139,10 @@ export function OrderActions({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  useEffect(() => {
+  if (remainingPence !== prevRemainingPence) {
+    setPrevRemainingPence(remainingPence);
     setRefundAmount(penceToPoundsInput(remainingPence));
-  }, [remainingPence]);
+  }
 
   const loadRates = useCallback(async () => {
     setRatesLoading(true);

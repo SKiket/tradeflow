@@ -33,7 +33,7 @@ export const CSV_TEMPLATE = [
   'Example Tote Bag,"Reusable linen tote for daily errands.",18.00,,yes,Navy,8,5,200,,,,,,not_provided,,',
 ].join("\n") + "\n";
 
-export const CSV_TEMPLATE_FILENAME = "tradeflow-catalog-template.csv";
+export const CSV_TEMPLATE_FILENAME = "jelillow-catalog-template.csv";
 
 export type CsvRowError = {
   row: number;

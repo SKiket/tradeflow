@@ -4,9 +4,9 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 export type CartLine = {
@@ -64,6 +64,10 @@ function writeStored(slug: string, lines: CartLine[]): void {
   }
 }
 
+function subscribeNoop(): () => void {
+  return () => {};
+}
+
 export function CartProvider({
   slug,
   children,
@@ -71,20 +75,32 @@ export function CartProvider({
   slug: string;
   children: React.ReactNode;
 }) {
-  const [lines, setLines] = useState<CartLine[]>([]);
-  const [hydrated, setHydrated] = useState(false);
+  // false during SSR + hydration; true on the client after hydrate — same
+  // timing window as the previous mount effect for reading sessionStorage.
+  const isClient = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  const [cache, setCache] = useState<{
+    slug: string;
+    lines: CartLine[];
+  } | null>(null);
 
-  useEffect(() => {
-    setLines(readStored(slug));
-    setHydrated(true);
-  }, [slug]);
+  if (isClient && (cache === null || cache.slug !== slug)) {
+    setCache({ slug, lines: readStored(slug) });
+  }
+
+  const lines = useMemo(
+    () => (cache && cache.slug === slug ? cache.lines : []),
+    [cache, slug],
+  );
+  const hydrated = isClient && cache !== null && cache.slug === slug;
 
   const persist = useCallback(
     (updater: CartLine[] | ((current: CartLine[]) => CartLine[])) => {
-      setLines((current) => {
-        const next = typeof updater === "function" ? updater(current) : updater;
+      setCache((current) => {
+        const prev =
+          current && current.slug === slug ? current.lines : readStored(slug);
+        const next = typeof updater === "function" ? updater(prev) : updater;
         writeStored(slug, next);
-        return next;
+        return { slug, lines: next };
       });
     },
     [slug],

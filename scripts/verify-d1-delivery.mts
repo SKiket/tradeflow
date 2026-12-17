@@ -66,7 +66,7 @@ function fail(name: string, detail = "") {
 
 async function main() {
   console.log("=== D1 delivery verify ===\n");
-  let realTwilioSends = 0;
+  const realTwilioSends = 0;
 
   // 4. Language rule
   if (

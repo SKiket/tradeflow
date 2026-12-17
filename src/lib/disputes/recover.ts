@@ -591,7 +591,7 @@ export async function runFullDisputeRecovery(
   const reversal = await recoverLostDisputeFunds(supabase, disputeId, {
     targetRecoverPence: owedTotal,
   });
-  let viaReversal = Math.max(0, reversal.recoveredPence);
+  const viaReversal = Math.max(0, reversal.recoveredPence);
   appendNote(
     `reversal:${viaReversal}${reversal.reason ? ` (${reversal.reason})` : ""}`,
   );

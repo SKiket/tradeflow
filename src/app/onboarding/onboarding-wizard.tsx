@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
@@ -288,9 +289,9 @@ export function OnboardingWizard({
         </h1>
         {addingAnother ? (
           <p className="text-sm text-muted-foreground">
-            <a href="/dashboard/orders" className="underline-offset-4 hover:underline">
+            <Link href="/dashboard/orders" className="underline-offset-4 hover:underline">
               Back to dashboard
-            </a>
+            </Link>
           </p>
         ) : null}
       </div>

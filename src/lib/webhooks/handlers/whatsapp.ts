@@ -309,7 +309,7 @@ async function processPersistedInbound(
   supabase: ReturnType<typeof createAdminClient>,
 ): Promise<WhatsAppHandlerResult> {
       let parseStored = false;
-      let parseError: string | null = null;
+      const parseError: string | null = null;
       let draftOutcome: Record<string, unknown> | null = null;
       let replyOutcome: Record<string, unknown> | null = null;
       let supportOutcome: Record<string, unknown> | null = null;

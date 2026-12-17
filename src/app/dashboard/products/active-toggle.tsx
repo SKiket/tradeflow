@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
@@ -16,11 +16,13 @@ export function ActiveToggle({
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [value, setValue] = useState(active);
+  const [prevActive, setPrevActive] = useState(active);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  if (active !== prevActive) {
+    setPrevActive(active);
     setValue(active);
-  }, [active]);
+  }
 
   async function toggle(event: React.MouseEvent) {
     event.preventDefault();
