@@ -1,4 +1,16 @@
+import type { Metadata } from "next";
+
+import {
+  PayResultShell,
+  PayStatusIcon,
+  PayTrackLink,
+  type PayShopBrand,
+} from "@/components/brand/pay-result";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+export const metadata: Metadata = {
+  title: "Order confirmed",
+};
 
 interface PaySuccessPageProps {
   searchParams: Promise<{ session_id?: string }>;
@@ -8,57 +20,121 @@ function formatPence(pence: number): string {
   return `£${(pence / 100).toFixed(2)}`;
 }
 
-export default async function PaySuccessPage({ searchParams }: PaySuccessPageProps) {
+const DEFAULT_SHOP: PayShopBrand = {
+  name: "Jelillow",
+  logoUrl: null,
+  accentColor: null,
+};
+
+type OrderRow = {
+  order_ref: string;
+  status: string;
+  total_pence: number;
+  businesses:
+    | {
+        name: string;
+        logo_url: string | null;
+        storefront_accent_color: string | null;
+      }
+    | {
+        name: string;
+        logo_url: string | null;
+        storefront_accent_color: string | null;
+      }[]
+    | null;
+};
+
+function shopFromOrder(order: OrderRow): PayShopBrand {
+  const business = Array.isArray(order.businesses)
+    ? order.businesses[0]
+    : order.businesses;
+  if (!business) return DEFAULT_SHOP;
+  return {
+    name: business.name || DEFAULT_SHOP.name,
+    logoUrl: business.logo_url,
+    accentColor: business.storefront_accent_color,
+  };
+}
+
+export default async function PaySuccessPage({
+  searchParams,
+}: PaySuccessPageProps) {
   const { session_id: sessionId } = await searchParams;
 
   if (!sessionId) {
     return (
-      <main style={{ fontFamily: "system-ui, sans-serif", padding: "2rem", maxWidth: "32rem" }}>
-        <h1>Payment submitted</h1>
-        <p>Thank you — return to WhatsApp for your order confirmation.</p>
-      </main>
+      <PayResultShell shop={DEFAULT_SHOP}>
+        <PayStatusIcon tone="neutral" />
+        <h1 className="font-[family-name:var(--font-heading)] text-2xl font-bold tracking-[-0.3px]">
+          Payment submitted
+        </h1>
+        <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
+          Thank you — return to WhatsApp for your order confirmation.
+        </p>
+      </PayResultShell>
     );
   }
 
   const supabase = createAdminClient();
   const { data: order } = await supabase
     .from("orders")
-    .select("order_ref, status, total_pence")
+    .select(
+      "order_ref, status, total_pence, businesses(name, logo_url, storefront_accent_color)",
+    )
     .eq("stripe_checkout_session_id", sessionId)
     .maybeSingle();
 
   if (!order) {
     return (
-      <main style={{ fontFamily: "system-ui, sans-serif", padding: "2rem", maxWidth: "32rem" }}>
-        <h1>Payment submitted</h1>
-        <p>We&apos;re processing your payment. You&apos;ll receive a WhatsApp confirmation shortly.</p>
-      </main>
+      <PayResultShell shop={DEFAULT_SHOP}>
+        <PayStatusIcon tone="warning" />
+        <h1 className="font-[family-name:var(--font-heading)] text-2xl font-bold tracking-[-0.3px]">
+          Payment submitted
+        </h1>
+        <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
+          We&apos;re processing your payment. You&apos;ll receive a WhatsApp
+          confirmation shortly.
+        </p>
+      </PayResultShell>
     );
   }
 
-  const isPaid = order.status === "PAID";
+  const row = order as OrderRow;
+  const shop = shopFromOrder(row);
+  const isPaid = row.status === "PAID";
   const isPending =
-    order.status === "AWAITING_PAYMENT" ||
-    order.status === "PENDING_CONFIRMATION";
+    row.status === "AWAITING_PAYMENT" ||
+    row.status === "PENDING_CONFIRMATION";
 
   return (
-    <main style={{ fontFamily: "system-ui, sans-serif", padding: "2rem", maxWidth: "32rem" }}>
-      <h1>{isPaid ? "Order confirmed" : "Payment submitted"}</h1>
-      <p>
-        <strong>{order.order_ref}</strong>
+    <PayResultShell shop={shop}>
+      <PayStatusIcon
+        tone={isPaid ? "success" : isPending ? "warning" : "neutral"}
+      />
+      <h1 className="font-[family-name:var(--font-heading)] text-2xl font-bold tracking-[-0.3px]">
+        {isPaid ? "Order confirmed" : "Payment submitted"}
+      </h1>
+      <p className="mt-3 text-sm text-[var(--tf-text-primary)]">
+        <strong>{row.order_ref}</strong>
         {" — "}
-        {formatPence(order.total_pence)}
+        {formatPence(row.total_pence)}
       </p>
       {isPaid ? (
-        <p>Payment received — your order is confirmed. Check WhatsApp for details.</p>
+        <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
+          Payment received — your order is confirmed. Check WhatsApp for
+          details.
+        </p>
       ) : isPending ? (
-        <p>
-          Your bank payment is being processed. We&apos;ll confirm your order on WhatsApp once
-          it clears.
+        <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
+          Your bank payment is being processed. We&apos;ll confirm your order
+          on WhatsApp once it clears.
         </p>
       ) : (
-        <p>Status: {order.status}. Return to WhatsApp if you need help.</p>
+        <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
+          Status: {row.status}. Return to WhatsApp if you need help.
+        </p>
       )}
-    </main>
+      <PayTrackLink orderRef={row.order_ref} />
+    </PayResultShell>
   );
 }
