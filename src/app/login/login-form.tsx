@@ -42,14 +42,17 @@ export function LoginForm() {
   if (sent) {
     return (
       <div className="space-y-3 text-center">
-        <h2 className="text-lg font-semibold">Check your email</h2>
-        <p className="text-sm text-muted-foreground">
+        <h2 className="font-[family-name:var(--font-heading)] text-lg font-semibold text-[var(--copalla-navy)]">
+          Check your email
+        </h2>
+        <p className="text-sm text-[var(--tf-text-secondary)]">
           We sent a magic link to <strong>{email}</strong>. Click the link to
           sign in — no password needed.
         </p>
         <Button
           variant="ghost"
           type="button"
+          className="text-[var(--copalla-navy)] hover:bg-[color-mix(in_srgb,var(--copalla-mint)_18%,transparent)] hover:text-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]/50"
           onClick={() => {
             setSent(false);
             setEmail("");
@@ -64,7 +67,9 @@ export function LoginForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="email">Email address</Label>
+        <Label htmlFor="email" className="text-[var(--tf-text-primary)]">
+          Email address
+        </Label>
         <Input
           id="email"
           type="email"
@@ -73,10 +78,15 @@ export function LoginForm() {
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           required
+          className="border-[var(--tf-border)] bg-[var(--tf-bg-surface)] text-[var(--tf-text-primary)] focus-visible:border-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]/45"
         />
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
-      <Button type="submit" className="w-full" disabled={loading}>
+      <Button
+        type="submit"
+        disabled={loading}
+        className="h-11 w-full bg-[var(--copalla-navy)] text-[var(--copalla-white)] hover:bg-[var(--copalla-navy-mid)] focus-visible:border-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]/55"
+      >
         {loading ? "Sending…" : "Send magic link"}
       </Button>
     </form>

@@ -13,12 +13,26 @@ export const metadata: Metadata = {
 
 const COPY = {
   en: {
-    tagline: "Sell on WhatsApp. Get paid. Stay in control.",
+    heading: "Sell on WhatsApp. Get paid. Stay in control.",
+    sub: "Your shop link, orders, payments and customer chats in one place.",
     signIn: "Sign in",
+    points: [
+      "Share one shop link",
+      "Customers order and pay securely",
+      "Replies in their language, English and French",
+    ],
+    productLine: "A Copalla product",
   },
   fr: {
-    tagline: "Vendez sur WhatsApp. Soyez payé. Gardez le contrôle.",
+    heading: "Vendez sur WhatsApp. Soyez payé. Gardez le contrôle.",
+    sub: "Votre lien boutique, commandes, paiements et chats clients au même endroit.",
     signIn: "Se connecter",
+    points: [
+      "Partagez un seul lien boutique",
+      "Les clients commandent et paient en toute sécurité",
+      "Réponses dans leur langue, anglais et français",
+    ],
+    productLine: "Un produit Copalla",
   },
 } as const;
 
@@ -41,34 +55,76 @@ export default async function Home() {
   return (
     <main
       data-tf-home
-      className="flex flex-1 flex-col items-center justify-center bg-background px-6 py-16"
+      className="flex flex-1 flex-col bg-[var(--tf-bg-page)] text-[var(--tf-text-primary)]"
     >
-      <div className="flex w-full max-w-sm flex-col items-center gap-8 text-center">
-        <div className="space-y-4">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6 pb-0 pt-10 sm:px-8 sm:pt-14">
+        <header className="flex justify-center sm:justify-start">
+          {/* eslint-disable-next-line @next/next/no-img-element -- brand SVG logo; not a photo */}
           <img
             src="/brand/jelillow-logo-horizontal-primary.svg"
             alt="Jelillow"
-            className="mx-auto h-12 w-auto"
+            width={160}
+            height={48}
+            className="h-auto w-[160px] sm:w-[200px]"
           />
           <h1 className="sr-only">Jelillow</h1>
-          <p className="text-base leading-relaxed text-muted-foreground sm:text-lg">
-            {copy.tagline}
+        </header>
+
+        <section className="flex flex-1 flex-col justify-center py-12 sm:py-16">
+          <h2 className="max-w-xl font-[family-name:var(--font-heading)] text-[1.75rem] font-bold leading-tight tracking-[-0.02em] text-[var(--copalla-navy)] sm:text-4xl sm:leading-[1.15]">
+            {copy.heading}
+          </h2>
+          <p className="mt-4 max-w-lg text-base leading-relaxed text-[var(--tf-text-secondary)] sm:text-lg">
+            {copy.sub}
           </p>
-        </div>
-
-        <Link
-          href="/login"
-          data-tf-home-signin
-          className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-[var(--btn-primary-hover,color-mix(in_oklch,var(--primary),transparent_20%))]"
-        >
-          {copy.signIn}
-        </Link>
-
-        <LegalLinks
-          className="text-xs text-muted-foreground"
-          linkClassName="underline-offset-2 hover:underline"
-        />
+          <Link
+            href="/login"
+            data-tf-home-signin
+            className="mt-8 inline-flex h-12 w-full max-w-xs items-center justify-center rounded-lg bg-[var(--copalla-navy)] px-5 text-sm font-semibold text-[var(--copalla-white)] transition-colors hover:bg-[var(--copalla-navy-mid)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--tf-bg-page)] sm:w-auto sm:min-w-[10rem]"
+          >
+            {copy.signIn}
+          </Link>
+        </section>
       </div>
+
+      <section
+        aria-label="Highlights"
+        className="bg-[var(--tf-bg-hero)] px-6 py-10 text-[var(--tf-text-on-navy)] sm:px-8 sm:py-12"
+      >
+        <ul className="mx-auto grid w-full max-w-3xl gap-5 sm:grid-cols-3 sm:gap-8">
+          {copy.points.map((point) => (
+            <li key={point} className="flex gap-3 text-sm leading-snug sm:text-[0.95rem]">
+              <span
+                aria-hidden
+                className="mt-1.5 size-2 shrink-0 rounded-full bg-[var(--tf-accent-mint)]"
+              />
+              <span>{point}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <footer className="bg-[var(--copalla-navy-deep)] px-6 py-8 text-[var(--tf-text-on-navy)] sm:px-8">
+        <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-5 sm:flex-row sm:items-center sm:justify-between">
+          {/* eslint-disable-next-line @next/next/no-img-element -- brand SVG wordmark on navy */}
+          <img
+            src="/brand/jelillow-wordmark-white.svg"
+            alt=""
+            width={120}
+            height={28}
+            className="h-7 w-auto opacity-95"
+          />
+          <div className="flex flex-col items-center gap-2 text-center sm:items-end sm:text-right">
+            <LegalLinks
+              className="text-xs text-[color:color-mix(in_srgb,var(--copalla-white)_85%,transparent)]"
+              linkClassName="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
+            />
+            <p className="text-[11px] text-[color:color-mix(in_srgb,var(--copalla-white)_65%,transparent)]">
+              {copy.productLine}
+            </p>
+          </div>
+        </div>
+      </footer>
     </main>
   );
 }
