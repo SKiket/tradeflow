@@ -3,6 +3,7 @@
  * create-only duplicates, conflicting fields, storefront + order_parse, and
  * cross-tenant isolation.
  *
+ * Uses its own tagged test shops only — never writes to the pilot shop.
  * Requires the Next.js dev server.
  *
  *   node scripts/verify-csv-import.mjs
@@ -13,15 +14,11 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
-
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
 const BUYER = "+447700900093";
-const EK_EMAIL = "sgkiket@gmail.com";
 
 function loadEnv() {
   const env = {};
@@ -54,6 +51,11 @@ const stamp = Date.now();
 const CANDLE = `CSV Birch Candle ${stamp}`;
 const SNEAKER = `CSV Oak Sneaker ${stamp}`;
 const JACKET = `CSV Pine Jacket ${stamp}`;
+const MAIN_SLUG = `csv-imp-main-${stamp}`;
+const MAIN_EMAIL = `csv-import-main-${stamp}@tradeflow-test.local`;
+const MAIN_PASSWORD = "CsvImportMain!123";
+/** Dedicated inbound WhatsApp To-number for the main test shop (not the pilot sandbox). */
+const MAIN_WHATSAPP = `+4477008${String(stamp).slice(-5)}`;
 
 const results = [];
 function record(name, passed, detail) {
@@ -175,19 +177,143 @@ async function ensureUser(email, password) {
   return data.user.id;
 }
 
-async function deleteProducts(ids) {
-  if (!ids.length) return;
-  await admin.from("product_images").delete().in("product_id", ids);
-  await admin.from("product_variants").delete().in("product_id", ids);
-  await admin.from("products").delete().in("id", ids);
+/** Throw if a Supabase delete/update returned an error. */
+async function mustOk(label, result) {
+  if (result?.error) {
+    throw new Error(`cleanup failed (${label}): ${result.error.message}`);
+  }
+  return result;
 }
 
+async function deleteProducts(ids) {
+  if (!ids.length) return 0;
+  const { data: variants, error: variantSelectError } = await admin
+    .from("product_variants")
+    .select("id")
+    .in("product_id", ids);
+  if (variantSelectError) {
+    throw new Error(
+      `cleanup failed (product_variants select): ${variantSelectError.message}`,
+    );
+  }
+  const variantIds = (variants ?? []).map((row) => row.id);
+  if (variantIds.length) {
+    await mustOk(
+      "inventory_movements by variant_id",
+      await admin.from("inventory_movements").delete().in("variant_id", variantIds),
+    );
+  }
+  await mustOk(
+    "product_images by product_id",
+    await admin.from("product_images").delete().in("product_id", ids),
+  );
+  await mustOk(
+    "product_variants by product_id",
+    await admin.from("product_variants").delete().in("product_id", ids),
+  );
+  await mustOk(
+    "products by id",
+    await admin.from("products").delete().in("id", ids),
+  );
+  return ids.length;
+}
+
+async function deleteOrdersForBusinesses(businessIds) {
+  if (!businessIds.length) return 0;
+  const { data: orders, error } = await admin
+    .from("orders")
+    .select("id")
+    .in("business_id", businessIds);
+  if (error) throw new Error(`cleanup failed (orders select): ${error.message}`);
+  const orderIds = (orders ?? []).map((row) => row.id);
+  if (!orderIds.length) return 0;
+
+  await mustOk(
+    "order_refunds",
+    await admin.from("order_refunds").delete().in("order_id", orderIds),
+  );
+  await mustOk(
+    "fraud_warnings by order_id",
+    await admin.from("fraud_warnings").delete().in("order_id", orderIds),
+  );
+  await mustOk(
+    "disputes null order_id",
+    await admin.from("disputes").update({ order_id: null }).in("order_id", orderIds),
+  );
+  await mustOk(
+    "order_items",
+    await admin.from("order_items").delete().in("order_id", orderIds),
+  );
+  await mustOk(
+    "order_status_history",
+    await admin.from("order_status_history").delete().in("order_id", orderIds),
+  );
+  await mustOk(
+    "orders",
+    await admin.from("orders").delete().in("id", orderIds),
+  );
+  return orderIds.length;
+}
+
+/**
+ * Delete test shops and dependent rows in FK-safe order. Throws on any
+ * delete error so silent leftover shops fail the script.
+ */
 async function deleteBusinesses(ids) {
-  if (!ids.length) return;
-  await admin.from("product_images").delete().in("business_id", ids);
-  await admin.from("product_variants").delete().in("business_id", ids);
-  await admin.from("products").delete().in("business_id", ids);
-  await admin.from("businesses").delete().in("id", ids);
+  if (!ids.length) return { shops: 0, products: 0 };
+
+  const { data: productRows, error: productSelectError } = await admin
+    .from("products")
+    .select("id")
+    .in("business_id", ids);
+  if (productSelectError) {
+    throw new Error(`cleanup failed (products select): ${productSelectError.message}`);
+  }
+  const productIds = (productRows ?? []).map((row) => row.id);
+
+  await deleteOrdersForBusinesses(ids);
+
+  for (const table of [
+    "ai_knowledge_gaps",
+    "ai_describe_usage",
+    "analytics_cache",
+    "pending_replays",
+    "messages",
+    "inventory_movements",
+    "disputes",
+    "fraud_warnings",
+    "deletion_requests",
+    "broadcasts",
+    "message_templates",
+  ]) {
+    const { error } = await admin.from(table).delete().in("business_id", ids);
+    if (error && !/schema cache|does not exist|Could not find the table/i.test(error.message)) {
+      throw new Error(`cleanup failed (${table}): ${error.message}`);
+    }
+  }
+
+  await mustOk(
+    "product_images by business_id",
+    await admin.from("product_images").delete().in("business_id", ids),
+  );
+  await mustOk(
+    "product_variants by business_id",
+    await admin.from("product_variants").delete().in("business_id", ids),
+  );
+  await mustOk(
+    "products by business_id",
+    await admin.from("products").delete().in("business_id", ids),
+  );
+  await mustOk(
+    "customers by business_id",
+    await admin.from("customers").delete().in("business_id", ids),
+  );
+  await mustOk(
+    "businesses",
+    await admin.from("businesses").delete().in("id", ids),
+  );
+
+  return { shops: ids.length, products: productIds.length };
 }
 
 function signTwilio(webhookUrl, params) {
@@ -203,12 +329,12 @@ function nextSid() {
   return `SM${sidCounter.toString(16)}${Math.random().toString(16).slice(2, 8)}`;
 }
 
-async function sendWhatsApp(bodyText) {
+async function sendWhatsApp(bodyText, toPhoneE164) {
   const full = {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${toPhoneE164}`,
     ProfileName: "CSV Import Tester",
     Body: bodyText,
     NumMedia: "0",
@@ -242,6 +368,33 @@ async function waitForParse(messageId, attempts = 30) {
   return null;
 }
 
+/**
+ * Confirm no csv-imp- shops remain, and none of this run's CSV product
+ * names (Birch Candle / Oak Sneaker / Pine Jacket + stamp) are left.
+ */
+async function assertNoLeftovers() {
+  const { data: leftoverShops, error: shopErr } = await admin
+    .from("businesses")
+    .select("id, slug")
+    .like("slug", "csv-imp-%")
+    .is("deleted_at", null);
+  if (shopErr) throw new Error(`leftover shop check: ${shopErr.message}`);
+
+  const { data: leftoverProducts, error: prodErr } = await admin
+    .from("products")
+    .select("id, name")
+    .in("name", [CANDLE, SNEAKER, JACKET])
+    .is("deleted_at", null);
+  if (prodErr) throw new Error(`leftover product check: ${prodErr.message}`);
+
+  return {
+    shopsLeft: leftoverShops?.length ?? 0,
+    productsLeft: leftoverProducts?.length ?? 0,
+    leftoverShops: leftoverShops ?? [],
+    leftoverProducts: leftoverProducts ?? [],
+  };
+}
+
 async function main() {
   try {
     await fetch(`${BASE}/api/health`);
@@ -250,22 +403,42 @@ async function main() {
     process.exit(1);
   }
 
-  const { data: ek } = await admin
-    .from("businesses")
-    .select("id, slug, name")
-    .eq("slug", PILOT_SLUG)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (!ek) throw new Error(`${PILOT_SLUG} not found`);
-
   const createdIds = [];
   const tenantIds = [];
-  let tenantUserA = null;
-  let tenantUserB = null;
+  const userIds = [];
+  let cleanupShopsRemoved = 0;
+  let cleanupProductsRemoved = 0;
+  let cleanupFailed = null;
 
   try {
-    const { cookies } = await mintCookies(EK_EMAIL);
-    await setActive(cookies, ek.id);
+    const mainUserId = await ensureUser(MAIN_EMAIL, MAIN_PASSWORD);
+    userIds.push(mainUserId);
+
+    const { data: mainShop, error: mainShopError } = await admin
+      .from("businesses")
+      .insert({
+        owner_user_id: mainUserId,
+        slug: MAIN_SLUG,
+        name: "CSV Import Test Shop",
+        stripe_subscription_status: "active",
+        whatsapp_phone_e164: MAIN_WHATSAPP,
+      })
+      .select("id, slug, name")
+      .single();
+    if (mainShopError) throw mainShopError;
+    tenantIds.push(mainShop.id);
+
+    // Seed name used by the duplicate-name fail-closed check (was on pilot).
+    const { error: mugError } = await admin.from("products").insert({
+      business_id: mainShop.id,
+      name: "Classic Blue Mug",
+      price_pence: 1200,
+      active: true,
+    });
+    if (mugError) throw mugError;
+
+    const { cookies } = await mintCookies(MAIN_EMAIL, MAIN_PASSWORD);
+    await setActive(cookies, mainShop.id);
 
     const template = await fetch(`${BASE}/api/dashboard/products/import`, {
       headers: { Cookie: cookieHeader(cookies) },
@@ -330,7 +503,7 @@ async function main() {
       JSON.stringify(variantCounts),
     );
 
-    const store = await fetch(`${BASE}/s/${ek.slug}`, { cache: "no-store" });
+    const store = await fetch(`${BASE}/s/${mainShop.slug}`, { cache: "no-store" });
     const storeHtml = await store.text();
     record(
       "2. Newly imported candle appears on the live public storefront",
@@ -338,7 +511,7 @@ async function main() {
       `status=${store.status} hasCandle=${storeHtml.includes(CANDLE)}`,
     );
 
-    const inbound = await sendWhatsApp(`Hi, I'd like one ${CANDLE}`);
+    const inbound = await sendWhatsApp(`Hi, I'd like one ${CANDLE}`, MAIN_WHATSAPP);
     const parsed = inbound.json.messageId
       ? await waitForParse(inbound.json.messageId)
       : null;
@@ -373,7 +546,7 @@ async function main() {
       await admin
         .from("products")
         .select("id", { count: "exact", head: true })
-        .eq("business_id", ek.id)
+        .eq("business_id", mainShop.id)
         .is("deleted_at", null)
     ).count;
     const blocked = await importApi(cookies, missingPrice, true);
@@ -381,7 +554,7 @@ async function main() {
       await admin
         .from("products")
         .select("id", { count: "exact", head: true })
-        .eq("business_id", ek.id)
+        .eq("business_id", mainShop.id)
         .is("deleted_at", null)
     ).count;
     const missingErr = (blocked.json.errors ?? []).find(
@@ -434,14 +607,16 @@ async function main() {
 
     const emailA = `csv-import-a-${stamp}@tradeflow-test.local`;
     const emailB = `csv-import-b-${stamp}@tradeflow-test.local`;
-    tenantUserA = await ensureUser(emailA, "CsvImportA!123");
-    tenantUserB = await ensureUser(emailB, "CsvImportB!123");
+    const tenantUserA = await ensureUser(emailA, "CsvImportA!123");
+    const tenantUserB = await ensureUser(emailB, "CsvImportB!123");
+    userIds.push(tenantUserA, tenantUserB);
     const { data: bizA, error: bizAError } = await admin
       .from("businesses")
       .insert({
         owner_user_id: tenantUserA,
         slug: `csv-imp-a-${stamp}`,
         name: "CSV Import Tenant A",
+        stripe_subscription_status: "active",
       })
       .select("id")
       .single();
@@ -451,6 +626,7 @@ async function main() {
         owner_user_id: tenantUserB,
         slug: `csv-imp-b-${stamp}`,
         name: "CSV Import Tenant B",
+        stripe_subscription_status: "active",
       })
       .select("id")
       .single();
@@ -499,21 +675,82 @@ async function main() {
       `previewValid=${sharedPreview.json.valid} aCount=${aProducts?.length} bCount=${bProducts?.length} bName=${bProducts?.[0]?.name}`,
     );
   } finally {
-    await deleteProducts(createdIds);
-    await deleteBusinesses(tenantIds);
-    if (tenantUserA) await admin.auth.admin.deleteUser(tenantUserA);
-    if (tenantUserB) await admin.auth.admin.deleteUser(tenantUserB);
-    const { data: customers } = await admin
-      .from("customers")
-      .select("id")
-      .eq("phone_e164", BUYER);
-    const customerIds = (customers ?? []).map((row) => row.id);
-    if (customerIds.length) {
-      await admin.from("messages").delete().in("customer_id", customerIds);
+    try {
+      // Also sweep any orphaned csv-imp-* shops from earlier silent failures
+      // (never the pilot — those slugs are this script's namespace only).
+      const { data: taggedShops, error: taggedErr } = await admin
+        .from("businesses")
+        .select("id, owner_user_id, slug")
+        .like("slug", "csv-imp-%");
+      if (taggedErr) {
+        throw new Error(`cleanup failed (csv-imp- sweep select): ${taggedErr.message}`);
+      }
+      const sweepIds = [...new Set([
+        ...tenantIds,
+        ...(taggedShops ?? []).map((row) => row.id),
+      ])];
+      for (const row of taggedShops ?? []) {
+        if (row.owner_user_id && !userIds.includes(row.owner_user_id)) {
+          userIds.push(row.owner_user_id);
+        }
+      }
+
+      let productsBefore = 0;
+      if (sweepIds.length) {
+        const { count, error: countErr } = await admin
+          .from("products")
+          .select("id", { count: "exact", head: true })
+          .in("business_id", sweepIds);
+        if (countErr) {
+          throw new Error(`cleanup failed (product count): ${countErr.message}`);
+        }
+        productsBefore = count ?? 0;
+      }
+
+      // Orders (and order_items → variant FKs) must go before product deletes.
+      await deleteOrdersForBusinesses(sweepIds);
+      await deleteProducts(createdIds);
+      const removed = await deleteBusinesses(sweepIds);
+      cleanupShopsRemoved = removed.shops;
+      cleanupProductsRemoved = productsBefore;
+
+      for (const uid of userIds) {
+        const { error } = await admin.auth.admin.deleteUser(uid);
+        if (error && !/User not found/i.test(error.message)) {
+          throw new Error(`cleanup failed (auth user ${uid}): ${error.message}`);
+        }
+      }
+    } catch (err) {
+      cleanupFailed = err instanceof Error ? err : new Error(String(err));
+      console.error(cleanupFailed.message);
     }
   }
 
-  const passed = results.every((r) => r.passed);
+  let leftovers;
+  try {
+    leftovers = await assertNoLeftovers();
+  } catch (err) {
+    leftovers = { shopsLeft: -1, productsLeft: -1 };
+    cleanupFailed =
+      cleanupFailed ?? (err instanceof Error ? err : new Error(String(err)));
+    console.error(cleanupFailed.message);
+  }
+
+  console.log(
+    `cleanup: ${cleanupShopsRemoved} test shops, ${cleanupProductsRemoved} products removed, ${leftovers.productsLeft + leftovers.shopsLeft} left behind`,
+  );
+  if (leftovers.shopsLeft > 0 || leftovers.productsLeft > 0) {
+    console.error(
+      `leftovers: shops=${JSON.stringify(leftovers.leftoverShops)} products=${JSON.stringify(leftovers.leftoverProducts)}`,
+    );
+    cleanupFailed =
+      cleanupFailed ??
+      new Error(
+        `cleanup left behind ${leftovers.shopsLeft} shops / ${leftovers.productsLeft} products`,
+      );
+  }
+
+  const passed = results.every((r) => r.passed) && !cleanupFailed;
   console.log("\n========================================");
   console.log(passed ? "CSV IMPORT: PASSED" : "CSV IMPORT: FAILED");
   console.log("========================================");
