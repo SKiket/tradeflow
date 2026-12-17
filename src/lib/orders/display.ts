@@ -40,35 +40,42 @@ const STATUS_LABELS: Record<string, string> = {
   [ORDER_STATUS.PENDING]: "Pending",
 };
 
-/** Tone classes — label text carries the exact status; colour is the tone only. */
+/** Tone classes — kit Dec 2026 order-status chips (label still carries the status). */
 const STATUS_TONE = {
-  success:
-    "border border-tradeflow-status-success-border bg-tradeflow-status-success text-tradeflow-status-success-text",
-  warning:
+  awaiting:
     "border border-tradeflow-status-warning-border bg-tradeflow-status-warning text-tradeflow-status-warning-text",
+  paid: "border border-tradeflow-status-paid-border bg-tradeflow-status-paid text-tradeflow-status-paid-text",
+  dispatched:
+    "border border-tradeflow-status-info-border bg-tradeflow-status-info text-tradeflow-status-info-text",
+  delivered:
+    "border border-tradeflow-status-delivered-border bg-tradeflow-status-delivered text-tradeflow-status-delivered-text",
+  attention:
+    "border border-tradeflow-status-attention-border bg-tradeflow-status-attention text-tradeflow-status-attention-text",
+  refunded:
+    "border border-tradeflow-status-refunded-border bg-tradeflow-status-refunded text-tradeflow-status-refunded-text",
   danger:
     "border border-tradeflow-status-danger-border bg-tradeflow-status-danger text-tradeflow-status-danger-text",
-  info: "border border-tradeflow-status-info-border bg-tradeflow-status-info text-tradeflow-status-info-text",
-  progress:
-    "border border-tradeflow-status-progress-border bg-tradeflow-status-progress text-tradeflow-status-progress-text",
   neutral:
     "border border-tradeflow-status-neutral-border bg-tradeflow-status-neutral text-tradeflow-status-neutral-text",
+  /** Soft mint wash for banners / non-chip success notices. */
+  success:
+    "border border-tradeflow-status-success-border bg-tradeflow-status-success text-tradeflow-status-success-text",
 } as const;
 
 /** Distinct badge tones so a seller can scan status at a glance. */
 const STATUS_BADGE: Record<string, string> = {
-  [ORDER_STATUS.PENDING_CONFIRMATION]: STATUS_TONE.warning,
-  [ORDER_STATUS.AWAITING_PAYMENT]: STATUS_TONE.warning,
-  [ORDER_STATUS.PAID]: STATUS_TONE.success,
-  [ORDER_STATUS.DISPATCHED]: STATUS_TONE.info,
-  [ORDER_STATUS.DELIVERED]: STATUS_TONE.success,
-  [ORDER_STATUS.RETURN_REQUESTED]: STATUS_TONE.warning,
-  [ORDER_STATUS.RETURN_APPROVED]: STATUS_TONE.info,
+  [ORDER_STATUS.PENDING_CONFIRMATION]: STATUS_TONE.awaiting,
+  [ORDER_STATUS.AWAITING_PAYMENT]: STATUS_TONE.awaiting,
+  [ORDER_STATUS.PAID]: STATUS_TONE.paid,
+  [ORDER_STATUS.DISPATCHED]: STATUS_TONE.dispatched,
+  [ORDER_STATUS.DELIVERED]: STATUS_TONE.delivered,
+  [ORDER_STATUS.RETURN_REQUESTED]: STATUS_TONE.attention,
+  [ORDER_STATUS.RETURN_APPROVED]: STATUS_TONE.dispatched,
   [ORDER_STATUS.RETURN_DECLINED]: STATUS_TONE.danger,
-  [ORDER_STATUS.RETURNED]: STATUS_TONE.progress,
-  [ORDER_STATUS.REFUND_PENDING]: STATUS_TONE.warning,
-  [ORDER_STATUS.PARTIALLY_REFUNDED]: STATUS_TONE.progress,
-  [ORDER_STATUS.REFUNDED]: STATUS_TONE.success,
+  [ORDER_STATUS.RETURNED]: STATUS_TONE.dispatched,
+  [ORDER_STATUS.REFUND_PENDING]: STATUS_TONE.attention,
+  [ORDER_STATUS.PARTIALLY_REFUNDED]: STATUS_TONE.attention,
+  [ORDER_STATUS.REFUNDED]: STATUS_TONE.refunded,
   [ORDER_STATUS.PAYMENT_FAILED]: STATUS_TONE.danger,
   [ORDER_STATUS.EXPIRED]: STATUS_TONE.neutral,
   [ORDER_STATUS.CANCELLED]: STATUS_TONE.neutral,

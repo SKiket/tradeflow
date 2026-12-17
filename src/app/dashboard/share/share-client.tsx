@@ -261,7 +261,7 @@ export function ShareClient(props: ShareClientProps) {
                 href={statusWaUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-2.5 text-sm font-medium text-primary-foreground"
+                className="inline-flex h-8 items-center justify-center rounded-full bg-primary px-2.5 text-sm font-medium text-primary-foreground"
               >
                 {labels.shareOnWhatsApp}
               </a>

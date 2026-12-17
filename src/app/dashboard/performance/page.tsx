@@ -278,7 +278,7 @@ function MetricCard({
         className={cn(
           "mt-1 text-xs font-medium",
           formatted.direction === "up" &&
-            "text-tradeflow-status-success-text",
+            "text-[var(--copalla-teal-deep)]",
           formatted.direction === "down" &&
             "text-tradeflow-status-danger-text",
           (formatted.direction === "flat" || formatted.direction === "none") &&

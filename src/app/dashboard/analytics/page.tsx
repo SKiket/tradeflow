@@ -110,7 +110,7 @@ export default async function AnalyticsPage({
             <span
               className={
                 up
-                  ? "text-tradeflow-status-success-text"
+                  ? "text-[var(--copalla-teal-deep)]"
                   : down
                     ? "text-tradeflow-status-danger-text"
                     : "text-[var(--tf-text-muted)]"

@@ -4,8 +4,7 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Package, RotateCcw, ShieldCheck } from "lucide-react";
 
-import { StorefrontLegalFooter } from "@/components/brand/legal-links";
-import { PoweredByJelillow } from "@/components/brand/powered-by";
+import { LegalFooter } from "@/components/brand/legal-footer";
 import { formatPence } from "@/lib/orders/display";
 import {
   catalogLine,
@@ -62,13 +61,12 @@ export function StorefrontView({ storefront }: { storefront: PublicStorefront })
             </p>
           </div>
         </main>
-        <footer className="border-t border-[var(--tf-border)] px-4 pb-10 pt-8">
+        <div className="border-t border-[var(--tf-border)] px-4 pb-10 pt-8">
           <p className="text-center font-[family-name:var(--font-heading)] text-lg font-semibold tracking-[-0.3px]">
             {storefront.name}
           </p>
-          <PoweredByJelillow />
-          <StorefrontLegalFooter />
-        </footer>
+          <LegalFooter className="px-0 pt-4" />
+        </div>
       </div>
     );
   }
@@ -106,13 +104,12 @@ export function StorefrontView({ storefront }: { storefront: PublicStorefront })
         )}
       </main>
 
-      <footer className="border-t border-[var(--tf-border)] px-4 pb-28 pt-8">
+      <div className="border-t border-[var(--tf-border)] px-4 pb-28 pt-8">
         <p className="text-center font-[family-name:var(--font-heading)] text-lg font-semibold tracking-[-0.3px]">
           {storefront.name}
         </p>
-        <PoweredByJelillow />
-        <StorefrontLegalFooter />
-      </footer>
+        <LegalFooter className="px-0 pt-4" />
+      </div>
 
       {cart.hydrated && cart.itemCount > 0 ? (
         <div className="fixed inset-x-0 bottom-0 z-10 border-t border-[var(--tf-border)] tf-cart-bar px-4 py-3 backdrop-blur">

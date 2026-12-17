@@ -27,7 +27,7 @@ function ThreadStatusBadge({ status }: { status: InboxThreadStatus }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+        "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap",
         threadStatusClass(status),
       )}
     >
@@ -72,11 +72,11 @@ export function InboxList({ threads }: { threads: InboxListRow[] }) {
                 </span>
                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
                   {thread.aiPaused ? (
-                    <span className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2 py-0.5 text-xs font-medium text-tradeflow-status-info-text whitespace-nowrap">
+                    <span className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-info-text whitespace-nowrap">
                       You&apos;re handling
                     </span>
                   ) : (
-                    <span className="inline-flex items-center rounded-full border border-tradeflow-status-neutral-border bg-tradeflow-status-neutral px-2 py-0.5 text-xs font-medium text-tradeflow-status-neutral-text whitespace-nowrap">
+                    <span className="inline-flex items-center rounded-full border border-tradeflow-status-neutral-border bg-tradeflow-status-neutral px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-neutral-text whitespace-nowrap">
                       AI covering
                     </span>
                   )}
@@ -156,7 +156,7 @@ export function InboxList({ threads }: { threads: InboxListRow[] }) {
                 </td>
                 <td className="px-4 py-3">
                   {thread.aiPaused ? (
-                    <span className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2 py-0.5 text-xs font-medium text-tradeflow-status-info-text whitespace-nowrap">
+                    <span className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-info-text whitespace-nowrap">
                       You&apos;re handling
                     </span>
                   ) : (

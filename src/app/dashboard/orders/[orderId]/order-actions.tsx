@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -39,12 +39,8 @@ export type OrderActionsProps = {
   };
 };
 
-const BTN_PRIMARY =
-  "bg-[var(--copalla-navy)] text-[var(--copalla-white)] hover:bg-[var(--copalla-navy-deep)] focus-visible:border-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
-const BTN_SECONDARY =
-  "border-[var(--tf-border)] bg-[var(--tf-bg-surface)] text-[var(--copalla-navy)] hover:bg-[var(--tf-bg-page)] hover:text-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
 const BTN_DANGER =
-  "border-tradeflow-status-danger-border bg-tradeflow-status-danger text-tradeflow-status-danger-text hover:bg-tradeflow-status-danger focus-visible:border-tradeflow-status-danger-border focus-visible:ring-[var(--copalla-mint)]";
+  "border-tradeflow-status-danger-border bg-tradeflow-status-danger text-tradeflow-status-danger-text hover:bg-tradeflow-status-danger focus-visible:border-tradeflow-status-danger-border";
 
 function apiErrorMessage(json: unknown, status: number): string {
   if (json && typeof json === "object" && "error" in json) {
@@ -261,7 +257,6 @@ export function OrderActions({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className={BTN_SECONDARY}
                   disabled={pending !== null || ratesLoading}
                   onClick={() => {
                     void loadRates();
@@ -305,7 +300,7 @@ export function OrderActions({
             )}
             <Button
               type="submit"
-              className={BTN_PRIMARY}
+             
               disabled={
                 pending !== null ||
                 ratesLoading ||
@@ -330,7 +325,7 @@ export function OrderActions({
               });
             }}
           >
-            <Button type="submit" className={BTN_PRIMARY} disabled={pending !== null}>
+            <Button type="submit" disabled={pending !== null}>
               {pending === "deliver" ? "Updating…" : "Mark as Delivered"}
             </Button>
           </form>
@@ -376,7 +371,7 @@ export function OrderActions({
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
-                className={BTN_PRIMARY}
+               
                 disabled={pending !== null}
                 onClick={() => {
                   void run("approve", async () => {
@@ -393,7 +388,6 @@ export function OrderActions({
               <Button
                 type="button"
                 variant="outline"
-                className={BTN_SECONDARY}
                 disabled={pending !== null}
                 onClick={() => {
                   void run("decline", async () => {
@@ -451,7 +445,7 @@ export function OrderActions({
                 </p>
               </div>
             ) : null}
-            <Button type="submit" className={`mt-3 ${BTN_PRIMARY}`} disabled={pending !== null}>
+            <Button type="submit" className="mt-3" disabled={pending !== null}>
               {pending === "returned" ? "Updating…" : "Mark as Returned"}
             </Button>
           </form>

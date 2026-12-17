@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 
-import { PoweredByJelillow } from "@/components/brand/powered-by";
+import { LegalFooter } from "@/components/brand/legal-footer";
 import { tenantAccentStyle } from "@/lib/brand/accent";
 import {
   formatDateTime,
@@ -138,7 +138,9 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
           <p className="text-sm font-medium text-[var(--tf-text-primary)]">
             {order.businessName}
           </p>
-          <h1 className="tf-page-heading mt-1">{order.orderRef}</h1>
+          <h1 className="mt-1 font-sans text-2xl font-semibold tracking-tight tabular-nums">
+            {order.orderRef}
+          </h1>
           <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
             {statusLabel(order.status)} · placed {formatDateTime(order.createdAt)}
           </p>
@@ -307,7 +309,7 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
         )}
       </section>
 
-      <PoweredByJelillow />
+      <LegalFooter className="mt-8 px-0" />
     </div>
   );
 }

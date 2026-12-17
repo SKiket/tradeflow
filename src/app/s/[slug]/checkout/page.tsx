@@ -3,8 +3,7 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { StorefrontLegalFooter } from "@/components/brand/legal-links";
-import { PoweredByJelillow } from "@/components/brand/powered-by";
+import { LegalFooter } from "@/components/brand/legal-footer";
 import { fetchPublicStorefront } from "@/lib/storefront/catalog";
 import {
   SHOP_UNAVAILABLE_STOREFRONT_DETAIL,
@@ -56,10 +55,7 @@ export default async function StorefrontCheckoutPage({
             {SHOP_UNAVAILABLE_STOREFRONT_DETAIL}
           </p>
         </div>
-        <footer className="mt-10">
-          <PoweredByJelillow />
-          <StorefrontLegalFooter />
-        </footer>
+        <LegalFooter className="mt-10 px-0" />
       </div>
     );
   }
@@ -77,10 +73,7 @@ export default async function StorefrontCheckoutPage({
       <div className="mt-6">
         <CheckoutForm storefront={storefront} />
       </div>
-      <footer className="mt-10">
-        <PoweredByJelillow />
-        <StorefrontLegalFooter />
-      </footer>
+      <LegalFooter className="mt-10 px-0" />
     </div>
   );
 }

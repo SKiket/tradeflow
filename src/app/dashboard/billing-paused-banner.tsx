@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 
 const CTA =
-  "inline-flex h-9 items-center rounded-lg bg-[var(--copalla-navy)] px-3 text-sm font-medium text-[var(--copalla-white)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)] focus-visible:ring-offset-2 disabled:opacity-60";
+  "inline-flex h-9 items-center rounded-full bg-[var(--copalla-amber)] px-4 text-sm font-medium text-[var(--copalla-navy)] hover:bg-[var(--copalla-orange)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)] focus-visible:ring-offset-2 disabled:opacity-60";
 
 export function BillingPausedBanner({
   title,

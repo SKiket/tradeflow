@@ -58,10 +58,11 @@
   --card-foreground: var(--tf-text-primary);
   --popover: var(--tf-bg-surface);
   --popover-foreground: var(--tf-text-primary);
-  --primary: var(--copalla-navy);
-  --primary-foreground: var(--copalla-white);
-  --secondary: var(--copalla-teal-pale);
-  --secondary-foreground: var(--copalla-navy);
+  /* Kit: primary actions are amber pills with navy text (never white on amber). */
+  --primary: var(--copalla-amber);
+  --primary-foreground: var(--copalla-navy);
+  --secondary: var(--copalla-teal);
+  --secondary-foreground: var(--copalla-white);
   --muted: color-mix(in srgb, var(--copalla-navy) 5%, white);
   --muted-foreground: var(--tf-text-secondary);
   --accent: var(--copalla-teal-pale);
@@ -69,7 +70,9 @@
   --destructive: var(--tf-status-danger);
   --border: var(--tf-border);
   --input: var(--tf-border);
-  --ring: var(--copalla-mint);
+  /* Focus on light surfaces: navy (mint alone is ~1.8:1 on white). */
+  --ring: var(--copalla-navy);
+  --btn-primary-hover: var(--copalla-orange);
   --chart-1: var(--copalla-navy);
   --chart-2: var(--copalla-teal);
   --chart-3: var(--copalla-mint);
@@ -113,7 +116,8 @@
   --primary: var(--tf-cta-bg);
   --primary-foreground: var(--tf-cta-text);
   --btn-primary-hover: var(--tf-cta-hover);
-  --ring: var(--copalla-navy);
+  /* Mint focus ring on navy chrome. */
+  --ring: var(--copalla-mint);
 }
 
 @utility tf-page-heading {
@@ -218,8 +222,8 @@
 }
 
 .tf-stock-pill[data-status="low_stock"] {
-  background-color: var(--tf-highlight-bg);
-  color: var(--tf-text-primary);
+  background-color: var(--copalla-orange);
+  color: var(--copalla-navy);
 }
 
 .tf-stock-pill[data-status="out_of_stock"] {

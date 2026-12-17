@@ -21,7 +21,7 @@ export function PendingReplayBanner({ count }: { count: number }) {
       <div className="mt-3">
         <Link
           href="/dashboard/inbox"
-          className="inline-flex h-9 items-center rounded-lg bg-[var(--copalla-navy)] px-3 text-sm font-semibold text-[var(--copalla-white)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)] focus-visible:ring-offset-2"
+          className="inline-flex h-9 items-center rounded-full bg-[var(--copalla-amber)] px-4 text-sm font-semibold text-[var(--copalla-navy)] hover:bg-[var(--copalla-orange)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)] focus-visible:ring-offset-2"
         >
           Open Inbox
         </Link>

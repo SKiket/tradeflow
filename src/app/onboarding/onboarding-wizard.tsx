@@ -326,7 +326,7 @@ export function OnboardingWizard({
               </p>
             )}
             {!slugChecking && slugAvailable === true && form.slug && (
-              <p className="text-xs text-tradeflow-status-success-text">
+              <p className="text-xs text-[var(--copalla-teal-deep)]">
                 Slug is available
               </p>
             )}

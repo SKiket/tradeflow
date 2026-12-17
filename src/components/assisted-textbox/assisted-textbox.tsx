@@ -38,11 +38,6 @@ type SuggestionState = {
   history: string[];
 };
 
-const BTN_PRIMARY =
-  "bg-[var(--copalla-navy)] text-[var(--copalla-white)] hover:bg-[var(--copalla-navy-deep)] focus-visible:border-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
-const BTN_SECONDARY =
-  "border-[var(--tf-border)] bg-[var(--tf-bg-surface)] text-[var(--copalla-navy)] hover:bg-[var(--tf-bg-page)] hover:text-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
-
 export function AssistedTextbox(props: AssistedTextboxProps) {
   const copy = assistUiCopy(props.uiLang);
   const [pending, setPending] = useState<"polish" | "draft" | null>(null);
@@ -164,7 +159,6 @@ export function AssistedTextbox(props: AssistedTextboxProps) {
           type="button"
           variant="outline"
           size="sm"
-          className={BTN_SECONDARY}
           disabled={props.disabled || Boolean(pending) || !props.value.trim()}
           onClick={() => void runAssist("polish")}
           data-tf-assist-polish
@@ -175,7 +169,6 @@ export function AssistedTextbox(props: AssistedTextboxProps) {
           type="button"
           variant={props.sellerNeeded ? "default" : "outline"}
           size="sm"
-          className={props.sellerNeeded ? BTN_PRIMARY : BTN_SECONDARY}
           disabled={props.disabled || Boolean(pending)}
           onClick={() => void runAssist("draft")}
           data-tf-assist-draft
@@ -226,14 +219,13 @@ export function AssistedTextbox(props: AssistedTextboxProps) {
             </div>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" className={BTN_PRIMARY} onClick={useSuggestion}>
+            <Button type="button" size="sm" onClick={useSuggestion}>
               {copy.useIt}
             </Button>
             <Button
               type="button"
               size="sm"
               variant="outline"
-              className={BTN_SECONDARY}
               onClick={keepMine}
             >
               {copy.keepMine}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { PoweredByJelillow } from "@/components/brand/powered-by";
+import { LegalFooter } from "@/components/brand/legal-footer";
 import { tenantAccentStyle } from "@/lib/brand/accent";
 
 export type PayShopBrand = {
@@ -50,9 +50,7 @@ export function PayResultShell({
         {children}
       </div>
 
-      <footer className="mt-8">
-        <PoweredByJelillow />
-      </footer>
+      <LegalFooter className="mt-8 px-0" />
     </div>
   );
 }

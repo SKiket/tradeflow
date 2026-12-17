@@ -3,8 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 
-import { StorefrontLegalFooter } from "@/components/brand/legal-links";
-import { PoweredByJelillow } from "@/components/brand/powered-by";
+import { LegalFooter } from "@/components/brand/legal-footer";
 import { formatPence } from "@/lib/orders/display";
 import { resolveOgImageUrl, shareMetadata } from "@/lib/seo/open-graph";
 import { fetchPublicProduct } from "@/lib/storefront/catalog";
@@ -101,10 +100,7 @@ export default async function StorefrontProductPage({
           ))}
         </ul>
       ) : null}
-      <footer className="mt-10 border-t border-[var(--tf-border)] pt-8">
-        <PoweredByJelillow />
-        <StorefrontLegalFooter />
-      </footer>
+      <LegalFooter className="mt-10 border-t border-[var(--tf-border)]" />
     </div>
   );
 }

@@ -50,10 +50,20 @@ const tradeflow = {
       text: 'var(--tf-status-success-text)',
       border: 'var(--tf-status-success-border)',
     },
+    paid: {
+      DEFAULT: 'var(--tf-status-paid-bg)',
+      text: 'var(--tf-status-paid-text)',
+      border: 'var(--tf-status-paid-border)',
+    },
     warning: {
       DEFAULT: 'var(--tf-status-warning-bg)',
       text: 'var(--tf-status-warning-text)',
       border: 'var(--tf-status-warning-border)',
+    },
+    attention: {
+      DEFAULT: 'var(--tf-status-attention-bg)',
+      text: 'var(--tf-status-attention-text)',
+      border: 'var(--tf-status-attention-border)',
     },
     danger: {
       DEFAULT: 'var(--tf-status-danger-bg)',
@@ -64,6 +74,16 @@ const tradeflow = {
       DEFAULT: 'var(--tf-status-info-bg)',
       text: 'var(--tf-status-info-text)',
       border: 'var(--tf-status-info-border)',
+    },
+    delivered: {
+      DEFAULT: 'var(--tf-status-delivered-bg)',
+      text: 'var(--tf-status-delivered-text)',
+      border: 'var(--tf-status-delivered-border)',
+    },
+    refunded: {
+      DEFAULT: 'var(--tf-status-refunded-bg)',
+      text: 'var(--tf-status-refunded-text)',
+      border: 'var(--tf-status-refunded-border)',
     },
     progress: {
       DEFAULT: 'var(--tf-status-progress-bg)',

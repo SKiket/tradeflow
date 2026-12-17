@@ -3,7 +3,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { LegalLinks } from "@/components/brand/legal-links";
+import { LegalFooter } from "@/components/brand/legal-footer";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -21,7 +21,6 @@ const COPY = {
       "Customers order and pay securely",
       "Replies in their language, English and French",
     ],
-    productLine: "A Copalla product",
   },
   fr: {
     heading: "Vendez sur WhatsApp. Soyez payé. Gardez le contrôle.",
@@ -32,7 +31,6 @@ const COPY = {
       "Les clients commandent et paient en toute sécurité",
       "Réponses dans leur langue, anglais et français",
     ],
-    productLine: "Un produit Copalla",
   },
 } as const;
 
@@ -102,7 +100,7 @@ export default async function Home() {
               <Link
                 href="/login"
                 data-tf-home-signin
-                className="mt-8 inline-flex h-12 w-full max-w-xs items-center justify-center rounded-lg bg-[var(--copalla-navy)] px-5 text-sm font-semibold text-[var(--copalla-white)] transition-colors hover:bg-[var(--copalla-navy-mid)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--tf-bg-page)] sm:w-auto sm:min-w-[10rem]"
+                className="mt-8 inline-flex h-12 w-full max-w-xs items-center justify-center rounded-full bg-[var(--copalla-amber)] px-5 text-sm font-semibold text-[var(--copalla-navy)] transition-colors hover:bg-[var(--copalla-orange)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--tf-bg-page)] sm:w-auto sm:min-w-[10rem]"
               >
                 {copy.signIn}
               </Link>
@@ -146,27 +144,7 @@ export default async function Home() {
         </ul>
       </section>
 
-      <footer className="bg-[var(--copalla-navy-deep)] px-6 py-8 text-[var(--tf-text-on-navy)] sm:px-8">
-        <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-5 sm:flex-row sm:items-center sm:justify-between">
-          {/* eslint-disable-next-line @next/next/no-img-element -- brand SVG wordmark on navy */}
-          <img
-            src="/brand/jelillow-wordmark-white.svg"
-            alt=""
-            width={120}
-            height={28}
-            className="h-7 w-auto opacity-95"
-          />
-          <div className="flex flex-col items-center gap-2 text-center sm:items-end sm:text-right">
-            <LegalLinks
-              className="text-xs text-[color:color-mix(in_srgb,var(--copalla-white)_85%,transparent)]"
-              linkClassName="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
-            />
-            <p className="text-[11px] text-[color:color-mix(in_srgb,var(--copalla-white)_65%,transparent)]">
-              {copy.productLine}
-            </p>
-          </div>
-        </div>
-      </footer>
+      <LegalFooter variant="navy" lang={lang} />
     </main>
   );
 }

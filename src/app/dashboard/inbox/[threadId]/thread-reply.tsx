@@ -10,11 +10,6 @@ import { formatDateTime } from "@/lib/orders/display";
 const OUTSIDE_WINDOW_MESSAGE =
   "This may not deliver: the customer hasn't messaged in the last 24 hours and free-form replies can fail outside that window";
 
-const BTN_PRIMARY =
-  "bg-[var(--copalla-navy)] text-[var(--copalla-white)] hover:bg-[var(--copalla-navy-deep)] focus-visible:border-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
-const BTN_SECONDARY =
-  "border-[var(--tf-border)] bg-[var(--tf-bg-surface)] text-[var(--copalla-navy)] hover:bg-[var(--tf-bg-page)] hover:text-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]";
-
 function apiErrorMessage(json: unknown, status: number): string {
   if (json && typeof json === "object" && "error" in json) {
     const error = (json as { error: unknown }).error;
@@ -115,7 +110,6 @@ export function ThreadReplyForm({
       ) : null}
       <Button
         type="submit"
-        className={BTN_PRIMARY}
         disabled={pending || !text.trim() || placeholdersBlock}
         data-tf-inbox-send
       >
@@ -176,7 +170,6 @@ export function ThreadAiPauseBanner({
           type="button"
           variant="outline"
           size="sm"
-          className={BTN_SECONDARY}
           disabled={pending}
           onClick={() => void resume()}
         >

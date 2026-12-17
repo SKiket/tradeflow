@@ -3,8 +3,9 @@
  * Version: 1.0 | August 2026
  * Derived from Copalla Brand Pack v1.0 — same hex values throughout.
  * TradeFlow is Copalla's product; this file adds TradeFlow-specific
- * semantic roles on top of the parent tokens. Aside from two status-only
- * greens/reds (marked below), it does not introduce new marketing hex.
+ * semantic roles on top of the parent tokens. Aside from a status-only
+ * danger red (not in the pack; marked below), it does not introduce new
+ * marketing hex. Success uses mint — there is no pack green.
  */
 
 :root {
@@ -73,30 +74,47 @@
   --tenant-accent:        var(--copalla-amber);
   --tenant-accent-text:   var(--copalla-navy);
 
-  /* ── Status tones (badges / small labels — not marketing accents) ──
-         warning / info / progress / neutral reuse the brand pack.
-         success (green) and danger (red) are the only new hex values. */
+  /* ── Status tones (order chips / banners — Dec 2026 kit) ──
+         No pack green: “success” is mint wash + navy text.
+         Strong Paid chips use solid mint (paid-*).
+         Danger red is not in the pack; kept as the only error colour. */
 
-  --tf-status-success:       #0F6B38; /* status colour, not in brand pack v1 */
-  --tf-status-success-bg:    color-mix(in srgb, var(--tf-status-success) 14%, white);
-  --tf-status-success-text:  var(--tf-status-success);
-  --tf-status-success-border: color-mix(in srgb, var(--tf-status-success) 28%, white);
+  --tf-status-success-bg:    color-mix(in srgb, var(--copalla-mint) 18%, white);
+  --tf-status-success-text:  var(--copalla-navy);
+  --tf-status-success-border: color-mix(in srgb, var(--copalla-mint) 35%, white);
+
+  --tf-status-paid-bg:       var(--copalla-mint);
+  --tf-status-paid-text:     var(--copalla-navy);
+  --tf-status-paid-border:   var(--copalla-mint);
 
   --tf-status-warning-bg:    var(--tf-highlight-bg);
   --tf-status-warning-text:  var(--copalla-navy);
   --tf-status-warning-border: color-mix(in srgb, var(--copalla-amber) 40%, white);
 
-  --tf-status-danger:        #B42318; /* status colour, not in brand pack v1 */
+  --tf-status-attention-bg:  var(--copalla-orange);
+  --tf-status-attention-text: var(--copalla-navy);
+  --tf-status-attention-border: var(--copalla-orange);
+
+  --tf-status-danger:        #B42318; /* not in brand pack — error only */
   --tf-status-danger-bg:     color-mix(in srgb, var(--tf-status-danger) 12%, white);
   --tf-status-danger-text:   var(--tf-status-danger);
   --tf-status-danger-border: color-mix(in srgb, var(--tf-status-danger) 28%, white);
 
-  --tf-status-info-bg:       var(--copalla-teal-pale);
-  --tf-status-info-text:     var(--copalla-teal-deep);
-  --tf-status-info-border:   color-mix(in srgb, var(--copalla-teal) 28%, white);
+  /* Dispatched / in-flight operational — solid teal, white text */
+  --tf-status-info-bg:       var(--copalla-teal);
+  --tf-status-info-text:     var(--copalla-white);
+  --tf-status-info-border:   var(--copalla-teal);
+
+  --tf-status-delivered-bg:  var(--copalla-navy);
+  --tf-status-delivered-text: var(--copalla-white);
+  --tf-status-delivered-border: var(--copalla-navy);
+
+  --tf-status-refunded-bg:   var(--copalla-teal-pale);
+  --tf-status-refunded-text: var(--copalla-teal-deep);
+  --tf-status-refunded-border: color-mix(in srgb, var(--copalla-teal) 28%, white);
 
   --tf-status-progress-bg:   color-mix(in srgb, var(--copalla-mint) 18%, white);
-  --tf-status-progress-text: var(--copalla-navy-deep);
+  --tf-status-progress-text: var(--copalla-navy);
   --tf-status-progress-border: color-mix(in srgb, var(--copalla-mint) 35%, white);
 
   --tf-status-neutral-bg:    var(--copalla-off-white);

@@ -52,7 +52,7 @@ export function LoginForm() {
         <Button
           variant="ghost"
           type="button"
-          className="text-[var(--copalla-navy)] hover:bg-[color-mix(in_srgb,var(--copalla-mint)_18%,transparent)] hover:text-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]/50"
+          className="text-[var(--copalla-navy)] hover:bg-[color-mix(in_srgb,var(--copalla-navy)_6%,white)] hover:text-[var(--copalla-navy)]"
           onClick={() => {
             setSent(false);
             setEmail("");
@@ -78,14 +78,14 @@ export function LoginForm() {
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           required
-          className="border-[var(--tf-border)] bg-[var(--tf-bg-surface)] text-[var(--tf-text-primary)] focus-visible:border-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]/45"
+          className="border-[var(--tf-border)] bg-[var(--tf-bg-surface)] text-[var(--tf-text-primary)] focus-visible:border-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-navy)]"
         />
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
       <Button
         type="submit"
         disabled={loading}
-        className="h-11 w-full bg-[var(--copalla-navy)] text-[var(--copalla-white)] hover:bg-[var(--copalla-navy-mid)] focus-visible:border-[var(--copalla-navy)] focus-visible:ring-[var(--copalla-mint)]/55"
+        className="h-11 w-full"
       >
         {loading ? "Sending…" : "Send magic link"}
       </Button>
