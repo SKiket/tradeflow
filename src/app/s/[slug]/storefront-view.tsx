@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Package, RotateCcw, ShieldCheck } from "lucide-react";
 
@@ -325,8 +325,33 @@ function TrustItem({
 }
 
 function ProductPhoto({ src }: { src: string | null }) {
+  const imgRef = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(!src);
+
+  useEffect(() => {
+    if (!src) {
+      setFailed(true);
+      setLoaded(false);
+      return;
+    }
+    setFailed(false);
+    setLoaded(false);
+    let cancelled = false;
+    const check = () => {
+      if (cancelled) return;
+      const img = imgRef.current;
+      if (!img || !img.complete) return;
+      if (img.naturalWidth > 0) setLoaded(true);
+      else setFailed(true);
+    };
+    check();
+    const t = window.setTimeout(check, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [src]);
 
   return (
     <div className="tf-product-slot relative aspect-square overflow-hidden bg-[var(--tf-bg-page)]">
@@ -336,6 +361,7 @@ function ProductPhoto({ src }: { src: string | null }) {
       {src && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          ref={imgRef}
           src={src}
           alt=""
           className={`relative z-[1] h-full w-full object-cover transition-opacity ${

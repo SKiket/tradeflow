@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import { LegalFooter } from "@/components/brand/legal-footer";
@@ -25,6 +25,7 @@ export function ProductView({ page }: { page: PublicProductPage }) {
   const cart = useCart();
   const [selectedId, setSelectedId] = useState(product.variants[0]?.id ?? "");
   const image = product.photoUrl || product.imageUrls[0] || null;
+  const imgRef = useRef<HTMLImageElement>(null);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageFailed, setImageFailed] = useState(!image);
   const selected =
@@ -34,6 +35,30 @@ export function ProductView({ page }: { page: PublicProductPage }) {
   const stockStatus = selected?.stockStatus ?? null;
   const showImage = Boolean(image) && !imageFailed;
   const shopHref = shopUrl({ slug: storefront.slug });
+
+  useEffect(() => {
+    if (!image) {
+      setImageFailed(true);
+      setImageLoaded(false);
+      return;
+    }
+    setImageFailed(false);
+    setImageLoaded(false);
+    let cancelled = false;
+    const check = () => {
+      if (cancelled) return;
+      const img = imgRef.current;
+      if (!img || !img.complete) return;
+      if (img.naturalWidth > 0) setImageLoaded(true);
+      else setImageFailed(true);
+    };
+    check();
+    const t = window.setTimeout(check, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [image]);
 
   return (
     <div className="mx-auto min-h-full w-full max-w-lg px-4 pb-10 pt-6 md:max-w-6xl md:px-6">
@@ -52,6 +77,7 @@ export function ProductView({ page }: { page: PublicProductPage }) {
           {showImage ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
+              ref={imgRef}
               src={image ?? ""}
               alt={product.name}
               className={`relative z-[1] h-full w-full object-cover transition-opacity ${
