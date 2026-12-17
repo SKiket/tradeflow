@@ -88,7 +88,7 @@ export default async function AnalyticsPage({
       </div>
 
       {lapsedCount > 0 ? (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+        <p className="rounded-xl border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-4 py-3 text-sm text-tradeflow-status-warning-text">
           <Link
             href="/dashboard/customers?segment=lapsed"
             className="font-medium underline-offset-4 hover:underline"
@@ -110,10 +110,10 @@ export default async function AnalyticsPage({
             <span
               className={
                 up
-                  ? "text-emerald-700"
+                  ? "text-tradeflow-status-success-text"
                   : down
-                    ? "text-rose-700"
-                    : "text-muted-foreground"
+                    ? "text-tradeflow-status-danger-text"
+                    : "text-[var(--tf-text-muted)]"
               }
             >
               {summary.revenueChangeLabel} ({priorPeriodLabel(range)})

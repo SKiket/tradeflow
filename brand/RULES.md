@@ -51,7 +51,7 @@ Define colours in `brand/colours/tradeflow-colours.css` (and the Tailwind map in
 
 ## Hard rules
 
-1. **Never hard-code a hex colour** in `src/` UI code. Use the tokens above. Hex is allowed only in the pack / accent helpers / globals theme / Tailwind config / OG image code (see `scripts/check-brand.mjs` allowlist).
+1. **Never hard-code a hex colour** in `src/` UI code. Use the tokens above. Hex is allowed only in the pack / accent helpers / named brand colour constants (`src/lib/brand/constants.ts`, for places where CSS variables cannot be used such as QR codes and the global error page) / globals theme / Tailwind config / OG image code (see `scripts/check-brand.mjs` allowlist).
 2. **Never use “TradeFlow” / “Tradeflow” in visible product copy.** The public name is **Jelillow**. Internal identifiers (`TRADEFLOW_*`, Stripe metadata keys, `X-TradeFlow-Verify`, `tradeflow-cart:`, `tradeflow-*` CSS class names, colour file imports) may remain — see the check-brand allowlist.
 3. **No Tailwind default palette colours** (`bg-slate-*`, `text-red-500`, `border-gray-200`, `hover:text-zinc-700`, …) and **no arbitrary colour values** (`bg-[#…]`, `text-[rgb(…)]`, `bg-[hsl(…)]`). Use brand tokens / Tailwind keys `copalla.*` and `tradeflow.*` (or `var(--tenant-accent)` in Zone A) instead. `npm run check:brand` enforces this with a ratchet.
 4. **Status colours:** use the six semantic tones (`bg-tradeflow-status-*` / `text-tradeflow-status-*-text` / `border-tradeflow-status-*-border`, backed by `--tf-status-*` in `brand/colours/tradeflow-colours.css`):

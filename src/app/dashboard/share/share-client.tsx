@@ -13,6 +13,7 @@ import QRCode from "qrcode";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { QR_DARK, QR_LIGHT } from "@/lib/brand/constants";
 import { whatsappDigitsFromPhoneOrLink } from "@/lib/storefront/whatsapp-cart";
 
 function subscribeNoop(): () => void {
@@ -100,7 +101,7 @@ export function ShareClient(props: ShareClientProps) {
       type: "svg",
       margin: 2,
       errorCorrectionLevel: "M",
-      color: { dark: "#000000", light: "#FFFFFF" },
+      color: { dark: QR_DARK, light: QR_LIGHT },
     })
       .then((svg) => {
         if (!cancelled) setSvgMarkup(svg);
@@ -156,7 +157,7 @@ export function ShareClient(props: ShareClientProps) {
       margin: 2,
       width: 1024,
       errorCorrectionLevel: "M",
-      color: { dark: "#000000", light: "#FFFFFF" },
+      color: { dark: QR_DARK, light: QR_LIGHT },
     });
     const a = document.createElement("a");
     a.href = dataUrl;
@@ -172,7 +173,7 @@ export function ShareClient(props: ShareClientProps) {
     <div className="mx-auto max-w-xl space-y-8">
       {ordersPausedReminder ? (
         <p
-          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+          className="rounded-lg border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-3 py-2 text-sm text-tradeflow-status-warning-text"
           data-tf-share-orders-paused
         >
           {ordersPausedReminder}

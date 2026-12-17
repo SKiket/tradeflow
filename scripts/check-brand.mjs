@@ -83,6 +83,7 @@ function toPosix(p) {
 
 function isHexExempt(relPosix) {
   if (relPosix === "src/lib/brand/accent.ts") return true;
+  if (relPosix === "src/lib/brand/constants.ts") return true;
   if (relPosix === "src/app/globals.css") return true;
   if (relPosix === "tailwind.config.js") return true;
   if (relPosix.startsWith("brand/colours/")) return true;

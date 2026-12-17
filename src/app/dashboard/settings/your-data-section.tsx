@@ -109,7 +109,7 @@ export function YourDataSection({ shopName, closedAt, purgeAfter }: Props) {
       </div>
 
       {closedAt ? (
-        <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+        <div className="space-y-2 rounded-lg border border-tradeflow-status-warning-border bg-tradeflow-status-warning p-3">
           <p className="text-sm font-medium">This shop is closed</p>
           <p className="text-sm text-muted-foreground">
             Closed on {new Date(closedAt).toLocaleDateString("en-GB")}

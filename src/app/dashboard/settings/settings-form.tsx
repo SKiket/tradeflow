@@ -8,6 +8,7 @@ import {
   resolveStorefrontAccent,
   STOREFRONT_ACCENT_PRESETS,
   accentForeground,
+  TRADEFLOW_STOREFRONT_ACCENT,
 } from "@/lib/brand/accent";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -481,7 +482,7 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
               className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
             />
             {returnsEmpty && (
-              <p className="text-xs text-amber-800">
+              <p className="text-xs text-tradeflow-status-warning-text">
                 If this is empty, WhatsApp questions about returns cannot be
                 answered automatically and will be passed to you instead.
               </p>
@@ -503,7 +504,7 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
               uses.
             </p>
             {windowBelowStatutory ? (
-              <p className="text-xs text-amber-800">
+              <p className="text-xs text-tradeflow-status-warning-text">
                 {RETURN_WINDOW_BELOW_STATUTORY_WARNING}
               </p>
             ) : null}
@@ -532,7 +533,7 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
           </p>
         )}
         {success && !error && (
-          <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+          <p className="rounded-lg border border-tradeflow-status-success-border bg-tradeflow-status-success px-3 py-2 text-sm text-tradeflow-status-success-text">
             {success}
           </p>
         )}
@@ -677,7 +678,7 @@ function AccentPicker({
                 selected ? "border-foreground" : "border-transparent"
               } disabled:opacity-50`}
               style={{
-                backgroundColor: preset.value ?? "#F5C518",
+                backgroundColor: preset.value ?? TRADEFLOW_STOREFRONT_ACCENT,
               }}
             />
           );
@@ -688,7 +689,7 @@ function AccentPicker({
           id="storefront-accent"
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          placeholder="#F5C518"
+          placeholder={TRADEFLOW_STOREFRONT_ACCENT}
           disabled={disabled}
           className="max-w-[10rem]"
           aria-label="Custom accent hex"
