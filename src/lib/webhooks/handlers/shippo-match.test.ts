@@ -19,11 +19,13 @@ describe("pickShippoTrackingMatch", () => {
         id: "delivered-old",
         status: ORDER_STATUS.DELIVERED,
         dispatchedAtMs: 1_000,
+        hasDispatchHistory: true,
       },
       {
         id: "dispatched-open",
         status: ORDER_STATUS.DISPATCHED,
         dispatchedAtMs: 500,
+        hasDispatchHistory: true,
       },
     ]);
     assert.equal(chosen?.id, "dispatched-open");
@@ -35,11 +37,13 @@ describe("pickShippoTrackingMatch", () => {
         id: "older",
         status: ORDER_STATUS.DISPATCHED,
         dispatchedAtMs: 100,
+        hasDispatchHistory: true,
       },
       {
         id: "newer",
         status: ORDER_STATUS.DISPATCHED,
         dispatchedAtMs: 200,
+        hasDispatchHistory: true,
       },
     ]);
     assert.equal(chosen?.id, "newer");
@@ -51,14 +55,35 @@ describe("pickShippoTrackingMatch", () => {
         id: "older-delivered",
         status: ORDER_STATUS.DELIVERED,
         dispatchedAtMs: 100,
+        hasDispatchHistory: true,
       },
       {
         id: "newer-delivered",
         status: ORDER_STATUS.DELIVERED,
         dispatchedAtMs: 300,
+        hasDispatchHistory: true,
       },
     ]);
     assert.equal(chosen?.id, "newer-delivered");
+  });
+
+  it("ranks a real dispatch history above no-history even if created_at is older", () => {
+    const chosen = pickShippoTrackingMatch([
+      {
+        id: "no-history-bumped",
+        status: ORDER_STATUS.DISPATCHED,
+        // Simulates a bumped updated_at/created_at that is "newer"
+        dispatchedAtMs: 9_000,
+        hasDispatchHistory: false,
+      },
+      {
+        id: "real-dispatch",
+        status: ORDER_STATUS.DISPATCHED,
+        dispatchedAtMs: 1_000,
+        hasDispatchHistory: true,
+      },
+    ]);
+    assert.equal(chosen?.id, "real-dispatch");
   });
 });
 

@@ -69,8 +69,13 @@ const PROTECTED_TRACKING_STATUSES = new Set<string>([
 export type ShippoOrderCandidate = {
   id: string;
   status: string;
-  /** Epoch ms of most recent DISPATCHED transition (or updated_at fallback). */
+  /**
+   * Latest DISPATCHED `changed_at` from history when known; otherwise the
+   * order's `created_at` (never `updated_at`, which moves on tracking writes).
+   */
   dispatchedAtMs: number;
+  /** True when dispatchedAtMs came from a real DISPATCHED history row. */
+  hasDispatchHistory: boolean;
 };
 
 type ShippoOrderRow = {
@@ -81,11 +86,12 @@ type ShippoOrderRow = {
   tracking_status: string | null;
   dispatch_tracking_number: string | null;
   dispatch_carrier: string | null;
-  updated_at: string | null;
+  created_at: string | null;
 };
 
 /**
- * Prefer open (DISPATCHED) orders; among the pool, pick most recently dispatched.
+ * Prefer open (DISPATCHED) orders; among the pool, prefer real dispatch
+ * history, then the most recent dispatch/created time.
  */
 export function pickShippoTrackingMatch<T extends ShippoOrderCandidate>(
   matches: T[],
@@ -93,7 +99,14 @@ export function pickShippoTrackingMatch<T extends ShippoOrderCandidate>(
   if (!matches.length) return null;
   const open = matches.filter((row) => row.status === ORDER_STATUS.DISPATCHED);
   const pool = open.length > 0 ? open : matches;
-  return [...pool].sort((a, b) => b.dispatchedAtMs - a.dispatchedAtMs)[0] ?? null;
+  return (
+    [...pool].sort((a, b) => {
+      if (a.hasDispatchHistory !== b.hasDispatchHistory) {
+        return a.hasDispatchHistory ? -1 : 1;
+      }
+      return b.dispatchedAtMs - a.dispatchedAtMs;
+    })[0] ?? null
+  );
 }
 
 /**
@@ -108,7 +121,7 @@ export function selectShippoCandidatePool<T>(
 }
 
 const ORDER_LOOKUP_SELECT =
-  "id, order_ref, business_id, status, tracking_status, dispatch_tracking_number, dispatch_carrier, updated_at";
+  "id, order_ref, business_id, status, tracking_status, dispatch_tracking_number, dispatch_carrier, created_at";
 
 function filterByCarrier(
   rows: ShippoOrderRow[],
@@ -137,7 +150,7 @@ function asOrderRows(rows: unknown[] | null | undefined): ShippoOrderRow[] {
           : null,
       dispatch_carrier:
         typeof row.dispatch_carrier === "string" ? row.dispatch_carrier : null,
-      updated_at: typeof row.updated_at === "string" ? row.updated_at : null,
+      created_at: typeof row.created_at === "string" ? row.created_at : null,
     };
   });
 }
@@ -226,7 +239,7 @@ export async function handleShippoEvent(
     .eq("dispatch_tracking_number", trackingNumber)
     .eq("status", ORDER_STATUS.DISPATCHED)
     .is("deleted_at", null)
-    .order("updated_at", { ascending: false })
+    .order("created_at", { ascending: false })
     .limit(20);
 
   if (openError) {
@@ -249,7 +262,7 @@ export async function handleShippoEvent(
       .select(ORDER_LOOKUP_SELECT)
       .eq("dispatch_tracking_number", trackingNumber)
       .is("deleted_at", null)
-      .order("updated_at", { ascending: false })
+      .order("created_at", { ascending: false })
       .limit(20);
 
     if (fallbackError) {
@@ -306,12 +319,15 @@ export async function handleShippoEvent(
 
   const enriched: Array<ShippoOrderRow & ShippoOrderCandidate> = matches.map(
     (row) => {
-      const updatedAt = row.updated_at
-        ? new Date(row.updated_at).getTime()
+      const historyAt = dispatchTimes.get(row.id);
+      const createdAt = row.created_at
+        ? new Date(row.created_at).getTime()
         : 0;
+      const hasDispatchHistory = historyAt != null;
       return {
         ...row,
-        dispatchedAtMs: dispatchTimes.get(row.id) ?? updatedAt,
+        hasDispatchHistory,
+        dispatchedAtMs: hasDispatchHistory ? historyAt : createdAt,
       };
     },
   );

@@ -981,6 +981,161 @@ async function main() {
       `http=${floodDeliver.status} open.status=${afterFloodDelOpen.status} buyerMsgs=${floodBuyerMsgs.length} oldFrozen=${oldDeliverOk}`,
     );
 
+    // ----- 25 no-history DISPATCHED (bumped updated_at) + 1 with real history -----
+    const { out: shopRank } = await timed("create rank shop", () =>
+      createThrowawayShop("rk"),
+    );
+    const rankTracking = uniqueZzTracking("R");
+    const rankCarrier = "ZZ Rank Carrier";
+    const staleIds = [];
+    const { ms: rankSeedMs } = await timed(
+      "seed 25 no-history DISPATCHED with bumped updated_at",
+      async () => {
+        for (let i = 0; i < 25; i++) {
+          const seeded = await createPaidOrder(shopRank, { suffix: `RK${i}` });
+          // DISPATCHED with shared tracking, but NO DISPATCHED history row.
+          const { error: upErr } = await admin
+            .from("orders")
+            .update({
+              status: "DISPATCHED",
+              dispatch_tracking_number: rankTracking,
+              dispatch_carrier: rankCarrier,
+              tracking_status: null,
+              tracking_updated_at: null,
+            })
+            .eq("id", seeded.order.id);
+          if (upErr) throw upErr;
+          // Bump updated_at via a tracking write (the bug class under test).
+          const { error: bumpErr } = await admin
+            .from("orders")
+            .update({
+              tracking_status: "UNKNOWN",
+              tracking_updated_at: new Date().toISOString(),
+            })
+            .eq("id", seeded.order.id);
+          if (bumpErr) throw bumpErr;
+          staleIds.push(seeded.order.id);
+        }
+      },
+    );
+    console.log(`       seeded 25 no-history orders in ${rankSeedMs}ms`);
+
+    const { out: rankOpenSeed } = await timed("seed rank open with history", () =>
+      createPaidOrder(shopRank, { suffix: "RKOPEN" }),
+    );
+    const tokenRank = await signIn(shopRank.email, shopRank.password);
+    const rankDisp = await ratesAndDispatch(tokenRank, rankOpenSeed.order.id);
+    if (rankDisp.purchased?.status !== 200) {
+      throw new Error("rank open dispatch failed");
+    }
+    await admin
+      .from("orders")
+      .update({
+        dispatch_tracking_number: rankTracking,
+        dispatch_carrier: rankCarrier,
+        tracking_status: null,
+        tracking_updated_at: null,
+      })
+      .eq("id", rankOpenSeed.order.id);
+    // Real DISPATCHED history — must outrank no-history peers.
+    await admin.from("order_status_history").insert({
+      order_id: rankOpenSeed.order.id,
+      business_id: shopRank.business.id,
+      from_status: "PAID",
+      to_status: "DISPATCHED",
+      changed_at: new Date().toISOString(),
+    });
+
+    const beforeStale = [];
+    for (const id of staleIds) {
+      const row = await loadOrder(id);
+      beforeStale.push({
+        id,
+        status: row.status,
+        tracking_status: row.tracking_status,
+      });
+    }
+
+    const rankTrack = {
+      trackingNumber: rankTracking,
+      carrier: rankCarrier,
+    };
+    const { out: rankTransit } = await timed("rank TRANSIT", () =>
+      postShippoWebhook(
+        trackPayload({
+          ...rankTrack,
+          status: "TRANSIT",
+          eventId: `evt_rank_tr_${randomBytes(6).toString("hex")}`,
+        }),
+        webhookSecret,
+      ),
+    );
+    const afterRankTransitOpen = await loadOrder(rankOpenSeed.order.id);
+    let staleTransitOk = true;
+    for (const snap of beforeStale) {
+      const row = await loadOrder(snap.id);
+      if (
+        row.status !== snap.status ||
+        row.tracking_status !== snap.tracking_status
+      ) {
+        staleTransitOk = false;
+        break;
+      }
+    }
+    record(
+      "rank TRANSIT: history-backed order wins over 25 no-history bumped peers",
+      rankTransit.status === 200 &&
+        rankTransit.json.action === "tracking_stored" &&
+        rankTransit.json.orderId === rankOpenSeed.order.id &&
+        afterRankTransitOpen.status === "DISPATCHED" &&
+        afterRankTransitOpen.tracking_status === "TRANSIT" &&
+        staleTransitOk,
+      `http=${rankTransit.status} openId=${rankOpenSeed.order.id} actionOrderId=${rankTransit.json.orderId} open.tracking=${afterRankTransitOpen.tracking_status} staleFrozen=${staleTransitOk}`,
+    );
+
+    const rankDeliverSince = new Date().toISOString();
+    const { out: rankDeliver } = await timed("rank DELIVERED", () =>
+      postShippoWebhook(
+        trackPayload({
+          ...rankTrack,
+          status: "DELIVERED",
+          eventId: `evt_rank_del_${randomBytes(6).toString("hex")}`,
+        }),
+        webhookSecret,
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 800));
+    const afterRankDelOpen = await loadOrder(rankOpenSeed.order.id);
+    let staleDeliverOk = true;
+    for (const snap of beforeStale) {
+      const row = await loadOrder(snap.id);
+      if (
+        row.status !== snap.status ||
+        row.tracking_status !== snap.tracking_status
+      ) {
+        staleDeliverOk = false;
+        break;
+      }
+    }
+    const rankBuyerMsgs = (
+      await countBuyerOutbound(
+        rankOpenSeed.order.customer_id,
+        rankDeliverSince,
+      )
+    ).filter((m) =>
+      /delivered|livré|order_delivered/i.test(
+        `${m.normalised_text ?? ""} ${JSON.stringify(m.raw_payload ?? {})}`,
+      ),
+    );
+    record(
+      "rank DELIVERED: only history-backed order becomes DELIVERED; 25 stale frozen",
+      rankDeliver.status === 200 &&
+        afterRankDelOpen.status === "DELIVERED" &&
+        rankBuyerMsgs.length >= 1 &&
+        staleDeliverOk,
+      `http=${rankDeliver.status} open.status=${afterRankDelOpen.status} buyerMsgs=${rankBuyerMsgs.length} staleFrozen=${staleDeliverOk}`,
+    );
+
     // Pilot untouched
     const { data: pilotAfter } = await admin
       .from("businesses")
