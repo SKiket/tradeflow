@@ -457,9 +457,8 @@ export function ProductForm({
               Variants
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Seeded products use at least one variant (for example “Standard”).
-              A product with none cannot be ordered yet — order lines require a
-              variant.
+              Every product needs at least one option, for example Standard,
+              Small or Red. Stock is tracked for each option.
             </p>
           </div>
           <Button
@@ -513,7 +512,7 @@ export function ProductForm({
                           label: event.target.value,
                         })
                       }
-                      placeholder="e.g. Standard, Size 10"
+                      placeholder="e.g. Standard, Small, Red"
                       disabled={pending}
                     />
                   </div>

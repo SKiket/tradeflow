@@ -49,6 +49,14 @@ export function ProductKnowledgeFields({
     onChange({ ...value, faqs });
   }
 
+  const moreDetailsFilled =
+    Boolean(value.sizeAndFit.trim()) ||
+    value.allergensStatus !== "not_provided" ||
+    Boolean(value.allergensText.trim()) ||
+    value.faqs.some(
+      (faq) => Boolean(faq.question.trim()) || Boolean(faq.answer.trim()),
+    );
+
   return (
     <section className="space-y-4 border-t pt-6">
       <div>
@@ -127,103 +135,120 @@ export function ProductKnowledgeFields({
         />
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="size_and_fit">Size and fit</Label>
-        <textarea
-          id="size_and_fit"
-          className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
-          value={value.sizeAndFit}
-          onChange={(e) => onChange({ ...value, sizeAndFit: e.target.value })}
-          maxLength={2000}
-        />
-      </div>
-
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Allergens</legend>
-        <p className="text-xs text-muted-foreground">
-          Default is Not provided — the AI will not invent allergen claims.
-        </p>
-        {(
-          [
-            ["not_provided", "Not provided"],
-            ["none_declared", "I declare no allergens"],
-            ["listed", "These allergens apply"],
-          ] as const
-        ).map(([status, label]) => (
-          <label key={status} className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="allergens_status"
-              checked={value.allergensStatus === status}
-              onChange={() =>
-                onChange({ ...value, allergensStatus: status })
-              }
-            />
-            {label}
-          </label>
-        ))}
-        {value.allergensStatus === "listed" ? (
-          <textarea
-            className="min-h-16 w-full rounded-md border bg-background px-3 py-2 text-sm"
-            placeholder="List allergens here"
-            value={value.allergensText}
-            onChange={(e) =>
-              onChange({ ...value, allergensText: e.target.value })
-            }
-            maxLength={2000}
-          />
-        ) : null}
-      </fieldset>
-
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <Label>Product FAQs</Label>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={value.faqs.length >= 10}
-            onClick={() =>
-              onChange({
-                ...value,
-                faqs: [...value.faqs, { question: "", answer: "" }],
-              })
-            }
-          >
-            Add FAQ
-          </Button>
-        </div>
-        {value.faqs.map((faq, index) => (
-          <div key={index} className="space-y-2 rounded-md border p-3">
-            <Input
-              placeholder="Question"
-              value={faq.question}
-              maxLength={500}
-              onChange={(e) => updateFaq(index, { question: e.target.value })}
-            />
+      <details
+        className="rounded-xl border border-[var(--tf-border)] px-3 py-2"
+        defaultOpen={moreDetailsFilled}
+        data-tf-product-more-details
+      >
+        <summary className="cursor-pointer text-sm font-medium">
+          More details (optional)
+        </summary>
+        <div className="mt-4 space-y-4 border-t border-[var(--tf-border)] pt-4">
+          <div className="space-y-2">
+            <Label htmlFor="size_and_fit">Size and fit</Label>
             <textarea
-              className="min-h-16 w-full rounded-md border bg-background px-3 py-2 text-sm"
-              placeholder="Answer"
-              value={faq.answer}
-              maxLength={500}
-              onChange={(e) => updateFaq(index, { answer: e.target.value })}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                onChange({
-                  ...value,
-                  faqs: value.faqs.filter((_, i) => i !== index),
-                })
+              id="size_and_fit"
+              className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
+              value={value.sizeAndFit}
+              onChange={(e) =>
+                onChange({ ...value, sizeAndFit: e.target.value })
               }
-            >
-              Remove
-            </Button>
+              maxLength={2000}
+            />
           </div>
-        ))}
-      </div>
+
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Allergens</legend>
+            <p className="text-xs text-muted-foreground">
+              Default is Not provided — the AI will not invent allergen claims.
+            </p>
+            {(
+              [
+                ["not_provided", "Not provided"],
+                ["none_declared", "I declare no allergens"],
+                ["listed", "These allergens apply"],
+              ] as const
+            ).map(([status, label]) => (
+              <label key={status} className="flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="allergens_status"
+                  checked={value.allergensStatus === status}
+                  onChange={() =>
+                    onChange({ ...value, allergensStatus: status })
+                  }
+                />
+                {label}
+              </label>
+            ))}
+            {value.allergensStatus === "listed" ? (
+              <textarea
+                className="min-h-16 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                placeholder="List allergens here"
+                value={value.allergensText}
+                onChange={(e) =>
+                  onChange({ ...value, allergensText: e.target.value })
+                }
+                maxLength={2000}
+              />
+            ) : null}
+          </fieldset>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <Label>Product FAQs</Label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={value.faqs.length >= 10}
+                onClick={() =>
+                  onChange({
+                    ...value,
+                    faqs: [...value.faqs, { question: "", answer: "" }],
+                  })
+                }
+              >
+                Add FAQ
+              </Button>
+            </div>
+            {value.faqs.map((faq, index) => (
+              <div key={index} className="space-y-2 rounded-md border p-3">
+                <Input
+                  placeholder="Question"
+                  value={faq.question}
+                  maxLength={500}
+                  onChange={(e) =>
+                    updateFaq(index, { question: e.target.value })
+                  }
+                />
+                <textarea
+                  className="min-h-16 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  placeholder="Answer"
+                  value={faq.answer}
+                  maxLength={500}
+                  onChange={(e) =>
+                    updateFaq(index, { answer: e.target.value })
+                  }
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    onChange({
+                      ...value,
+                      faqs: value.faqs.filter((_, i) => i !== index),
+                    })
+                  }
+                >
+                  Remove
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </details>
     </section>
   );
 }
