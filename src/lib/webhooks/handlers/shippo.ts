@@ -46,6 +46,63 @@ export function deliveryIssueKind(
   return null;
 }
 
+const TERMINAL_STATUSES = new Set<string>([
+  ORDER_STATUS.CANCELLED,
+  ORDER_STATUS.REFUNDED,
+  ORDER_STATUS.EXPIRED,
+]);
+
+/** Past-dispatch statuses whose tracking_status must not be clobbered. */
+const PROTECTED_TRACKING_STATUSES = new Set<string>([
+  ORDER_STATUS.DELIVERED,
+  ORDER_STATUS.RETURN_REQUESTED,
+  ORDER_STATUS.RETURN_APPROVED,
+  ORDER_STATUS.RETURN_DECLINED,
+  ORDER_STATUS.RETURNED,
+  ORDER_STATUS.REFUND_PENDING,
+  ORDER_STATUS.PARTIALLY_REFUNDED,
+  ORDER_STATUS.CANCELLED,
+  ORDER_STATUS.REFUNDED,
+  ORDER_STATUS.EXPIRED,
+]);
+
+export type ShippoOrderCandidate = {
+  id: string;
+  status: string;
+  /** Epoch ms of most recent DISPATCHED transition (or updated_at fallback). */
+  dispatchedAtMs: number;
+};
+
+/**
+ * Prefer open (DISPATCHED) orders; among the pool, pick most recently dispatched.
+ */
+export function pickShippoTrackingMatch<T extends ShippoOrderCandidate>(
+  matches: T[],
+): T | null {
+  if (!matches.length) return null;
+  const open = matches.filter((row) => row.status === ORDER_STATUS.DISPATCHED);
+  const pool = open.length > 0 ? open : matches;
+  return [...pool].sort((a, b) => b.dispatchedAtMs - a.dispatchedAtMs)[0] ?? null;
+}
+
+/**
+ * Only DISPATCHED orders accept arbitrary tracking writes.
+ * DELIVERED orders may refresh tracking_status when the event is also DELIVERED.
+ */
+export function canWriteShippoTrackingStatus(
+  orderStatus: string,
+  incoming: ShippoTrackingStatus,
+): boolean {
+  if (orderStatus === ORDER_STATUS.DISPATCHED) return true;
+  if (
+    orderStatus === ORDER_STATUS.DELIVERED &&
+    incoming === "DELIVERED"
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Processes a verified Shippo webhook body.
  * Only track_updated is handled; unknown events are acknowledged.
@@ -106,7 +163,7 @@ export async function handleShippoEvent(
   const { data: candidates, error } = await admin
     .from("orders")
     .select(
-      "id, order_ref, business_id, status, tracking_status, dispatch_tracking_number, dispatch_carrier",
+      "id, order_ref, business_id, status, tracking_status, dispatch_tracking_number, dispatch_carrier, updated_at",
     )
     .eq("dispatch_tracking_number", trackingNumber)
     .is("deleted_at", null)
@@ -141,11 +198,84 @@ export async function handleShippoEvent(
     });
   }
 
-  const order = matches[0]!;
+  const matchIds = matches.map((row) => row.id as string);
+  const dispatchTimes = new Map<string, number>();
+  const { data: dispatchHistory, error: historyError } = await admin
+    .from("order_status_history")
+    .select("order_id, changed_at")
+    .in("order_id", matchIds)
+    .eq("to_status", ORDER_STATUS.DISPATCHED);
+  if (historyError) {
+    console.warn("[shippo-webhook] dispatch history lookup failed", {
+      message: historyError.message,
+    });
+  }
+  for (const row of dispatchHistory ?? []) {
+    const orderId = row.order_id as string;
+    const at = new Date(row.changed_at as string).getTime();
+    if (!Number.isFinite(at)) continue;
+    const prev = dispatchTimes.get(orderId) ?? 0;
+    if (at >= prev) dispatchTimes.set(orderId, at);
+  }
+
+  const enriched = matches.map((row) => {
+    const updatedAt = row.updated_at
+      ? new Date(row.updated_at as string).getTime()
+      : 0;
+    return {
+      ...row,
+      dispatchedAtMs: dispatchTimes.get(row.id as string) ?? updatedAt,
+    };
+  });
+
+  const order = pickShippoTrackingMatch(enriched);
+  if (!order) {
+    return {
+      status: 200,
+      body: { ok: true, handled: false, reason: "order_not_found" },
+    };
+  }
+
   const previousTracking = (order.tracking_status as string | null) ?? null;
   const nowIso = new Date().toISOString();
+  const orderStatus = order.status as string;
 
-  await admin
+  if (!canWriteShippoTrackingStatus(orderStatus, mapped)) {
+    if (TERMINAL_STATUSES.has(orderStatus)) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          handled: true,
+          action: "ignored_terminal",
+          orderId: order.id,
+          status: orderStatus,
+        },
+      };
+    }
+    if (PROTECTED_TRACKING_STATUSES.has(orderStatus)) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          handled: true,
+          action: "already_delivered",
+          orderId: order.id,
+        },
+      };
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        handled: true,
+        action: "noop",
+        orderId: order.id,
+      },
+    };
+  }
+
+  const { error: trackingUpdateError } = await admin
     .from("orders")
     .update({
       tracking_status: mapped,
@@ -154,11 +284,21 @@ export async function handleShippoEvent(
     .eq("id", order.id)
     .eq("business_id", order.business_id);
 
-  const terminal = new Set<string>([
-    ORDER_STATUS.CANCELLED,
-    ORDER_STATUS.REFUNDED,
-    ORDER_STATUS.EXPIRED,
-  ]);
+  if (trackingUpdateError) {
+    console.error("[shippo-webhook] tracking_status update failed", {
+      orderId: order.id,
+      message: trackingUpdateError.message,
+    });
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        handled: false,
+        reason: "tracking_update_failed",
+        orderId: order.id,
+      },
+    };
+  }
 
   if (mapped === "PRE_TRANSIT" || mapped === "TRANSIT" || mapped === "UNKNOWN") {
     return {
@@ -174,7 +314,7 @@ export async function handleShippoEvent(
   }
 
   if (mapped === "DELIVERED") {
-    if (terminal.has(order.status as string)) {
+    if (TERMINAL_STATUSES.has(orderStatus)) {
       return {
         status: 200,
         body: {
@@ -182,21 +322,13 @@ export async function handleShippoEvent(
           handled: true,
           action: "ignored_terminal",
           orderId: order.id,
-          status: order.status,
+          status: orderStatus,
         },
       };
     }
 
     // Never move backwards: already past DISPATCHED (e.g. DELIVERED+) → no-op notify.
-    if (
-      order.status === ORDER_STATUS.DELIVERED ||
-      order.status === ORDER_STATUS.RETURN_REQUESTED ||
-      order.status === ORDER_STATUS.RETURN_APPROVED ||
-      order.status === ORDER_STATUS.RETURN_DECLINED ||
-      order.status === ORDER_STATUS.RETURNED ||
-      order.status === ORDER_STATUS.REFUND_PENDING ||
-      order.status === ORDER_STATUS.PARTIALLY_REFUNDED
-    ) {
+    if (PROTECTED_TRACKING_STATUSES.has(orderStatus)) {
       return {
         status: 200,
         body: {
@@ -229,7 +361,7 @@ export async function handleShippoEvent(
     const alreadyAlerted =
       previousTracking === "RETURNED" || previousTracking === "FAILURE";
 
-    if (!alreadyAlerted && !terminal.has(order.status as string)) {
+    if (!alreadyAlerted && !TERMINAL_STATUSES.has(orderStatus)) {
       await notifySellerOfDeliveryIssue({
         businessId: order.business_id as string,
         orderRef: order.order_ref as string,
