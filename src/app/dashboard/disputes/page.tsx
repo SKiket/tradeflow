@@ -2,9 +2,12 @@ import Link from "next/link";
 
 import {
   disputeReasonLabel,
+  evidenceStatusChipClass,
+  evidenceStatusLabel,
   isOpenDisputeStatus,
 } from "@/lib/disputes/constants";
 import { formatDateTime, formatPence } from "@/lib/orders/display";
+import { cn } from "@/lib/utils";
 
 import { requireSeller } from "../require-seller";
 
@@ -53,13 +56,14 @@ export default async function DisputesPage() {
               | null;
             const order = Array.isArray(orders) ? orders[0] : orders;
             const open = isOpenDisputeStatus(row.status as string);
+            const evidenceStatus = row.evidence_status as string;
             return (
               <li key={row.id as string}>
                 <Link
                   href={`/dashboard/disputes/${row.id}`}
-                  className="flex flex-col gap-1 px-4 py-3 hover:bg-muted/40 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-2 px-4 py-3 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--copalla-mint)] sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-sm font-medium">
                       {order?.order_ref ?? "Unmatched order"} ·{" "}
                       {formatPence(row.amount_pence as number)}
@@ -71,8 +75,13 @@ export default async function DisputesPage() {
                         : `Closed — ${row.outcome ?? row.status}`}
                     </p>
                   </div>
-                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {row.evidence_status as string}
+                  <span
+                    className={cn(
+                      "inline-flex w-fit shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap",
+                      evidenceStatusChipClass(evidenceStatus),
+                    )}
+                  >
+                    {evidenceStatusLabel(evidenceStatus)}
                   </span>
                 </Link>
               </li>

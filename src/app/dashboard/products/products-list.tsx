@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Package } from "lucide-react";
 
+import { ProductListPhoto } from "@/components/products/product-list-photo";
 import { formatPence } from "@/lib/orders/display";
 
 import { ActiveToggle } from "./active-toggle";
@@ -16,6 +17,7 @@ export type ProductListRow = {
   variant_count: number;
   low_stock: boolean;
   updated_at: string;
+  photoUrl: string | null;
 };
 
 function LowStockBadge() {
@@ -79,6 +81,7 @@ export function ProductsList({ products }: { products: ProductListRow[] }) {
           >
             <div className="flex items-center justify-between gap-2">
               <span className="flex min-w-0 items-center gap-2">
+                <ProductListPhoto src={product.photoUrl} />
                 <span className="font-medium">{product.name}</span>
                 {product.low_stock ? <LowStockBadge /> : null}
               </span>
@@ -122,15 +125,18 @@ export function ProductsList({ products }: { products: ProductListRow[] }) {
                 }}
               >
                 <td className="px-4 py-3 font-medium">
-                  <div className="flex items-center gap-2">
-                    <Link
-                      href={`/dashboard/products/${product.id}`}
-                      className="hover:underline"
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      {product.name}
-                    </Link>
-                    {product.low_stock ? <LowStockBadge /> : null}
+                  <div className="flex items-center gap-3">
+                    <ProductListPhoto src={product.photoUrl} />
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Link
+                        href={`/dashboard/products/${product.id}`}
+                        className="hover:underline"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {product.name}
+                      </Link>
+                      {product.low_stock ? <LowStockBadge /> : null}
+                    </div>
                   </div>
                 </td>
                 <td className="px-4 py-3 text-right tabular-nums">

@@ -24,6 +24,7 @@ import { formatPence } from "@/lib/orders/display";
 import { requireSeller } from "../require-seller";
 
 import { CustomersTable, type CustomerListRow } from "./customers-table";
+import { TopCustomers } from "./top-customers";
 
 function parseCustomerSort(value: string | undefined): "recent" | "lifetime" {
   return value === "lifetime" ? "lifetime" : "recent";
@@ -109,8 +110,7 @@ export default async function CustomersPage({
 
   const topCustomers = [...customers]
     .filter((row) => row.lifetime_value_pence > 0)
-    .sort(compareByLifetime)
-    .slice(0, 10);
+    .sort(compareByLifetime);
 
   const lapsedCount = customers.filter((row) =>
     customerMatchesSegment(row, "lapsed"),
@@ -178,35 +178,7 @@ export default async function CustomersPage({
           </section>
 
           {topCustomers.length > 0 ? (
-            <section className="space-y-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                Top customers by lifetime value
-              </h2>
-              <ol className="overflow-hidden rounded-xl border">
-                {topCustomers.map((customer, index) => (
-                  <li
-                    key={customer.id}
-                    className="flex items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0"
-                  >
-                    <Link
-                      href={`/dashboard/customers/${customer.id}`}
-                      className="min-w-0 font-medium hover:underline"
-                    >
-                      <span className="mr-2 text-xs tabular-nums text-muted-foreground">
-                        {index + 1}.
-                      </span>
-                      {customer.name || customer.phone_e164}
-                    </Link>
-                    <span className="shrink-0 text-sm tabular-nums">
-                      {formatPence(customer.lifetime_value_pence)}
-                      <span className="ml-2 text-muted-foreground">
-                        {`${customer.order_count} order${customer.order_count === 1 ? "" : "s"}`}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </section>
+            <TopCustomers customers={topCustomers} />
           ) : null}
 
           <div className="flex flex-wrap gap-2">

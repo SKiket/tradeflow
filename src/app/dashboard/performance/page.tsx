@@ -209,7 +209,16 @@ export default async function PerformancePage({
             <h2 className="text-sm font-semibold tracking-tight">
               {copy.dailyTitle}
             </h2>
-            <DailyBars daily={summary.daily} lang={lang} />
+            {summary.daily.every((day) => day.salesPence <= 0) ? (
+              <p
+                className="rounded-xl border border-border/80 bg-muted/20 px-4 py-8 text-center text-sm text-muted-foreground"
+                data-tf-performance="daily-empty"
+              >
+                {copy.dailyEmpty}
+              </p>
+            ) : (
+              <DailyBars daily={summary.daily} lang={lang} />
+            )}
           </section>
 
           <section className="space-y-2" data-tf-performance="channel">

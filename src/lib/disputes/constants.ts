@@ -159,3 +159,37 @@ export function disputeReasonLabel(reason: string | null | undefined): string {
   if (!reason) return "Unknown reason";
   return DISPUTE_REASON_LABELS[reason] ?? reason.replace(/_/g, " ");
 }
+
+/** Plain-English evidence status for seller UI. */
+export const EVIDENCE_STATUS_LABELS: Record<DisputeEvidenceStatus, string> = {
+  draft: "Evidence draft",
+  ready: "Ready to submit",
+  submitted: "Submitted",
+  not_needed: "No response needed",
+};
+
+export function evidenceStatusLabel(
+  status: string | null | undefined,
+): string {
+  if (!status) return "Evidence draft";
+  const key = status.trim().toLowerCase() as DisputeEvidenceStatus;
+  return EVIDENCE_STATUS_LABELS[key] ?? status.replace(/_/g, " ");
+}
+
+/** Brand kit chip tones for evidence status. */
+export function evidenceStatusChipClass(
+  status: string | null | undefined,
+): string {
+  const key = (status ?? "draft").trim().toLowerCase();
+  switch (key) {
+    case "ready":
+      return "border border-tradeflow-status-attention-border bg-tradeflow-status-attention text-tradeflow-status-attention-text";
+    case "submitted":
+      return "border border-tradeflow-status-info-border bg-tradeflow-status-info text-tradeflow-status-info-text";
+    case "not_needed":
+      return "border border-tradeflow-status-neutral-border bg-tradeflow-status-neutral text-tradeflow-status-neutral-text";
+    case "draft":
+    default:
+      return "border border-tradeflow-status-warning-border bg-tradeflow-status-warning text-tradeflow-status-warning-text";
+  }
+}

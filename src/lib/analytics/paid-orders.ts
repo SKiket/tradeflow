@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { createAdminClient } from "@/lib/supabase/admin";
+
 /**
  * One row per order, keyed off the first transition INTO PAID in
  * order_status_history. Revenue is net of refunded_amount_pence.
@@ -145,13 +147,16 @@ export async function fetchPaidOrderItems(
   // Paginate the shop's line items once, then keep rows for the requested orders.
   // Avoids hundreds of .in() round-trips on large period sets.
   const PAGE = 1000;
-  const rows: Record<string, unknown>[] = [];
+  const rows: {
+    order_id: string;
+    quantity: number;
+    unit_price_pence: number;
+    product_variant_id: string | null;
+  }[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from("order_items")
-      .select(
-        "order_id, quantity, unit_price_pence, product_variants(product_id, products(id, name))",
-      )
+      .select("order_id, quantity, unit_price_pence, product_variant_id")
       .eq("business_id", businessId)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
@@ -159,28 +164,73 @@ export async function fetchPaidOrderItems(
     const page = data ?? [];
     for (const row of page) {
       if (wanted.has(row.order_id as string)) {
-        rows.push(row as Record<string, unknown>);
+        rows.push({
+          order_id: row.order_id as string,
+          quantity: (row.quantity as number) ?? 0,
+          unit_price_pence: (row.unit_price_pence as number) ?? 0,
+          product_variant_id: (row.product_variant_id as string | null) ?? null,
+        });
       }
     }
     if (page.length < PAGE) break;
   }
 
-  const items: LineItemRow[] = [];
-  for (const row of rows) {
-    const variantRaw = row.product_variants as
-      | { product_id: string | null; products: { id: string; name: string } | { id: string; name: string }[] | null }
-      | { product_id: string | null; products: { id: string; name: string } | { id: string; name: string }[] | null }[]
-      | null;
-    const variant = Array.isArray(variantRaw) ? (variantRaw[0] ?? null) : variantRaw;
-    const productRaw = variant?.products ?? null;
-    const product = Array.isArray(productRaw) ? (productRaw[0] ?? null) : productRaw;
-    items.push({
-      orderId: row.order_id as string,
-      quantity: (row.quantity as number) ?? 0,
-      unitPricePence: (row.unit_price_pence as number) ?? 0,
-      productId: product?.id ?? variant?.product_id ?? null,
-      productName: product?.name?.trim() || "Unknown product",
-    });
+  // Seller RLS hides soft-deleted products/variants. Resolve names with the
+  // admin client so Top products still shows historical items.
+  const variantIds = [
+    ...new Set(
+      rows
+        .map((row) => row.product_variant_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const nameByVariantId = new Map<
+    string,
+    { productId: string | null; productName: string }
+  >();
+  if (variantIds.length > 0) {
+    const admin = createAdminClient();
+    for (let i = 0; i < variantIds.length; i += PAGE) {
+      const slice = variantIds.slice(i, i + PAGE);
+      const { data: variants, error: variantError } = await admin
+        .from("product_variants")
+        .select("id, product_id, label, products(id, name)")
+        .in("id", slice);
+      if (variantError) return { items: [], error: variantError.message };
+      for (const variant of variants ?? []) {
+        const productRaw = variant.products as
+          | { id: string; name: string }
+          | { id: string; name: string }[]
+          | null;
+        const product = Array.isArray(productRaw)
+          ? (productRaw[0] ?? null)
+          : productRaw;
+        const productName =
+          product?.name?.trim() ||
+          (typeof variant.label === "string" && variant.label.trim()
+            ? variant.label.trim()
+            : "Unknown product");
+        nameByVariantId.set(variant.id as string, {
+          productId:
+            product?.id ??
+            ((variant.product_id as string | null) ?? null),
+          productName,
+        });
+      }
+    }
   }
+
+  const items: LineItemRow[] = rows.map((row) => {
+    const resolved = row.product_variant_id
+      ? nameByVariantId.get(row.product_variant_id)
+      : undefined;
+    return {
+      orderId: row.order_id,
+      quantity: row.quantity,
+      unitPricePence: row.unit_price_pence,
+      productId: resolved?.productId ?? null,
+      productName: resolved?.productName ?? "Unknown product",
+    };
+  });
   return { items, error: null };
 }

@@ -19,7 +19,7 @@ export default async function ProductsPage() {
   const { data, error } = await supabase
     .from("products")
     .select(
-      "id, name, price_pence, active, updated_at, product_variants(id, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)",
+      "id, name, price_pence, active, updated_at, photo_url, product_images(image_url, sort_order), product_variants(id, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)",
     )
     .eq("business_id", businessId)
     .is("deleted_at", null)
@@ -41,6 +41,17 @@ export default async function ProductsPage() {
       Array.isArray(row.product_variants) ? row.product_variants : []
     ) as VariantStockRow[];
     const live = variants.filter((variant) => !variant.deleted_at);
+    const images = (
+      Array.isArray(row.product_images) ? row.product_images : []
+    ) as { image_url: string; sort_order: number }[];
+    const firstImage = images
+      .slice()
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((image) => image.image_url?.trim())
+      .find(Boolean);
+    const photoUrl =
+      firstImage ||
+      ((row.photo_url as string | null)?.trim() || null);
     return {
       id: row.id as string,
       name: row.name as string,
@@ -49,6 +60,7 @@ export default async function ProductsPage() {
       variant_count: live.length,
       low_stock: live.some((variant) => isVariantLowStock(variant)),
       updated_at: row.updated_at as string,
+      photoUrl,
     };
   });
 
