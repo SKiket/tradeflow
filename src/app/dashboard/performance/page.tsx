@@ -330,25 +330,42 @@ function DailyBars({
   lang: "en" | "fr";
 }) {
   const max = Math.max(1, ...daily.map((d) => d.salesPence));
+  // h-36 = 9rem = 144px — percentage bar heights need a definite column height.
+  const chartPx = 144;
   // Show at most ~14 labels on mobile by sampling when many days.
   const labelEvery = daily.length > 14 ? Math.ceil(daily.length / 7) : 1;
+  const peakDays = daily.filter((d) => d.salesPence === max && d.salesPence > 0);
+  // Amount above the peak bar only when there is a single clear tallest day.
+  const peakLabelKey =
+    peakDays.length === 1 && daily.length <= 30 ? peakDays[0].key : null;
 
   return (
     <div className="rounded-xl border px-3 py-4">
       <div className="flex h-36 items-end gap-0.5 sm:gap-1">
         {daily.map((day) => {
-          const heightPct = Math.round((day.salesPence / max) * 100);
+          const heightPct =
+            day.salesPence > 0
+              ? Math.max(4, Math.round((day.salesPence / max) * 100))
+              : 0;
+          const heightPx = Math.round((heightPct / 100) * chartPx);
+          const showPeakLabel = peakLabelKey === day.key;
           return (
             <div
               key={day.key}
-              className="flex min-w-0 flex-1 flex-col items-center justify-end"
+              className="relative flex h-full min-w-0 flex-1 flex-col items-center justify-end"
               title={`${day.key}: ${formatPence(day.salesPence)}`}
             >
+              {showPeakLabel ? (
+                <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-0.5 -translate-x-1/2 whitespace-nowrap font-sans text-[9px] font-medium tabular-nums text-[var(--copalla-navy)] sm:text-[10px]">
+                  {formatPence(day.salesPence)}
+                </span>
+              ) : null}
               <div
-                className="w-full max-w-[14px] rounded-t bg-foreground/80"
-                style={{ height: `${Math.max(day.salesPence > 0 ? 4 : 0, heightPct)}%` }}
+                className="w-full max-w-[14px] rounded-t bg-[var(--copalla-navy)]"
+                style={{ height: heightPx }}
                 data-tf-performance-day={day.key}
                 data-tf-performance-day-pence={day.salesPence}
+                data-tf-performance-day-height={heightPx}
               />
             </div>
           );
