@@ -73,6 +73,17 @@ export type ShippoOrderCandidate = {
   dispatchedAtMs: number;
 };
 
+type ShippoOrderRow = {
+  id: string;
+  order_ref: string;
+  business_id: string;
+  status: string;
+  tracking_status: string | null;
+  dispatch_tracking_number: string | null;
+  dispatch_carrier: string | null;
+  updated_at: string | null;
+};
+
 /**
  * Prefer open (DISPATCHED) orders; among the pool, pick most recently dispatched.
  */
@@ -83,6 +94,52 @@ export function pickShippoTrackingMatch<T extends ShippoOrderCandidate>(
   const open = matches.filter((row) => row.status === ORDER_STATUS.DISPATCHED);
   const pool = open.length > 0 ? open : matches;
   return [...pool].sort((a, b) => b.dispatchedAtMs - a.dispatchedAtMs)[0] ?? null;
+}
+
+/**
+ * Lookup order: use open (DISPATCHED) carrier matches when any exist;
+ * otherwise fall back to the broader newest-first pool.
+ */
+export function selectShippoCandidatePool<T>(
+  openMatches: T[],
+  fallbackMatches: T[],
+): T[] {
+  return openMatches.length > 0 ? openMatches : fallbackMatches;
+}
+
+const ORDER_LOOKUP_SELECT =
+  "id, order_ref, business_id, status, tracking_status, dispatch_tracking_number, dispatch_carrier, updated_at";
+
+function filterByCarrier(
+  rows: ShippoOrderRow[],
+  carrierKey: string,
+): ShippoOrderRow[] {
+  return rows.filter((row) => {
+    const stored = row.dispatch_carrier?.trim() ?? "";
+    if (!stored) return false;
+    return normalizeCarrierKey(stored) === carrierKey;
+  });
+}
+
+function asOrderRows(rows: unknown[] | null | undefined): ShippoOrderRow[] {
+  return (rows ?? []).map((raw) => {
+    const row = raw as Record<string, unknown>;
+    return {
+      id: String(row.id ?? ""),
+      order_ref: String(row.order_ref ?? ""),
+      business_id: String(row.business_id ?? ""),
+      status: String(row.status ?? ""),
+      tracking_status:
+        typeof row.tracking_status === "string" ? row.tracking_status : null,
+      dispatch_tracking_number:
+        typeof row.dispatch_tracking_number === "string"
+          ? row.dispatch_tracking_number
+          : null,
+      dispatch_carrier:
+        typeof row.dispatch_carrier === "string" ? row.dispatch_carrier : null,
+      updated_at: typeof row.updated_at === "string" ? row.updated_at : null,
+    };
+  });
 }
 
 /**
@@ -160,29 +217,58 @@ export async function handleShippoEvent(
   }
 
   const admin = createAdminClient();
-  const { data: candidates, error } = await admin
+  const carrierKey = normalizeCarrierKey(carrierRaw);
+
+  // 1) Open orders first — so a shared test tracking number cannot bury the live one.
+  const { data: openCandidates, error: openError } = await admin
     .from("orders")
-    .select(
-      "id, order_ref, business_id, status, tracking_status, dispatch_tracking_number, dispatch_carrier, updated_at",
-    )
+    .select(ORDER_LOOKUP_SELECT)
     .eq("dispatch_tracking_number", trackingNumber)
+    .eq("status", ORDER_STATUS.DISPATCHED)
     .is("deleted_at", null)
+    .order("updated_at", { ascending: false })
     .limit(20);
 
-  if (error) {
-    console.error("[shippo-webhook] order lookup failed", { message: error.message });
+  if (openError) {
+    console.error("[shippo-webhook] open order lookup failed", {
+      message: openError.message,
+    });
     return {
       status: 200,
       body: { ok: true, handled: false, reason: "lookup_error" },
     };
   }
 
-  const carrierKey = normalizeCarrierKey(carrierRaw);
-  const matches = (candidates ?? []).filter((row) => {
-    const stored = (row.dispatch_carrier as string | null)?.trim() ?? "";
-    if (!stored) return false;
-    return normalizeCarrierKey(stored) === carrierKey;
-  });
+  const openMatches = filterByCarrier(asOrderRows(openCandidates), carrierKey);
+
+  let fallbackMatches: ShippoOrderRow[] = [];
+  // 2) Fallback only when no open carrier match — newest first, same limit.
+  if (openMatches.length === 0) {
+    const { data: fallbackCandidates, error: fallbackError } = await admin
+      .from("orders")
+      .select(ORDER_LOOKUP_SELECT)
+      .eq("dispatch_tracking_number", trackingNumber)
+      .is("deleted_at", null)
+      .order("updated_at", { ascending: false })
+      .limit(20);
+
+    if (fallbackError) {
+      console.error("[shippo-webhook] fallback order lookup failed", {
+        message: fallbackError.message,
+      });
+      return {
+        status: 200,
+        body: { ok: true, handled: false, reason: "lookup_error" },
+      };
+    }
+
+    fallbackMatches = filterByCarrier(
+      asOrderRows(fallbackCandidates),
+      carrierKey,
+    );
+  }
+
+  const matches = selectShippoCandidatePool(openMatches, fallbackMatches);
 
   if (matches.length === 0) {
     // No information leak — acknowledge without revealing whether the number exists.
@@ -198,7 +284,7 @@ export async function handleShippoEvent(
     });
   }
 
-  const matchIds = matches.map((row) => row.id as string);
+  const matchIds = matches.map((row) => row.id);
   const dispatchTimes = new Map<string, number>();
   const { data: dispatchHistory, error: historyError } = await admin
     .from("order_status_history")
@@ -218,15 +304,17 @@ export async function handleShippoEvent(
     if (at >= prev) dispatchTimes.set(orderId, at);
   }
 
-  const enriched = matches.map((row) => {
-    const updatedAt = row.updated_at
-      ? new Date(row.updated_at as string).getTime()
-      : 0;
-    return {
-      ...row,
-      dispatchedAtMs: dispatchTimes.get(row.id as string) ?? updatedAt,
-    };
-  });
+  const enriched: Array<ShippoOrderRow & ShippoOrderCandidate> = matches.map(
+    (row) => {
+      const updatedAt = row.updated_at
+        ? new Date(row.updated_at).getTime()
+        : 0;
+      return {
+        ...row,
+        dispatchedAtMs: dispatchTimes.get(row.id) ?? updatedAt,
+      };
+    },
+  );
 
   const order = pickShippoTrackingMatch(enriched);
   if (!order) {
@@ -236,9 +324,9 @@ export async function handleShippoEvent(
     };
   }
 
-  const previousTracking = (order.tracking_status as string | null) ?? null;
+  const previousTracking = order.tracking_status;
   const nowIso = new Date().toISOString();
-  const orderStatus = order.status as string;
+  const orderStatus = order.status;
 
   if (!canWriteShippoTrackingStatus(orderStatus, mapped)) {
     if (TERMINAL_STATUSES.has(orderStatus)) {

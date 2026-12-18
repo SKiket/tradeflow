@@ -829,6 +829,158 @@ async function main() {
       `http=${colFail.status} Bfail.status=${afterColFailOrd.status} sellerAlerts=${colSellerAlerts.length} A.tracking=${afterColFailA.tracking_status}`,
     );
 
+    // ----- 25 old DELIVERED + 1 new DISPATCHED sharing one tracking number -----
+    const { out: shopFlood } = await timed("create flood shop", () =>
+      createThrowawayShop("fl"),
+    );
+    const floodTracking = uniqueZzTracking("Z");
+    const floodCarrier = "ZZ Flood Carrier";
+    const oldFloodIds = [];
+    const floodBase = Date.now() - 7 * 86_400_000;
+
+    const { ms: floodSeedMs } = await timed("seed 25 old DELIVERED flood orders", async () => {
+      for (let i = 0; i < 25; i++) {
+        const seeded = await createPaidOrder(shopFlood, { suffix: `FL${i}` });
+        const deliveredAt = new Date(floodBase + i * 60_000).toISOString();
+        const { error: upErr } = await admin
+          .from("orders")
+          .update({
+            status: "DELIVERED",
+            dispatch_tracking_number: floodTracking,
+            dispatch_carrier: floodCarrier,
+            tracking_status: "DELIVERED",
+            tracking_updated_at: deliveredAt,
+            delivered_at: deliveredAt,
+          })
+          .eq("id", seeded.order.id);
+        if (upErr) throw upErr;
+        await admin.from("order_status_history").insert({
+          order_id: seeded.order.id,
+          business_id: shopFlood.business.id,
+          from_status: "DISPATCHED",
+          to_status: "DELIVERED",
+          changed_at: deliveredAt,
+        });
+        oldFloodIds.push(seeded.order.id);
+      }
+    });
+    console.log(`       seeded 25 old orders in ${floodSeedMs}ms`);
+
+    const { out: floodOpenSeed } = await timed("seed flood open", () =>
+      createPaidOrder(shopFlood, { suffix: "FLOPEN" }),
+    );
+    const tokenFlood = await signIn(shopFlood.email, shopFlood.password);
+    const floodDisp = await ratesAndDispatch(tokenFlood, floodOpenSeed.order.id);
+    if (floodDisp.purchased?.status !== 200) {
+      throw new Error("flood open dispatch failed");
+    }
+    await admin
+      .from("orders")
+      .update({
+        dispatch_tracking_number: floodTracking,
+        dispatch_carrier: floodCarrier,
+        tracking_status: null,
+        tracking_updated_at: null,
+      })
+      .eq("id", floodOpenSeed.order.id);
+    await admin.from("order_status_history").insert({
+      order_id: floodOpenSeed.order.id,
+      business_id: shopFlood.business.id,
+      from_status: "PAID",
+      to_status: "DISPATCHED",
+      changed_at: new Date().toISOString(),
+    });
+
+    const beforeOld = [];
+    for (const id of oldFloodIds) {
+      const row = await loadOrder(id);
+      beforeOld.push({
+        id,
+        status: row.status,
+        tracking_status: row.tracking_status,
+      });
+    }
+
+    const floodTrack = {
+      trackingNumber: floodTracking,
+      carrier: floodCarrier,
+    };
+    const { out: floodTransit } = await timed("flood TRANSIT", () =>
+      postShippoWebhook(
+        trackPayload({
+          ...floodTrack,
+          status: "TRANSIT",
+          eventId: `evt_flood_tr_${randomBytes(6).toString("hex")}`,
+        }),
+        webhookSecret,
+      ),
+    );
+    const afterFloodTransitOpen = await loadOrder(floodOpenSeed.order.id);
+    let oldTransitOk = true;
+    for (const snap of beforeOld) {
+      const row = await loadOrder(snap.id);
+      if (
+        row.status !== snap.status ||
+        row.tracking_status !== snap.tracking_status
+      ) {
+        oldTransitOk = false;
+        break;
+      }
+    }
+    record(
+      "flood TRANSIT: only newest DISPATCHED updates among 25+1 shared tracking",
+      floodTransit.status === 200 &&
+        floodTransit.json.action === "tracking_stored" &&
+        floodTransit.json.orderId === floodOpenSeed.order.id &&
+        afterFloodTransitOpen.status === "DISPATCHED" &&
+        afterFloodTransitOpen.tracking_status === "TRANSIT" &&
+        oldTransitOk,
+      `http=${floodTransit.status} openId=${floodOpenSeed.order.id} actionOrderId=${floodTransit.json.orderId} open.tracking=${afterFloodTransitOpen.tracking_status} oldFrozen=${oldTransitOk}`,
+    );
+
+    const floodDeliverSince = new Date().toISOString();
+    const { out: floodDeliver } = await timed("flood DELIVERED", () =>
+      postShippoWebhook(
+        trackPayload({
+          ...floodTrack,
+          status: "DELIVERED",
+          eventId: `evt_flood_del_${randomBytes(6).toString("hex")}`,
+        }),
+        webhookSecret,
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 800));
+    const afterFloodDelOpen = await loadOrder(floodOpenSeed.order.id);
+    let oldDeliverOk = true;
+    for (const snap of beforeOld) {
+      const row = await loadOrder(snap.id);
+      if (
+        row.status !== snap.status ||
+        row.tracking_status !== snap.tracking_status
+      ) {
+        oldDeliverOk = false;
+        break;
+      }
+    }
+    const floodBuyerMsgs = (
+      await countBuyerOutbound(
+        floodOpenSeed.order.customer_id,
+        floodDeliverSince,
+      )
+    ).filter((m) =>
+      /delivered|livré|order_delivered/i.test(
+        `${m.normalised_text ?? ""} ${JSON.stringify(m.raw_payload ?? {})}`,
+      ),
+    );
+    record(
+      "flood DELIVERED: only newest open order becomes DELIVERED; 25 old frozen",
+      floodDeliver.status === 200 &&
+        afterFloodDelOpen.status === "DELIVERED" &&
+        floodBuyerMsgs.length >= 1 &&
+        oldDeliverOk,
+      `http=${floodDeliver.status} open.status=${afterFloodDelOpen.status} buyerMsgs=${floodBuyerMsgs.length} oldFrozen=${oldDeliverOk}`,
+    );
+
     // Pilot untouched
     const { data: pilotAfter } = await admin
       .from("businesses")

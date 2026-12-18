@@ -9,6 +9,7 @@ import { ORDER_STATUS } from "@/lib/orders/status";
 import {
   canWriteShippoTrackingStatus,
   pickShippoTrackingMatch,
+  selectShippoCandidatePool,
 } from "@/lib/webhooks/handlers/shippo";
 
 describe("pickShippoTrackingMatch", () => {
@@ -58,6 +59,22 @@ describe("pickShippoTrackingMatch", () => {
       },
     ]);
     assert.equal(chosen?.id, "newer-delivered");
+  });
+});
+
+describe("selectShippoCandidatePool", () => {
+  it("uses the open DISPATCHED pool even when many older rows exist in fallback", () => {
+    const open = [{ id: "open-new" }];
+    const fallback = Array.from({ length: 25 }, (_, i) => ({
+      id: `old-${i}`,
+    }));
+    const pool = selectShippoCandidatePool(open, fallback);
+    assert.deepEqual(pool, open);
+  });
+
+  it("falls back when no open matches", () => {
+    const fallback = [{ id: "delivered" }];
+    assert.deepEqual(selectShippoCandidatePool([], fallback), fallback);
   });
 });
 
