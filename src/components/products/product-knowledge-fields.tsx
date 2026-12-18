@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,6 +58,7 @@ export function ProductKnowledgeFields({
     value.faqs.some(
       (faq) => Boolean(faq.question.trim()) || Boolean(faq.answer.trim()),
     );
+  const [moreDetailsOpen, setMoreDetailsOpen] = useState(moreDetailsFilled);
 
   return (
     <section className="space-y-4 border-t pt-6">
@@ -137,7 +140,8 @@ export function ProductKnowledgeFields({
 
       <details
         className="rounded-xl border border-[var(--tf-border)] px-3 py-2"
-        defaultOpen={moreDetailsFilled}
+        open={moreDetailsOpen}
+        onToggle={(event) => setMoreDetailsOpen(event.currentTarget.open)}
         data-tf-product-more-details
       >
         <summary className="cursor-pointer text-sm font-medium">
