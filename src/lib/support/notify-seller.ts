@@ -108,6 +108,42 @@ export async function notifySellerOfPaymentsUnavailable(params: {
 }
 
 /**
+ * WhatsApp the seller when a buyer could not choose collection vs delivery
+ * after two unclear replies. Draft stays PENDING_CONFIRMATION.
+ */
+export async function notifySellerOfUnclearDeliveryChoice(params: {
+  businessId: string;
+  orderRef: string;
+  customerPhoneE164: string;
+  buyerReply: string;
+  supabase: SupabaseClient;
+}): Promise<SellerNotifyResult> {
+  const quoted = params.buyerReply.trim();
+  const text = [
+    `A buyer couldn't choose collection or delivery for draft order ${params.orderRef}.`,
+    "",
+    `Buyer WhatsApp: ${params.customerPhoneE164}`,
+    `Last reply: "${quoted}"`,
+    "",
+    "Please message them directly.",
+  ].join("\n");
+
+  return notifySeller({
+    businessId: params.businessId,
+    text,
+    supabase: params.supabase,
+    label: "seller unclear delivery choice",
+    template: {
+      key: "seller_needs_attention",
+      variables: {
+        buyer: params.customerPhoneE164,
+        ref: params.orderRef,
+      },
+    },
+  });
+}
+
+/**
  * WhatsApp the seller once when an unpaid-order payment reminder permanently
  * failed after retries. Order page also shows a banner.
  */

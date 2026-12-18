@@ -3,6 +3,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
 import { t } from "@/lib/i18n";
 import { getCustomerPreferredLanguage } from "@/lib/i18n/language";
+import {
+  feeForDeliveryMethod,
+  offersBothDeliveryOptions,
+  parseShopDeliverySettings,
+  type DeliveryMethod,
+} from "@/lib/orders/delivery-options";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import {
   RESERVATION_HOURS,
@@ -89,7 +95,7 @@ export async function confirmDraftOrder(
   const { data: business, error: bizError } = await supabase
     .from("businesses")
     .select(
-      "stripe_connected_account_id, stripe_charges_enabled, stripe_transfers_capability_active, stripe_subscription_status, closed_at, dispute_balance_hold",
+      "stripe_connected_account_id, stripe_charges_enabled, stripe_transfers_capability_active, stripe_subscription_status, closed_at, dispute_balance_hold, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence",
     )
     .eq("id", businessId)
     .maybeSingle();
@@ -117,7 +123,7 @@ export async function confirmDraftOrder(
 
   const { data: order, error: orderError } = await supabase
     .from("orders")
-    .select("id, order_ref, status, total_pence")
+    .select("id, order_ref, status, total_pence, delivery_method, delivery_fee_pence")
     .eq("id", orderId)
     .eq("business_id", businessId)
     .eq("status", ORDER_STATUS.PENDING_CONFIRMATION)
@@ -125,6 +131,38 @@ export async function confirmDraftOrder(
 
   if (orderError || !order) {
     return { action: "error", error: "Draft order not found or already handled" };
+  }
+
+  const deliverySettings = parseShopDeliverySettings(business ?? {});
+  const rawMethod =
+    typeof order.delivery_method === "string"
+      ? order.delivery_method.trim()
+      : "";
+  const chosenMethod: DeliveryMethod | null =
+    rawMethod === "collect" || rawMethod === "delivery" ? rawMethod : null;
+
+  // Both options offered but no choice recorded — refuse confirmation.
+  if (offersBothDeliveryOptions(deliverySettings) && !chosenMethod) {
+    return {
+      action: "error",
+      error: "Delivery choice required before confirming",
+    };
+  }
+
+  // Persist method + fee at confirmation so the seller sees them before payment.
+  if (chosenMethod) {
+    const fee = feeForDeliveryMethod(
+      deliverySettings,
+      order.total_pence as number,
+      chosenMethod,
+    );
+    await supabase
+      .from("orders")
+      .update({
+        delivery_method: chosenMethod,
+        delivery_fee_pence: fee,
+      })
+      .eq("id", orderId);
   }
 
   await sweepExpiredReservations(supabase, businessId);
@@ -377,10 +415,15 @@ export async function findPendingDraftForThread(
   supabase: SupabaseClient,
   businessId: string,
   threadId: string,
-): Promise<{ id: string; order_ref: string } | null> {
+): Promise<{
+  id: string;
+  order_ref: string;
+  total_pence: number;
+  delivery_method: string | null;
+} | null> {
   const { data, error } = await supabase
     .from("orders")
-    .select("id, order_ref")
+    .select("id, order_ref, total_pence, delivery_method")
     .eq("business_id", businessId)
     .eq("thread_id", threadId)
     .eq("status", ORDER_STATUS.PENDING_CONFIRMATION)
@@ -390,7 +433,13 @@ export async function findPendingDraftForThread(
   if (error) {
     throw new Error(`Draft lookup failed: ${error.message}`);
   }
-  return data;
+  if (!data) return null;
+  return {
+    id: data.id as string,
+    order_ref: data.order_ref as string,
+    total_pence: (data.total_pence as number) ?? 0,
+    delivery_method: (data.delivery_method as string | null) ?? null,
+  };
 }
 
 /** Find the open AWAITING_PAYMENT order on a thread, if any. */

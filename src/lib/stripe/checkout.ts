@@ -2,7 +2,9 @@ import type Stripe from "stripe";
 
 import {
   buildCheckoutShippingOptions,
+  buildSingleCheckoutShippingOption,
   parseShopDeliverySettings,
+  type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
 import { resolveLang } from "@/lib/i18n";
 import {
@@ -74,12 +76,14 @@ export async function createOrderCheckoutSession(params: {
   let shippingOptions:
     | ReturnType<typeof buildCheckoutShippingOptions>
     | undefined;
+  let chosenMethod: DeliveryMethod | null = null;
+  let collectOnly = false;
 
   {
     const { data: orderContext, error: contextError } = await admin
       .from("orders")
       .select(
-        "customers(preferred_language), businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence)",
+        "delivery_method, customers(preferred_language), businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence)",
       )
       .eq("id", params.orderId)
       .maybeSingle();
@@ -113,11 +117,32 @@ export async function createOrderCheckoutSession(params: {
       const business = Array.isArray(businessRaw)
         ? businessRaw[0]
         : businessRaw;
-      shippingOptions = buildCheckoutShippingOptions({
-        settings: parseShopDeliverySettings(business ?? {}),
-        goodsTotalPence: totalPence,
-        lang,
-      });
+      const settings = parseShopDeliverySettings(business ?? {});
+      const rawMethod =
+        typeof orderContext.delivery_method === "string"
+          ? orderContext.delivery_method.trim()
+          : "";
+      if (rawMethod === "collect" || rawMethod === "delivery") {
+        chosenMethod = rawMethod;
+      }
+
+      if (chosenMethod) {
+        const single = buildSingleCheckoutShippingOption({
+          settings,
+          goodsTotalPence: totalPence,
+          method: chosenMethod,
+          lang,
+        });
+        shippingOptions = single ? [single] : undefined;
+        collectOnly = chosenMethod === "collect";
+      } else {
+        // Storefront / no pre-choice: offer all shop options (Step 30a).
+        shippingOptions = buildCheckoutShippingOptions({
+          settings,
+          goodsTotalPence: totalPence,
+          lang,
+        });
+      }
     }
   }
 
@@ -149,9 +174,14 @@ export async function createOrderCheckoutSession(params: {
       order_ref: params.orderRef,
       pricing_config_id: pricing.id,
     },
-    shipping_address_collection: {
-      allowed_countries: ["GB"],
-    },
+    // Collect-in-person: no address. Delivery / multi-option: keep GB address.
+    ...(collectOnly
+      ? {}
+      : {
+          shipping_address_collection: {
+            allowed_countries: ["GB"] as const,
+          },
+        }),
     ...(shippingOptions ? { shipping_options: shippingOptions } : {}),
     success_url: `${base}/pay/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${base}/pay/cancelled?order_ref=${encodeURIComponent(params.orderRef)}`,

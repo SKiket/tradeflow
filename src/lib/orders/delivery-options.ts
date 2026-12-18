@@ -112,6 +112,144 @@ export function deliveryMethodLabel(
   return "—";
 }
 
+/** True when the shop offers both collect and delivery. */
+export function offersBothDeliveryOptions(
+  settings: ShopDeliverySettings,
+): boolean {
+  return settings.collectEnabled && settings.deliveryEnabled;
+}
+
+/** True when the shop offers neither collect nor delivery. */
+export function offersNoDeliveryOptions(
+  settings: ShopDeliverySettings,
+): boolean {
+  return !settings.collectEnabled && !settings.deliveryEnabled;
+}
+
+/** Fee for a chosen method (0 for collect or free delivery). */
+export function feeForDeliveryMethod(
+  settings: ShopDeliverySettings,
+  goodsTotalPence: number,
+  method: DeliveryMethod,
+): number {
+  if (method === "collect") return 0;
+  return deliveryChargePence(settings, goodsTotalPence);
+}
+
+/**
+ * Build a single shipping_option for a pre-chosen method.
+ * Returns undefined when the method is not available on the shop.
+ */
+export function buildSingleCheckoutShippingOption(params: {
+  settings: ShopDeliverySettings;
+  goodsTotalPence: number;
+  method: DeliveryMethod;
+  lang?: string | null;
+}): Stripe.Checkout.SessionCreateParams.ShippingOption | undefined {
+  const all = buildCheckoutShippingOptions({
+    settings: params.settings,
+    goodsTotalPence: params.goodsTotalPence,
+    lang: params.lang,
+  });
+  if (!all) return undefined;
+  return all.find(
+    (opt) =>
+      opt.shipping_rate_data &&
+      "metadata" in opt.shipping_rate_data &&
+      opt.shipping_rate_data.metadata?.delivery_method === params.method,
+  );
+}
+
+function formatPounds(pence: number): string {
+  return `£${(pence / 100).toFixed(2)}`;
+}
+
+/** Buyer-facing delivery line for a known method (or priced delivery option). */
+export function formatDeliveryLine(params: {
+  settings: ShopDeliverySettings;
+  goodsTotalPence: number;
+  method: DeliveryMethod | null;
+  lang?: string | null;
+}): string | null {
+  const lang = resolveLang(params.lang);
+  const { settings, goodsTotalPence, method } = params;
+
+  if (method === "collect") {
+    return t("draft.delivery_line_collect", lang);
+  }
+  if (method === "delivery" || (method == null && settings.deliveryEnabled)) {
+    if (isDeliveryFree(settings, goodsTotalPence)) {
+      return t("draft.delivery_line_free", lang);
+    }
+    return t("draft.delivery_line_paid", lang, {
+      amount: formatPounds(deliveryChargePence(settings, goodsTotalPence)),
+    });
+  }
+  if (method == null && settings.collectEnabled && !settings.deliveryEnabled) {
+    return t("draft.delivery_line_collect", lang);
+  }
+  return null;
+}
+
+/**
+ * Amount still needed to reach free delivery, or null when not applicable.
+ * Skipped when gap is 0 or no threshold / delivery disabled.
+ */
+export function freeDeliveryGapPence(
+  settings: ShopDeliverySettings,
+  goodsTotalPence: number,
+): number | null {
+  if (!settings.deliveryEnabled) return null;
+  const threshold = settings.freeThresholdPence;
+  if (threshold == null || threshold <= 0) return null;
+  if (goodsTotalPence >= threshold) return null;
+  return threshold - goodsTotalPence;
+}
+
+/**
+ * Deterministic parse of a buyer reply into collect | delivery.
+ * Accepts "1"/"2" and obvious EN/FR words. Returns null if unclear.
+ * Never guesses.
+ */
+export function detectDeliveryMethodReply(
+  text: string,
+): DeliveryMethod | null {
+  const normalized = text
+    .trim()
+    .toLowerCase()
+    .replace(/^[\s.,!?]+|[\s.,!?]+$/g, "")
+    .replace(/\s+/g, " ");
+  if (!normalized) return null;
+
+  if (
+    normalized === "1" ||
+    normalized === "collect" ||
+    normalized === "collection" ||
+    normalized === "pick up" ||
+    normalized === "pickup" ||
+    normalized === "pick-up" ||
+    normalized === "retrait" ||
+    normalized === "retirer" ||
+    normalized === "récupérer" ||
+    normalized === "recuperer"
+  ) {
+    return "collect";
+  }
+
+  if (
+    normalized === "2" ||
+    normalized === "delivery" ||
+    normalized === "deliver" ||
+    normalized === "post" ||
+    normalized === "livraison" ||
+    normalized === "livrer"
+  ) {
+    return "delivery";
+  }
+
+  return null;
+}
+
 /**
  * Read the buyer's chosen shipping option from a completed Checkout Session.
  */

@@ -17,6 +17,13 @@ import {
 } from "@/lib/orders/confirm-draft-order";
 import { createDraftOrderFromParse } from "@/lib/orders/create-draft-order";
 import {
+  detectDeliveryMethodReply,
+  handleUnclearDeliveryChoice,
+  loadShopDeliverySettings,
+  offersBothDeliveryOptions,
+  recordDraftDeliveryChoice,
+} from "@/lib/orders/delivery-choice-reply";
+import {
   classifyNegativeOpener,
   isAffirmativeReply,
   productTermsFromCatalog,
@@ -109,10 +116,98 @@ async function tryHandleDraftReply(params: {
         error: message,
       });
     }
+
+    const deliverySettings = await loadShopDeliverySettings(
+      params.supabase,
+      params.businessId,
+    );
+    const bothOptions = offersBothDeliveryOptions(deliverySettings);
+    const currentMethod = draft.delivery_method;
+    const choicePending =
+      bothOptions &&
+      currentMethod !== "collect" &&
+      currentMethod !== "delivery";
+
+    // 1/2 and collect/delivery words — record or change choice before YES.
+    if (bothOptions) {
+      const methodChoice = detectDeliveryMethodReply(params.messageText);
+      if (methodChoice) {
+        const recorded = await recordDraftDeliveryChoice({
+          supabase: params.supabase,
+          businessId: params.businessId,
+          customerId: params.customerId,
+          customerPhoneE164: params.customerPhoneE164,
+          threadId: params.threadId,
+          orderId: draft.id,
+          goodsTotalPence: draft.total_pence,
+          settings: deliverySettings,
+          method: methodChoice,
+        });
+        if (recorded.handled) {
+          return {
+            handled: true,
+            outcome: {
+              replyAction: recorded.action,
+              usedAi: false,
+              ...recorded,
+            },
+          };
+        }
+      }
+    }
+
     const { classification, usedAi } = await classifyInboundReply(
       params.messageText.trim(),
       productTerms,
     );
+
+    // Choice still unanswered: bare yes / unclear → re-ask once, then escalate.
+    // Cancel still works; corrections fall through to order_parse.
+    if (choicePending) {
+      if (classification === "negative") {
+        const outcome = await cancelPendingDraft(params.supabase, {
+          businessId: params.businessId,
+          customerId: params.customerId,
+          customerPhoneE164: params.customerPhoneE164,
+          threadId: params.threadId,
+          orderId: draft.id,
+        });
+        return {
+          handled: true,
+          outcome: { replyAction: "cancelled", usedAi, ...outcome },
+        };
+      }
+
+      const negativeKind = classifyNegativeOpener(params.messageText, {
+        productTerms,
+      });
+      if (negativeKind === "correction") {
+        return { handled: false };
+      }
+
+      // Affirmative or unclear (non-correction) — never confirm without a choice.
+      if (classification === "affirmative" || classification === "other") {
+        const unclear = await handleUnclearDeliveryChoice({
+          supabase: params.supabase,
+          businessId: params.businessId,
+          customerId: params.customerId,
+          customerPhoneE164: params.customerPhoneE164,
+          threadId: params.threadId,
+          messageText: params.messageText,
+          orderRef: draft.order_ref,
+          goodsTotalPence: draft.total_pence,
+          settings: deliverySettings,
+        });
+        return {
+          handled: true,
+          outcome: {
+            replyAction: unclear.action,
+            usedAi,
+            ...unclear,
+          },
+        };
+      }
+    }
 
     if (classification === "affirmative") {
       const outcome = await confirmDraftOrder({

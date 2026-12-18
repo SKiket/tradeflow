@@ -10,6 +10,50 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Here's your draft order:\n{items}\n\nTotal: {total}\n\nReply YES to confirm and pay, or tell us what to change.",
     fr: "Voici le brouillon de votre commande :\n{items}\n\nTotal : {total}\n\nRépondez OUI pour confirmer et payer, ou dites-nous ce qu'il faut modifier.",
   },
+  "draft.confirmation_with_breakdown": {
+    en: "Here's your draft order:\n{items}\n\nGoods: {goods}\n{delivery_line}\nTotal to pay: {total}\n\nReply YES to confirm and pay, or tell us what to change.",
+    fr: "Voici le brouillon de votre commande :\n{items}\n\nMarchandises : {goods}\n{delivery_line}\nTotal à payer : {total}\n\nRépondez OUI pour confirmer et payer, ou dites-nous ce qu'il faut modifier.",
+  },
+  "draft.delivery_line_paid": {
+    en: "Delivery {amount}",
+    fr: "Livraison {amount}",
+  },
+  "draft.delivery_line_free": {
+    en: "Free delivery",
+    fr: "Livraison gratuite",
+  },
+  "draft.delivery_line_collect": {
+    en: "Collection in person — free",
+    fr: "Retrait en personne — gratuit",
+  },
+  "draft.delivery_question": {
+    en: "How would you like to receive it? Reply 1 for collection (free) or 2 for delivery ({amount}).",
+    fr: "Comment souhaitez-vous la recevoir ? Répondez 1 pour un retrait (gratuit) ou 2 pour une livraison ({amount}).",
+  },
+  "draft.delivery_threshold_gap": {
+    en: "Add {amount} more for free delivery.",
+    fr: "Ajoutez encore {amount} pour bénéficier de la livraison gratuite.",
+  },
+  "draft.delivery_choice_pending": {
+    en: "Here's your draft order:\n{items}\n\nGoods: {goods}\nCollection in person — free\n{delivery_line}\n\nHow would you like to receive it? Reply 1 for collection (free) or 2 for delivery ({amount}).{threshold_gap}",
+    fr: "Voici le brouillon de votre commande :\n{items}\n\nMarchandises : {goods}\nRetrait en personne — gratuit\n{delivery_line}\n\nComment souhaitez-vous la recevoir ? Répondez 1 pour un retrait (gratuit) ou 2 pour une livraison ({amount}).{threshold_gap}",
+  },
+  "draft.delivery_choice_ask_again": {
+    en: "Please choose how you would like to receive your order. Reply 1 for collection (free) or 2 for delivery ({amount}).",
+    fr: "Veuillez choisir comment vous souhaitez recevoir votre commande. Répondez 1 pour un retrait (gratuit) ou 2 pour une livraison ({amount}).",
+  },
+  "draft.delivery_choice_ack": {
+    en: "Got it — {choice}.\n\nTotal to pay: {total}\n\nReply YES to confirm and pay, or tell us what to change.",
+    fr: "Compris — {choice}.\n\nTotal à payer : {total}\n\nRépondez OUI pour confirmer et payer, ou dites-nous ce qu'il faut modifier.",
+  },
+  "draft.delivery_choice_escalate_buyer": {
+    en: "Thanks — we'll ask the seller to get back to you about how you'd like to receive your order.",
+    fr: "Merci — nous allons demander au vendeur de vous contacter pour savoir comment vous souhaitez recevoir votre commande.",
+  },
+  "draft.delivery_choice_escalate_seller": {
+    en: "A buyer couldn't choose collection or delivery for draft order {orderRef}.\n\nBuyer WhatsApp: {phone}\nLast reply: \"{reply}\"\n\nPlease message them directly.",
+    fr: "Un acheteur n'a pas pu choisir entre retrait et livraison pour le brouillon {orderRef}.\n\nWhatsApp de l'acheteur : {phone}\nDernière réponse : « {reply} »\n\nVeuillez lui écrire directement.",
+  },
   "draft.clarification_unsure": {
     en: "Sorry — I wasn't sure which items you wanted. Could you tell me the product name and size/colour again?",
     fr: "Désolé — je n'étais pas sûr des articles souhaités. Pouvez-vous me redonner le nom du produit et la taille/couleur ?",

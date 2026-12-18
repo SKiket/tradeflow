@@ -3,6 +3,17 @@ export type SupportedLang = "en" | "fr";
 
 export type MessageId =
   | "draft.confirmation"
+  | "draft.confirmation_with_breakdown"
+  | "draft.delivery_line_paid"
+  | "draft.delivery_line_free"
+  | "draft.delivery_line_collect"
+  | "draft.delivery_question"
+  | "draft.delivery_threshold_gap"
+  | "draft.delivery_choice_pending"
+  | "draft.delivery_choice_ask_again"
+  | "draft.delivery_choice_ack"
+  | "draft.delivery_choice_escalate_buyer"
+  | "draft.delivery_choice_escalate_seller"
   | "draft.clarification_unsure"
   | "draft.clarification_need_detail"
   | "draft.clarification_low_confidence"

@@ -13,6 +13,18 @@ import {
   cancelAwaitingPaymentOrder,
   findAwaitingPaymentForThread,
 } from "@/lib/orders/confirm-draft-order";
+import {
+  deliveryChargePence,
+  feeForDeliveryMethod,
+  formatDeliveryLine,
+  freeDeliveryGapPence,
+  isDeliveryFree,
+  offersBothDeliveryOptions,
+  offersNoDeliveryOptions,
+  parseShopDeliverySettings,
+  type DeliveryMethod,
+  type ShopDeliverySettings,
+} from "@/lib/orders/delivery-options";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { canAcceptOrders } from "@/lib/stripe/billing-gate";
 import {
@@ -107,7 +119,9 @@ export async function createDraftOrderFromParse(
 
   const { data: billing } = await supabase
     .from("businesses")
-    .select("stripe_subscription_status, closed_at, dispute_balance_hold")
+    .select(
+      "stripe_subscription_status, closed_at, dispute_balance_hold, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence",
+    )
     .eq("id", params.businessId)
     .is("deleted_at", null)
     .maybeSingle();
@@ -122,6 +136,7 @@ export async function createDraftOrderFromParse(
   ) {
     return { action: "ignored", reason: "shop_unavailable" };
   }
+  const deliverySettings = parseShopDeliverySettings(billing ?? {});
 
   if (parse.intent === "question" || parse.intent === "other") {
     return { action: "ignored", reason: "not_order_intent" };
@@ -274,6 +289,26 @@ export async function createDraftOrderFromParse(
     0,
   );
 
+  // When both options are offered, buyer must choose before confirming —
+  // clear any previous choice on draft create/update. When only one option
+  // exists, pre-set it so the YES flow continues unchanged.
+  const singleMethod: DeliveryMethod | null =
+    deliverySettings.collectEnabled && !deliverySettings.deliveryEnabled
+      ? "collect"
+      : deliverySettings.deliveryEnabled && !deliverySettings.collectEnabled
+        ? "delivery"
+        : null;
+  const bothOptions = offersBothDeliveryOptions(deliverySettings);
+  const draftDeliveryMethod = bothOptions ? null : singleMethod;
+  const draftDeliveryFee =
+    draftDeliveryMethod == null
+      ? 0
+      : feeForDeliveryMethod(
+          deliverySettings,
+          totalPence,
+          draftDeliveryMethod,
+        );
+
   const existing = await findPendingDraft(
     supabase,
     params.businessId,
@@ -328,6 +363,8 @@ export async function createDraftOrderFromParse(
         customer_id: params.customerId,
         channel: "whatsapp",
         status: ORDER_STATUS.PENDING_CONFIRMATION,
+        delivery_method: draftDeliveryMethod,
+        delivery_fee_pence: draftDeliveryFee,
       })
       .eq("id", orderId);
     if (updateError) {
@@ -373,6 +410,8 @@ export async function createDraftOrderFromParse(
         total_pence: totalPence,
         order_ref: orderRef,
         thread_id: params.threadId,
+        delivery_method: draftDeliveryMethod,
+        delivery_fee_pence: draftDeliveryFee,
       })
       .select("id")
       .single();
@@ -409,7 +448,13 @@ export async function createDraftOrderFromParse(
 
   const confirmationMessage = withReplyPrefix(
     replyPrefix,
-    formatConfirmationMessage(gate.lines, totalPence, lang),
+    formatConfirmationMessage(
+      gate.lines,
+      totalPence,
+      lang,
+      deliverySettings,
+      draftDeliveryMethod,
+    ),
   );
   const templateItems = gate.lines
     .map((line) => {
@@ -814,22 +859,122 @@ function formatPence(pence: number): string {
   return `£${(pence / 100).toFixed(2)}`;
 }
 
-function formatConfirmationMessage(
-  lines: ResolvedLine[],
-  totalPence: number,
-  lang: string,
-): string {
-  const items = lines
+function formatItemLines(lines: ResolvedLine[]): string {
+  return lines
     .map((line) => {
       const label = line.variantLabel ? ` (${line.variantLabel})` : "";
       const lineTotal = formatPence(line.unitPricePence * line.quantity);
       return `• ${line.quantity}× ${line.productName}${label} — ${lineTotal}`;
     })
     .join("\n");
+}
 
-  return t("draft.confirmation", lang, {
+/** Exposed for tests / verify scripts. */
+export function buildDraftConfirmationText(
+  lines: Array<{
+    productName: string;
+    variantLabel: string | null;
+    quantity: number;
+    unitPricePence: number;
+  }>,
+  goodsTotalPence: number,
+  lang: string,
+  settings?: ShopDeliverySettings | null,
+  chosenMethod?: DeliveryMethod | null,
+): string {
+  return formatConfirmationMessage(
+    lines.map((line) => ({
+      productId: "",
+      variantId: "",
+      matchConfidence: 1,
+      trackInventory: false,
+      available: 999,
+      ...line,
+    })),
+    goodsTotalPence,
+    lang,
+    settings,
+    chosenMethod,
+  );
+}
+
+function formatConfirmationMessage(
+  lines: ResolvedLine[],
+  goodsTotalPence: number,
+  lang: string,
+  settings?: ShopDeliverySettings | null,
+  chosenMethod?: DeliveryMethod | null,
+): string {
+  const items = formatItemLines(lines);
+
+  if (!settings || offersNoDeliveryOptions(settings)) {
+    return t("draft.confirmation", lang, {
+      items,
+      total: formatPence(goodsTotalPence),
+    });
+  }
+
+  const both = offersBothDeliveryOptions(settings);
+  const method = chosenMethod ?? null;
+
+  // Both options offered and no choice yet: ask the numbered question.
+  if (both && method == null) {
+    const gap = freeDeliveryGapPence(settings, goodsTotalPence);
+    const thresholdGap = gap
+      ? `\n${t("draft.delivery_threshold_gap", lang, {
+          amount: formatPence(gap),
+        })}`
+      : "";
+    const free = isDeliveryFree(settings, goodsTotalPence);
+    const amountDisplay = free
+      ? t("draft.delivery_line_free", lang)
+      : formatPence(deliveryChargePence(settings, goodsTotalPence));
+    const deliveryLine = free
+      ? t("draft.delivery_line_free", lang)
+      : t("draft.delivery_line_paid", lang, {
+          amount: formatPence(deliveryChargePence(settings, goodsTotalPence)),
+        });
+
+    return t("draft.delivery_choice_pending", lang, {
+      items,
+      goods: formatPence(goodsTotalPence),
+      delivery_line: deliveryLine,
+      amount: amountDisplay,
+      threshold_gap: thresholdGap,
+    });
+  }
+
+  // single option or choice already made
+  const effectiveMethod: DeliveryMethod | null =
+    method ??
+    (settings.collectEnabled && !settings.deliveryEnabled
+      ? "collect"
+      : settings.deliveryEnabled && !settings.collectEnabled
+        ? "delivery"
+        : null);
+
+  const deliveryLine = formatDeliveryLine({
+    settings,
+    goodsTotalPence,
+    method: effectiveMethod,
+    lang,
+  });
+  if (!deliveryLine) {
+    return t("draft.confirmation", lang, {
+      items,
+      total: formatPence(goodsTotalPence),
+    });
+  }
+
+  const fee =
+    effectiveMethod == null
+      ? 0
+      : feeForDeliveryMethod(settings, goodsTotalPence, effectiveMethod);
+  return t("draft.confirmation_with_breakdown", lang, {
     items,
-    total: formatPence(totalPence),
+    goods: formatPence(goodsTotalPence),
+    delivery_line: deliveryLine,
+    total: formatPence(goodsTotalPence + fee),
   });
 }
 
@@ -901,8 +1046,31 @@ export async function previewDraftBuyerReply(
     (sum, line) => sum + line.unitPricePence * line.quantity,
     0,
   );
+
+  const { data: biz } = await supabase
+    .from("businesses")
+    .select(
+      "delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence",
+    )
+    .eq("id", businessId)
+    .maybeSingle();
+  const settings = parseShopDeliverySettings(biz ?? {});
+  const singleMethod: DeliveryMethod | null =
+    settings.collectEnabled && !settings.deliveryEnabled
+      ? "collect"
+      : settings.deliveryEnabled && !settings.collectEnabled
+        ? "delivery"
+        : null;
+  const chosen = offersBothDeliveryOptions(settings) ? null : singleMethod;
+
   return {
     action: "draft_confirmation",
-    reply: formatConfirmationMessage(gate.lines, totalPence, lang),
+    reply: formatConfirmationMessage(
+      gate.lines,
+      totalPence,
+      lang,
+      settings,
+      chosen,
+    ),
   };
 }
