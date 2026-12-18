@@ -195,3 +195,43 @@ export async function retrieveTransaction(
 ): Promise<ShippoTransaction> {
   return shippoFetch<ShippoTransaction>(`/transactions/${transactionId}`);
 }
+
+export type ShippoTrackingLookup = {
+  status: string;
+  statusDate: string | null;
+};
+
+/**
+ * Current carrier tracking status from Shippo Track API.
+ * GET /tracks/{carrier}/{tracking_number}
+ */
+export async function getTrackingStatus(
+  carrier: string,
+  trackingNumber: string,
+): Promise<ShippoTrackingLookup> {
+  const carrierTok = carrier.trim();
+  const number = trackingNumber.trim();
+  if (!carrierTok || !number) {
+    throw new ShippoClientError("carrier and trackingNumber are required");
+  }
+  const path = `/tracks/${encodeURIComponent(carrierTok)}/${encodeURIComponent(number)}`;
+  const payload = await shippoFetch<{
+    tracking_status?: {
+      status?: string;
+      status_date?: string;
+    } | null;
+  }>(path);
+
+  const status = payload.tracking_status?.status;
+  if (!status || typeof status !== "string" || !status.trim()) {
+    throw new ShippoClientError(
+      "Shippo tracking response missing tracking_status.status",
+    );
+  }
+  const statusDateRaw = payload.tracking_status?.status_date;
+  const statusDate =
+    typeof statusDateRaw === "string" && statusDateRaw.trim()
+      ? statusDateRaw.trim()
+      : null;
+  return { status: status.trim(), statusDate };
+}

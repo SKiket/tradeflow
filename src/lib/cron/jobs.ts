@@ -45,6 +45,12 @@ export const CRON_JOBS = {
     intervalMs: 60 * 60 * 1000,
     schedule: "0 * * * *",
   },
+  "shippo-poll": {
+    path: "/api/cron/shippo-poll",
+    // every 6 hours
+    intervalMs: 6 * 60 * 60 * 1000,
+    schedule: "0 */6 * * *",
+  },
 } as const;
 
 export type CronJobName = keyof typeof CRON_JOBS;

@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { notifySellerOfDeliveryIssue } from "@/lib/support/notify-seller";
 import { deliverOrder } from "@/lib/orders/dispatch-order";
 import { ORDER_STATUS } from "@/lib/orders/status";
@@ -340,42 +342,84 @@ export async function handleShippoEvent(
     };
   }
 
+  const applied = await applyShippoTrackingStatus({
+    admin,
+    order: {
+      id: order.id,
+      order_ref: order.order_ref,
+      business_id: order.business_id,
+      status: order.status,
+      tracking_status: order.tracking_status,
+    },
+    mapped,
+    deliveredAt,
+  });
+
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      handled: applied.handled,
+      action: applied.action,
+      ...(applied.status ? { status: applied.status } : {}),
+      ...(applied.reason ? { reason: applied.reason } : {}),
+      orderId: applied.orderId,
+    },
+  };
+}
+
+export type ApplyShippoTrackingOrder = {
+  id: string;
+  order_ref: string;
+  business_id: string;
+  status: string;
+  tracking_status: string | null;
+};
+
+export type ApplyShippoTrackingResult = {
+  handled: boolean;
+  action: string;
+  orderId: string;
+  status?: string;
+  reason?: string;
+};
+
+/**
+ * Store tracking_status and apply side-effects (deliver / failure alert).
+ * Shared by the track_updated webhook and the Shippo backup poll cron.
+ */
+export async function applyShippoTrackingStatus(params: {
+  admin: SupabaseClient;
+  order: ApplyShippoTrackingOrder;
+  mapped: ShippoTrackingStatus;
+  deliveredAt?: Date;
+}): Promise<ApplyShippoTrackingResult> {
+  const { admin, order, mapped } = params;
   const previousTracking = order.tracking_status;
   const nowIso = new Date().toISOString();
   const orderStatus = order.status;
+  const deliveredAt = params.deliveredAt ?? new Date();
 
   if (!canWriteShippoTrackingStatus(orderStatus, mapped)) {
     if (TERMINAL_STATUSES.has(orderStatus)) {
       return {
-        status: 200,
-        body: {
-          ok: true,
-          handled: true,
-          action: "ignored_terminal",
-          orderId: order.id,
-          status: orderStatus,
-        },
+        handled: true,
+        action: "ignored_terminal",
+        orderId: order.id,
+        status: orderStatus,
       };
     }
     if (PROTECTED_TRACKING_STATUSES.has(orderStatus)) {
       return {
-        status: 200,
-        body: {
-          ok: true,
-          handled: true,
-          action: "already_delivered",
-          orderId: order.id,
-        },
+        handled: true,
+        action: "already_delivered",
+        orderId: order.id,
       };
     }
     return {
-      status: 200,
-      body: {
-        ok: true,
-        handled: true,
-        action: "noop",
-        orderId: order.id,
-      },
+      handled: true,
+      action: "noop",
+      orderId: order.id,
     };
   }
 
@@ -389,73 +433,54 @@ export async function handleShippoEvent(
     .eq("business_id", order.business_id);
 
   if (trackingUpdateError) {
-    console.error("[shippo-webhook] tracking_status update failed", {
+    console.error("[shippo-tracking] tracking_status update failed", {
       orderId: order.id,
       message: trackingUpdateError.message,
     });
     return {
-      status: 200,
-      body: {
-        ok: true,
-        handled: false,
-        reason: "tracking_update_failed",
-        orderId: order.id,
-      },
+      handled: false,
+      action: "tracking_update_failed",
+      reason: "tracking_update_failed",
+      orderId: order.id,
     };
   }
 
   if (mapped === "PRE_TRANSIT" || mapped === "TRANSIT" || mapped === "UNKNOWN") {
     return {
-      status: 200,
-      body: {
-        ok: true,
-        handled: true,
-        action: "tracking_stored",
-        status: mapped,
-        orderId: order.id,
-      },
+      handled: true,
+      action: "tracking_stored",
+      status: mapped,
+      orderId: order.id,
     };
   }
 
   if (mapped === "DELIVERED") {
     if (TERMINAL_STATUSES.has(orderStatus)) {
       return {
-        status: 200,
-        body: {
-          ok: true,
-          handled: true,
-          action: "ignored_terminal",
-          orderId: order.id,
-          status: orderStatus,
-        },
+        handled: true,
+        action: "ignored_terminal",
+        orderId: order.id,
+        status: orderStatus,
       };
     }
 
     // Never move backwards: already past DISPATCHED (e.g. DELIVERED+) → no-op notify.
     if (PROTECTED_TRACKING_STATUSES.has(orderStatus)) {
       return {
-        status: 200,
-        body: {
-          ok: true,
-          handled: true,
-          action: "already_delivered",
-          orderId: order.id,
-        },
+        handled: true,
+        action: "already_delivered",
+        orderId: order.id,
       };
     }
 
-    const outcome = await deliverOrder(admin, order.id as string, {
+    const outcome = await deliverOrder(admin, order.id, {
       deliveredAt,
     });
 
     return {
-      status: 200,
-      body: {
-        ok: true,
-        handled: true,
-        action: outcome.action,
-        orderId: order.id,
-      },
+      handled: true,
+      action: outcome.action,
+      orderId: order.id,
     };
   }
 
@@ -467,27 +492,24 @@ export async function handleShippoEvent(
 
     if (!alreadyAlerted && !TERMINAL_STATUSES.has(orderStatus)) {
       await notifySellerOfDeliveryIssue({
-        businessId: order.business_id as string,
-        orderRef: order.order_ref as string,
+        businessId: order.business_id,
+        orderRef: order.order_ref,
         issue,
         supabase: admin,
       });
     }
 
     return {
-      status: 200,
-      body: {
-        ok: true,
-        handled: true,
-        action: alreadyAlerted ? "issue_already_alerted" : "delivery_issue",
-        status: mapped,
-        orderId: order.id,
-      },
+      handled: true,
+      action: alreadyAlerted ? "issue_already_alerted" : "delivery_issue",
+      status: mapped,
+      orderId: order.id,
     };
   }
 
   return {
-    status: 200,
-    body: { ok: true, handled: true, action: "noop", orderId: order.id },
+    handled: true,
+    action: "noop",
+    orderId: order.id,
   };
 }

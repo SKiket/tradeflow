@@ -20,6 +20,7 @@ const JOBS = [
   { name: "shop-purge", path: "/api/cron/shop-purge", schedule: "15 3 * * *" },
   { name: "low-stock-alerts", path: "/api/cron/low-stock-alerts", schedule: "0 8 * * *" },
   { name: "analytics-aggregate", path: "/api/cron/analytics-aggregate", schedule: "0 * * * *" },
+  { name: "shippo-poll", path: "/api/cron/shippo-poll", schedule: "0 */6 * * *" },
 ];
 
 function loadEnv() {
@@ -163,9 +164,9 @@ async function backlogCounts() {
     .lte("purge_after", now.toISOString());
   counts.shop_purge_due = shopsDue ?? 0;
 
-  // Templates / Shippo — no dedicated cron; report zero-job note.
+  // Templates — no dedicated cron; Shippo backup poll is scheduled.
   counts.template_cron_jobs = 0;
-  counts.shippo_cron_jobs = 0;
+  counts.shippo_cron_jobs = 1;
 
   return counts;
 }
