@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+
 import { fetchPaidOrderFacts } from "@/lib/analytics/paid-orders";
 import { resolvePerformanceLang } from "@/lib/analytics/performance-copy";
 import {
@@ -14,16 +16,23 @@ import { PerformanceHomeLink } from "../performance-home-link";
 import { ShareHomeLink } from "../share-home-link";
 import { SellerAttentionPanel } from "../seller-attention-panel";
 import { requireSeller } from "../require-seller";
-import { OrdersTable, type OrderListRow } from "./orders-table";
+import {
+  OrdersTable,
+  parseOrdersPage,
+  parseOrdersStatus,
+  type OrderListRow,
+} from "./orders-table";
 
 export default async function OrdersPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ status?: string }>;
+  searchParams?: Promise<{ status?: string; page?: string; q?: string }>;
 }) {
   const { supabase, businessId, business } = await requireSeller();
   const params = searchParams ? await searchParams : {};
-  const initialStatus = params.status?.trim() || "ALL";
+  const initialStatus = parseOrdersStatus(params.status);
+  const initialPage = parseOrdersPage(params.page);
+  const initialQuery = params.q?.trim() ?? "";
 
   const [ordersResult, attention, sellerLang, paidFacts] = await Promise.all([
     supabase
@@ -97,7 +106,18 @@ export default async function OrdersPage({
         <PerformanceHomeLink salesPence={recentSales} lang={perfLang} />
         <ShareHomeLink lang={sellerLang} />
       </div>
-      <OrdersTable orders={orders} initialStatus={initialStatus} />
+      <Suspense
+        fallback={
+          <p className="text-sm text-muted-foreground">Loading orders…</p>
+        }
+      >
+        <OrdersTable
+          orders={orders}
+          initialStatus={initialStatus}
+          initialPage={initialPage}
+          initialQuery={initialQuery}
+        />
+      </Suspense>
     </div>
   );
 }

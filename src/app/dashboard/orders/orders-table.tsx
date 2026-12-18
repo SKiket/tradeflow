@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ClipboardList } from "lucide-react";
 
 import { StatusBadge } from "@/components/orders/status-badge";
@@ -14,6 +14,8 @@ import {
   statusLabel,
 } from "@/lib/orders/display";
 
+export const ORDERS_PAGE_SIZE = 25;
+
 export type OrderListRow = {
   id: string;
   order_ref: string;
@@ -24,18 +26,53 @@ export type OrderListRow = {
   customer_name: string | null;
 };
 
+export function parseOrdersStatus(raw: string | null | undefined): string {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed || trimmed.toUpperCase() === "ALL") return "ALL";
+  const upper = trimmed.toUpperCase();
+  return (SELLER_STATUSES as readonly string[]).includes(upper) ? upper : "ALL";
+}
+
+export function parseOrdersPage(raw: string | null | undefined): number {
+  const n = Number.parseInt(raw ?? "1", 10);
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.floor(n);
+}
+
+function buildOrdersHref(opts: {
+  pathname: string;
+  status: string;
+  page: number;
+  q: string;
+}): string {
+  const params = new URLSearchParams();
+  if (opts.status !== "ALL") params.set("status", opts.status.toLowerCase());
+  if (opts.page > 1) params.set("page", String(opts.page));
+  const q = opts.q.trim();
+  if (q) params.set("q", q);
+  const qs = params.toString();
+  return qs ? `${opts.pathname}?${qs}` : opts.pathname;
+}
+
 export function OrdersTable({
   orders,
   initialStatus = "ALL",
+  initialPage = 1,
+  initialQuery = "",
 }: {
   orders: OrderListRow[];
   initialStatus?: string;
+  initialPage?: number;
+  initialQuery?: string;
 }) {
   const router = useRouter();
-  const [statusFilter, setStatusFilter] = useState<string>(
-    initialStatus && initialStatus !== "ALL" ? initialStatus : "ALL",
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const statusFilter = parseOrdersStatus(
+    searchParams.get("status") ?? initialStatus,
   );
-  const [query, setQuery] = useState("");
+  const page = parseOrdersPage(searchParams.get("page") ?? String(initialPage));
+  const [query, setQuery] = useState(initialQuery);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -54,6 +91,25 @@ export function OrdersTable({
     });
   }, [orders, statusFilter, query]);
 
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / ORDERS_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const startIndex = (safePage - 1) * ORDERS_PAGE_SIZE;
+  const pageRows = filtered.slice(startIndex, startIndex + ORDERS_PAGE_SIZE);
+  const showingFrom = total === 0 ? 0 : startIndex + 1;
+  const showingTo = Math.min(startIndex + ORDERS_PAGE_SIZE, total);
+
+  function navigate(next: { status?: string; page?: number; q?: string }) {
+    router.push(
+      buildOrdersHref({
+        pathname,
+        status: next.status ?? statusFilter,
+        page: next.page ?? safePage,
+        q: next.q ?? query,
+      }),
+    );
+  }
+
   if (orders.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-muted/30 px-6 py-16 text-center">
@@ -67,10 +123,6 @@ export function OrdersTable({
     );
   }
 
-  function openOrder(id: string) {
-    router.push(`/dashboard/orders/${id}`);
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -78,7 +130,17 @@ export function OrdersTable({
           <span className="font-medium">Search</span>
           <Input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value;
+              setQuery(value);
+            }}
+            onBlur={() => navigate({ page: 1, q: query })}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                navigate({ page: 1, q: query });
+              }
+            }}
             placeholder="Order ref or phone"
             aria-label="Search orders"
           />
@@ -87,13 +149,16 @@ export function OrdersTable({
           <span className="font-medium">Status</span>
           <select
             value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
+            onChange={(event) =>
+              navigate({ status: event.target.value, page: 1 })
+            }
             aria-label="Filter by status"
             className="flex h-9 w-full rounded-lg border border-input bg-background px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <option value="ALL">All statuses ({orders.length})</option>
             {SELLER_STATUSES.map((status) => {
-              const count = orders.filter((order) => order.status === status).length;
+              const count = orders.filter((order) => order.status === status)
+                .length;
               return (
                 <option key={status} value={status}>
                   {statusLabel(status)} ({count})
@@ -110,18 +175,19 @@ export function OrdersTable({
         </p>
       ) : (
         <>
+          <p className="text-sm text-muted-foreground" data-tf-orders-showing>
+            Showing {showingFrom}–{showingTo} of {total}
+          </p>
+
           <div className="space-y-2 md:hidden">
-            {filtered.map((order) => (
-              <button
+            {pageRows.map((order) => (
+              <Link
                 key={order.id}
-                type="button"
-                onClick={() => openOrder(order.id)}
-                className="flex w-full flex-col gap-2 rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:bg-muted/40"
+                href={`/dashboard/orders/${order.id}`}
+                className="flex w-full flex-col gap-2 rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold">
-                    {order.order_ref}
-                  </span>
+                  <span className="text-sm font-semibold">{order.order_ref}</span>
                   <StatusBadge status={order.status} />
                 </div>
                 <div className="flex items-center justify-between text-sm text-muted-foreground">
@@ -133,7 +199,7 @@ export function OrdersTable({
                 <p className="text-xs text-muted-foreground">
                   {formatDateTime(order.created_at)}
                 </p>
-              </button>
+              </Link>
             ))}
           </div>
 
@@ -149,24 +215,15 @@ export function OrdersTable({
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((order) => (
+                {pageRows.map((order) => (
                   <tr
                     key={order.id}
-                    tabIndex={0}
-                    className="cursor-pointer border-b last:border-b-0 hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
-                    onClick={() => openOrder(order.id)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        openOrder(order.id);
-                      }
-                    }}
+                    className="relative border-b last:border-b-0 hover:bg-muted/40"
                   >
                     <td className="px-4 py-3 font-medium">
                       <Link
                         href={`/dashboard/orders/${order.id}`}
-                        className="hover:underline"
-                        onClick={(event) => event.stopPropagation()}
+                        className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--copalla-mint)]"
                       >
                         {order.order_ref}
                       </Link>
@@ -188,6 +245,48 @@ export function OrdersTable({
               </tbody>
             </table>
           </div>
+
+          {totalPages > 1 ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {safePage > 1 ? (
+                <Link
+                  href={buildOrdersHref({
+                    pathname,
+                    status: statusFilter,
+                    page: safePage - 1,
+                    q: query,
+                  })}
+                  className="inline-flex h-9 items-center rounded-full border border-[var(--copalla-navy)] px-4 text-sm font-medium text-[var(--copalla-navy)] hover:bg-[color-mix(in_srgb,var(--copalla-navy)_6%,white)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
+                >
+                  Previous
+                </Link>
+              ) : (
+                <span className="inline-flex h-9 items-center px-4 text-sm text-muted-foreground">
+                  Previous
+                </span>
+              )}
+              <span className="text-sm text-muted-foreground tabular-nums">
+                Page {safePage} of {totalPages}
+              </span>
+              {safePage < totalPages ? (
+                <Link
+                  href={buildOrdersHref({
+                    pathname,
+                    status: statusFilter,
+                    page: safePage + 1,
+                    q: query,
+                  })}
+                  className="inline-flex h-9 items-center rounded-full border border-[var(--copalla-navy)] px-4 text-sm font-medium text-[var(--copalla-navy)] hover:bg-[color-mix(in_srgb,var(--copalla-navy)_6%,white)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
+                >
+                  Next
+                </Link>
+              ) : (
+                <span className="inline-flex h-9 items-center px-4 text-sm text-muted-foreground">
+                  Next
+                </span>
+              )}
+            </div>
+          ) : null}
         </>
       )}
     </div>
