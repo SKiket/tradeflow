@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import { LegalFooter } from "@/components/brand/legal-footer";
+import {
+  isDefaultVariantLabel,
+  ProductKnowledgeSections,
+} from "@/components/storefront/product-knowledge-details";
 import { formatPence } from "@/lib/orders/display";
 import type {
   PublicProductPage,
@@ -113,6 +117,8 @@ export function ProductView({ page }: { page: PublicProductPage }) {
             </p>
           ) : null}
 
+          <ProductKnowledgeSections product={product} />
+
           {hasVariants ? (
             <label className="mt-5 block space-y-1.5">
               <span className="text-sm font-medium text-[var(--tf-text-secondary)]">
@@ -135,21 +141,11 @@ export function ProductView({ page }: { page: PublicProductPage }) {
                 ))}
               </select>
             </label>
-          ) : product.variants.length > 0 ? (
-            <ul className="mt-4 space-y-1 text-sm text-[var(--tf-text-secondary)]">
-              {product.variants.map((variant) => (
-                <li key={variant.id}>
-                  {variant.label?.trim() || "Standard"}
-                  {variant.stockStatus === "out_of_stock"
-                    ? " — out of stock"
-                    : variant.stockStatus === "low_stock"
-                      ? " — low stock"
-                      : variant.stockStatus === "in_stock"
-                        ? " — in stock"
-                        : ""}
-                </li>
-              ))}
-            </ul>
+          ) : product.variants.length === 1 &&
+            !isDefaultVariantLabel(product.variants[0]?.label) ? (
+            <p className="mt-4 text-sm text-[var(--tf-text-secondary)]">
+              {product.variants[0].label?.trim()}
+            </p>
           ) : null}
 
           {selected ? (

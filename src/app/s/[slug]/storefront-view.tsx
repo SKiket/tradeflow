@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Package, RotateCcw, ShieldCheck } from "lucide-react";
 
 import { LegalFooter } from "@/components/brand/legal-footer";
+import { ProductKnowledgeDetails } from "@/components/storefront/product-knowledge-details";
 import { formatPence } from "@/lib/orders/display";
 import {
   catalogLine,
@@ -456,63 +457,6 @@ function ProductGallery({ urls }: { urls: string[] }) {
         </div>
       </div>
     </div>
-  );
-}
-
-function ProductKnowledgeDetails({
-  product,
-}: {
-  product: PublicStorefront["products"][number];
-}) {
-  const blocks: { title: string; body: string }[] = [];
-  if (product.usageInstructions?.trim()) {
-    blocks.push({ title: "How to use", body: product.usageInstructions.trim() });
-  }
-  if (product.ingredients?.trim()) {
-    blocks.push({ title: "Ingredients", body: product.ingredients.trim() });
-  }
-  if (product.storageAndCare?.trim()) {
-    blocks.push({
-      title: "Storage and care",
-      body: product.storageAndCare.trim(),
-    });
-  }
-  if (product.sizeAndFit?.trim()) {
-    blocks.push({ title: "Size and fit", body: product.sizeAndFit.trim() });
-  }
-  if (product.allergensStatus === "listed" && product.allergensText?.trim()) {
-    blocks.push({ title: "Allergens", body: product.allergensText.trim() });
-  } else if (product.allergensStatus === "none_declared") {
-    blocks.push({
-      title: "Allergens",
-      body: "The seller has declared no allergens. Ask the seller if unsure.",
-    });
-  } else {
-    blocks.push({
-      title: "Allergens",
-      body: "Allergen information has not been provided. Please ask the seller.",
-    });
-  }
-  for (const faq of product.faqs) {
-    blocks.push({ title: faq.question, body: faq.answer });
-  }
-  if (blocks.length === 0) return null;
-  return (
-    <details className="rounded-xl border border-[var(--tf-border)] px-3 py-2 text-sm">
-      <summary className="cursor-pointer font-medium">Product details</summary>
-      <div className="mt-2 space-y-3">
-        {blocks.map((block) => (
-          <div key={`${block.title}-${block.body.slice(0, 24)}`}>
-            <p className="font-medium text-[var(--tf-text-secondary)]">
-              {block.title}
-            </p>
-            <p className="mt-1 whitespace-pre-wrap leading-6 text-[var(--tf-text-secondary)]">
-              {block.body}
-            </p>
-          </div>
-        ))}
-      </div>
-    </details>
   );
 }
 

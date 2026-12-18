@@ -578,8 +578,8 @@ async function main() {
       "3c. storefront not_provided allergen wording",
       sf.ok &&
         /Honey Soap/i.test(html) &&
-        /Allergen information has not been provided/i.test(html),
-      `http=${sf.status} hasProduct=${/Honey Soap/i.test(html)} hasAllergen=${/Allergen information has not been provided/i.test(html)}`,
+        /The seller has not provided allergen information/i.test(html),
+      `http=${sf.status} hasProduct=${/Honey Soap/i.test(html)} hasAllergen=${/The seller has not provided allergen information/i.test(html)}`,
     );
 
     // CSV round-trip columns present
