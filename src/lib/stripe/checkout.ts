@@ -7,6 +7,11 @@ import {
   parseShopDeliverySettings,
   type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
+import { deliveryQuote } from "@/lib/orders/delivery-rates";
+import {
+  freeDeliveryCourierCostForPayout,
+  sellerTransferPence,
+} from "@/lib/orders/seller-payout";
 import { resolveLang } from "@/lib/i18n";
 import {
   applicationFeeForCheckout,
@@ -36,9 +41,9 @@ export interface CheckoutLineItem {
  * Create a hosted Stripe Checkout Session (destination charge).
  *
  * Uses Checkout — not a raw PaymentIntent — so we get a shareable URL
- * suitable for WhatsApp. Funds route to the seller's connected account.
- * Application fee comes from active pricing_config (order % + fixed) on
- * the GOODS total only — never on delivery.
+ * suitable for WhatsApp. Seller receives a fixed transfer_data.amount
+ * (goods − platform fee − free-delivery courier). Copalla keeps the rest
+ * (fee + buyer delivery). No application_fee_amount (Stripe forbids both).
  */
 export async function createOrderCheckoutSession(params: {
   connectedAccountId: string;
@@ -65,13 +70,6 @@ export async function createOrderCheckoutSession(params: {
   });
 
   const admin = createAdminClient();
-  await admin
-    .from("orders")
-    .update({
-      application_fee_pence: applicationFeePence > 0 ? applicationFeePence : 0,
-      pricing_config_id: pricing.id,
-    })
-    .eq("id", params.orderId);
 
   let lang = resolveLang(null);
   let shippingOptions:
@@ -79,12 +77,13 @@ export async function createOrderCheckoutSession(params: {
     | undefined;
   let chosenMethod: DeliveryMethod | null = null;
   let collectOnly = false;
+  let freeCourierDeduction = 0;
 
   {
     const { data: orderContext, error: contextError } = await admin
       .from("orders")
       .select(
-        "delivery_method, customers(preferred_language), businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence)",
+        "delivery_method, delivery_fee_pence, delivery_courier_cost_pence, customers(preferred_language), businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence)",
       )
       .eq("id", params.orderId)
       .maybeSingle();
@@ -128,6 +127,35 @@ export async function createOrderCheckoutSession(params: {
         chosenMethod = rawMethod;
       }
 
+      const storedCourier =
+        typeof orderContext.delivery_courier_cost_pence === "number"
+          ? Math.max(0, orderContext.delivery_courier_cost_pence)
+          : 0;
+      const storedBuyerFee =
+        typeof orderContext.delivery_fee_pence === "number"
+          ? Math.max(0, orderContext.delivery_fee_pence)
+          : 0;
+      const quote = deliveryQuote(sizeClass, totalPence, {
+        deliveryEnabled: settings.deliveryEnabled,
+        freeThresholdPence: settings.freeThresholdPence,
+      });
+      // Prefer stored courier (WhatsApp choice already recorded); else quote for storefront.
+      const courierCostPence =
+        storedCourier > 0 ? storedCourier : (quote?.courierCostPence ?? 0);
+      const buyerFeeForPayout =
+        chosenMethod != null
+          ? storedBuyerFee
+          : (quote?.buyerFeePence ?? 0);
+
+      freeCourierDeduction = freeDeliveryCourierCostForPayout({
+        method: chosenMethod,
+        buyerDeliveryFeePence: buyerFeeForPayout,
+        courierCostPence,
+        goodsTotalPence: totalPence,
+        deliveryEnabled: settings.deliveryEnabled,
+        freeThresholdPence: settings.freeThresholdPence,
+      });
+
       if (chosenMethod) {
         const single = buildSingleCheckoutShippingOption({
           settings,
@@ -150,6 +178,21 @@ export async function createOrderCheckoutSession(params: {
     }
   }
 
+  const transferAmount = sellerTransferPence({
+    goodsTotalPence: totalPence,
+    goodsFeePence: applicationFeePence,
+    freeDeliveryCourierCostPence: freeCourierDeduction,
+  });
+
+  await admin
+    .from("orders")
+    .update({
+      application_fee_pence: applicationFeePence > 0 ? applicationFeePence : 0,
+      seller_transfer_pence: transferAmount,
+      pricing_config_id: pricing.id,
+    })
+    .eq("id", params.orderId);
+
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
     locale: lang === "fr" ? "fr" : "en",
@@ -163,15 +206,17 @@ export async function createOrderCheckoutSession(params: {
       quantity: item.quantity,
     })),
     payment_intent_data: {
-      transfer_data: { destination: params.connectedAccountId },
+      // Fixed seller payout — platform keeps fee + delivery (no application_fee_amount).
+      transfer_data: {
+        destination: params.connectedAccountId,
+        amount: transferAmount,
+      },
       metadata: {
         order_id: params.orderId,
         order_ref: params.orderRef,
         pricing_config_id: pricing.id,
+        seller_transfer_pence: String(transferAmount),
       },
-      ...(applicationFeePence > 0
-        ? { application_fee_amount: applicationFeePence }
-        : {}),
     },
     metadata: {
       order_id: params.orderId,

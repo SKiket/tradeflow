@@ -6,6 +6,7 @@ import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-lan
 import { orderHasOpenDispute } from "@/lib/disputes/open-disputes";
 import { t } from "@/lib/i18n";
 import { buyerFacingRefundReasonDisplay } from "@/lib/i18n/buyer-reason";
+import { refundSellerReversalPence } from "@/lib/orders/seller-payout";
 import {
   ORDER_STATUS,
   REFUNDABLE_STATUSES,
@@ -45,6 +46,7 @@ interface OrderRow {
   delivery_fee_pence: number;
   refunded_amount_pence: number;
   stripe_payment_intent_id: string | null;
+  seller_transfer_pence: number | null;
 }
 
 function formatPence(pence: number): string {
@@ -76,7 +78,7 @@ export async function initiateRefund(
   const { data: order, error } = await supabase
     .from("orders")
     .select(
-      "id, order_ref, business_id, customer_id, thread_id, status, total_pence, delivery_fee_pence, refunded_amount_pence, stripe_payment_intent_id",
+      "id, order_ref, business_id, customer_id, thread_id, status, total_pence, delivery_fee_pence, refunded_amount_pence, stripe_payment_intent_id, seller_transfer_pence",
     )
     .eq("id", orderId)
     .is("deleted_at", null)
@@ -91,6 +93,11 @@ export async function initiateRefund(
       typeof (order as OrderRow).delivery_fee_pence === "number"
         ? (order as OrderRow).delivery_fee_pence
         : 0,
+    seller_transfer_pence:
+      typeof (order as { seller_transfer_pence?: number | null })
+        .seller_transfer_pence === "number"
+        ? (order as { seller_transfer_pence: number }).seller_transfer_pence
+        : null,
   };
 
   if (row.status === ORDER_STATUS.REFUND_PENDING) {
@@ -139,15 +146,21 @@ export async function initiateRefund(
 
   const priorStatus = row.status;
   const reasonText = options?.reason?.trim() || null;
+  const stripe = getStripe();
+  const useFixedTransferPath = row.seller_transfer_pence != null;
 
-  // reverse_transfer: pull refund from connected account.
-  // refund_application_fee: return Jelillow's fee in proportion (sellers
-  // do not pay our fee on refunds). Buyer refund amount is unchanged.
-  const stripeRefund = await getStripe().refunds.create({
+  // Step 32b: fixed seller transfer — refund buyer without reverse_transfer /
+  // refund_application_fee, then reverse only the goods portion of the transfer.
+  // Legacy (seller_transfer_pence null): keep reverse_transfer + refund_application_fee.
+  const stripeRefund = await stripe.refunds.create({
     payment_intent: row.stripe_payment_intent_id,
     amount: amountPence,
-    reverse_transfer: true,
-    refund_application_fee: true,
+    ...(useFixedTransferPath
+      ? {}
+      : {
+          reverse_transfer: true,
+          refund_application_fee: true,
+        }),
     reason: "requested_by_customer",
     metadata: {
       order_id: orderId,
@@ -155,6 +168,83 @@ export async function initiateRefund(
       ...(reasonText ? { refund_reason: reasonText } : {}),
     },
   });
+
+  let ledgerReason = reasonText;
+  if (useFixedTransferPath) {
+    const reversalPence = refundSellerReversalPence({
+      refundAmountPence: amountPence,
+      goodsTotalPence: row.total_pence,
+      sellerTransferPence: row.seller_transfer_pence as number,
+      alreadyRefundedPence: row.refunded_amount_pence ?? 0,
+    });
+    if (reversalPence > 0) {
+      try {
+        const transferId = await findPaymentIntentTransferId(
+          stripe,
+          row.stripe_payment_intent_id as string,
+        );
+        if (!transferId) {
+          throw new Error(
+            `No transfer found on PaymentIntent ${row.stripe_payment_intent_id}`,
+          );
+        }
+        await stripe.transfers.createReversal(
+          transferId,
+          {
+            amount: reversalPence,
+            description: `Jelillow refund reversal ${row.order_ref}`,
+            metadata: {
+              order_id: orderId,
+              order_ref: row.order_ref,
+              stripe_refund_id: stripeRefund.id,
+              purpose: "seller_transfer_refund_reversal",
+            },
+          },
+          {
+            idempotencyKey: `refund-reversal:${stripeRefund.id}`,
+          },
+        );
+      } catch (caught) {
+        const message =
+          caught instanceof Error ? caught.message : String(caught);
+        console.error("[orders/refund] transfer reversal FAILED after refund", {
+          orderId,
+          orderRef: row.order_ref,
+          stripeRefundId: stripeRefund.id,
+          reversalPence,
+          error: message,
+        });
+        ledgerReason = [
+          reasonText,
+          `REVERSAL_FAILED:${message}`,
+        ]
+          .filter(Boolean)
+          .join(" | ");
+        // Record loudly in ledger below, then rethrow so the UI/API does not
+        // look like a clean success when the seller clawback failed.
+        const { error: failLedgerError } = await supabase
+          .from("order_refunds")
+          .insert({
+            order_id: orderId,
+            business_id: row.business_id,
+            stripe_refund_id: stripeRefund.id,
+            amount_pence: amountPence,
+            status: "pending",
+            reason: ledgerReason,
+            prior_order_status: priorStatus,
+          });
+        if (failLedgerError) {
+          console.error(
+            "[orders/refund] ledger insert also failed after reversal error",
+            failLedgerError.message,
+          );
+        }
+        throw new Error(
+          `Buyer refund ${stripeRefund.id} created but seller transfer reversal failed: ${message}`,
+        );
+      }
+    }
+  }
 
   // Mark open fraud warnings as refunded (seller-confirmed path only).
   await supabase
@@ -173,7 +263,7 @@ export async function initiateRefund(
     stripe_refund_id: stripeRefund.id,
     amount_pence: amountPence,
     status: "pending",
-    reason: reasonText,
+    reason: ledgerReason,
     prior_order_status: priorStatus,
   });
 
@@ -347,6 +437,38 @@ export async function processRefundUpdated(
   }
 
   return { action: "skipped", reason: `status_${refund.status}` };
+}
+
+/** Latest charge transfer id for a destination-charge PaymentIntent. */
+export async function findPaymentIntentTransferId(
+  stripe: Stripe,
+  paymentIntentId: string,
+): Promise<string | null> {
+  const pi = await stripe.paymentIntents.retrieve(paymentIntentId, {
+    expand: ["latest_charge.transfer"],
+  });
+  const chargeRaw = pi.latest_charge;
+  const charge =
+    chargeRaw && typeof chargeRaw === "object" ? chargeRaw : null;
+  if (!charge) return null;
+
+  const transferField = charge.transfer;
+  if (typeof transferField === "string" && transferField) {
+    return transferField;
+  }
+  if (transferField && typeof transferField === "object" && transferField.id) {
+    return transferField.id;
+  }
+
+  // Fallback: list transfers tied to this charge.
+  const transfers = await stripe.transfers.list({
+    transfer_group: charge.transfer_group ?? undefined,
+    limit: 10,
+  });
+  const match = transfers.data.find(
+    (t) => t.source_transaction === charge.id,
+  );
+  return match?.id ?? null;
 }
 
 async function notifyBuyerRefundSucceeded(params: {
