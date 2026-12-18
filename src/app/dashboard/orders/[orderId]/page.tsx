@@ -278,6 +278,8 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
         returnReasonDetail={(order.return_reason_detail as string | null) ?? null}
         returnNotes={(order.return_notes as string | null) ?? null}
         returnAutoApproved={Boolean(order.return_auto_approved)}
+        deliveryMethod={(order.delivery_method as string | null) ?? null}
+        deliveredAt={(order.delivered_at as string | null) ?? null}
         hasTrackedInventory={hasTrackedInventory}
         restockCopy={{
           addBackToStock: restockLabels.addBackToStock,

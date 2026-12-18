@@ -41,6 +41,17 @@ export type DeliverOrderOutcome =
   | { action: "not_dispatched"; orderId: string; status: string }
   | { action: "invalid_status"; orderId: string; status: string };
 
+export type CollectOrderOutcome =
+  | {
+      action: "collected";
+      orderId: string;
+      orderRef: string;
+      outboundMessageId: string;
+    }
+  | { action: "already_collected"; orderId: string; orderRef: string }
+  | { action: "not_collect_order"; orderId: string; deliveryMethod: string | null }
+  | { action: "invalid_status"; orderId: string; status: string };
+
 async function formatItemLines(
   supabase: SupabaseClient,
   orderId: string,
@@ -456,6 +467,154 @@ export async function deliverOrder(
 
   return {
     action: "delivered",
+    orderId,
+    orderRef: row.order_ref,
+    outboundMessageId,
+  };
+}
+
+/**
+ * Mark a PAID collect-in-person order as DELIVERED and notify the buyer.
+ * Idempotent: a second call on an already-collected order is a no-op.
+ * Rejects non-collect orders and orders that are not PAID.
+ */
+export async function collectOrder(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<CollectOrderOutcome> {
+  const { data: order, error } = await supabase
+    .from("orders")
+    .select(
+      "id, order_ref, business_id, customer_id, thread_id, status, delivery_method",
+    )
+    .eq("id", orderId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!order) {
+    throw new Error("ORDER_NOT_FOUND");
+  }
+
+  const row = order as OrderRow & { delivery_method: string | null };
+  const deliveryMethod = row.delivery_method?.trim() || null;
+
+  if (deliveryMethod !== "collect") {
+    return {
+      action: "not_collect_order",
+      orderId,
+      deliveryMethod,
+    };
+  }
+
+  if (row.status === ORDER_STATUS.DELIVERED) {
+    return {
+      action: "already_collected",
+      orderId,
+      orderRef: row.order_ref,
+    };
+  }
+
+  if (row.status !== ORDER_STATUS.PAID) {
+    return { action: "invalid_status", orderId, status: row.status };
+  }
+
+  const deliveredAtIso = new Date().toISOString();
+
+  const { data: updated, error: updateError } = await supabase
+    .from("orders")
+    .update({
+      status: ORDER_STATUS.DELIVERED,
+      delivered_at: deliveredAtIso,
+    })
+    .eq("id", orderId)
+    .eq("status", ORDER_STATUS.PAID)
+    .eq("delivery_method", "collect")
+    .select("id")
+    .maybeSingle();
+
+  if (updateError) {
+    throw new Error(updateError.message);
+  }
+
+  if (!updated) {
+    const { data: current } = await supabase
+      .from("orders")
+      .select("status, order_ref, delivery_method")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (
+      current?.status === ORDER_STATUS.DELIVERED &&
+      current.delivery_method === "collect"
+    ) {
+      return {
+        action: "already_collected",
+        orderId,
+        orderRef: current.order_ref as string,
+      };
+    }
+    if (current?.delivery_method !== "collect") {
+      return {
+        action: "not_collect_order",
+        orderId,
+        deliveryMethod: (current?.delivery_method as string | null) ?? null,
+      };
+    }
+    return {
+      action: "invalid_status",
+      orderId,
+      status: current?.status ?? "unknown",
+    };
+  }
+
+  await supabase.from("order_status_history").insert({
+    order_id: orderId,
+    business_id: row.business_id,
+    from_status: ORDER_STATUS.PAID,
+    to_status: ORDER_STATUS.DELIVERED,
+    changed_at: deliveredAtIso,
+  });
+
+  const lang = await customerLang(row.customer_id);
+  const message = t("collect.thanks", lang, { orderRef: row.order_ref });
+
+  let outboundMessageId = "";
+  try {
+    outboundMessageId = await sendBuyerUpdate({
+      order: row,
+      text: message,
+    });
+  } catch (error) {
+    const sendError = error instanceof Error ? error.message : String(error);
+    console.error("[collect] buyer WhatsApp failed after collected", {
+      orderId,
+      message: sendError,
+    });
+    const admin = createAdminClient();
+    const { data: inserted } = await admin
+      .from("messages")
+      .insert({
+        business_id: row.business_id,
+        customer_id: row.customer_id,
+        channel: "whatsapp",
+        direction: "outbound",
+        normalised_text: message,
+        thread_id: row.thread_id,
+        raw_payload: {
+          provider: "twilio",
+          send_failed: true,
+          error: sendError,
+        },
+      })
+      .select("id")
+      .maybeSingle();
+    outboundMessageId = inserted?.id ?? "";
+  }
+
+  return {
+    action: "collected",
     orderId,
     orderRef: row.order_ref,
     outboundMessageId,

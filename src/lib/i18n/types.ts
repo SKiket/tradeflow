@@ -71,6 +71,9 @@ export type MessageId =
   | "voice.heard_prefix"
   | "checkout.shipping_collect"
   | "checkout.shipping_delivery"
-  | "checkout.shipping_free_delivery";
+  | "checkout.shipping_free_delivery"
+  | "collect.thanks"
+  | "tracking.ready_to_collect"
+  | "tracking.collected";
 
 export type MessageVars = Record<string, string | number>;

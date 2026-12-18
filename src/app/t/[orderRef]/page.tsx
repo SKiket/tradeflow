@@ -7,6 +7,7 @@ import { notFound } from "next/navigation";
 import { LegalFooter } from "@/components/brand/legal-footer";
 import { tenantAccentStyle } from "@/lib/brand/accent";
 import { resolveLang, type SupportedLang } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import {
   formatDateTime,
   formatPence,
@@ -68,7 +69,10 @@ const AFTER_DELIVERED = new Set<string>([
   ORDER_STATUS.RETURNED,
 ]);
 
-const MILESTONES: Array<{ label: string; reached: ReadonlySet<string> }> = [
+const DELIVERY_MILESTONES: Array<{
+  label: string;
+  reached: ReadonlySet<string>;
+}> = [
   {
     label: "Order placed",
     reached: new Set([
@@ -90,6 +94,30 @@ const MILESTONES: Array<{ label: string; reached: ReadonlySet<string> }> = [
     reached: AFTER_DELIVERED,
   },
 ];
+
+function collectMilestones(lang: SupportedLang): Array<{
+  label: string;
+  reached: ReadonlySet<string>;
+}> {
+  return [
+    {
+      label: "Order placed",
+      reached: new Set([
+        ORDER_STATUS.PENDING_CONFIRMATION,
+        ORDER_STATUS.AWAITING_PAYMENT,
+        ...AFTER_PAID,
+      ]),
+    },
+    {
+      label: t("tracking.ready_to_collect", lang),
+      reached: AFTER_PAID,
+    },
+    {
+      label: t("tracking.collected", lang),
+      reached: AFTER_DELIVERED,
+    },
+  ];
+}
 
 export async function generateMetadata({
   params,
@@ -152,9 +180,23 @@ function TrackingView({
   const helpUrl = order.whatsappPhoneE164
     ? waMeOrderHelpUrl(order.whatsappPhoneE164, order.orderRef)
     : null;
+  const isCollect = order.deliveryMethod === "collect";
   const carrierStatus = order.carrierTrackingStatus;
   const showCarrierStatus =
-    Boolean(carrierStatus) && AFTER_DISPATCHED.has(order.status);
+    !isCollect &&
+    Boolean(carrierStatus) &&
+    AFTER_DISPATCHED.has(order.status);
+  const milestones = isCollect
+    ? collectMilestones(lang)
+    : DELIVERY_MILESTONES;
+  const statusLine = isCollect
+    ? order.status === ORDER_STATUS.PAID
+      ? t("tracking.ready_to_collect", lang)
+      : order.status === ORDER_STATUS.DELIVERED
+        ? t("tracking.collected", lang)
+        : statusLabel(order.status)
+    : statusLabel(order.status);
+  const collectedLabel = t("tracking.collected", lang);
 
   return (
     <div
@@ -194,7 +236,7 @@ function TrackingView({
             {order.orderRef}
           </h1>
           <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
-            {statusLabel(order.status)} · placed {formatDateTime(order.createdAt)}
+            {statusLine} · placed {formatDateTime(order.createdAt)}
           </p>
           {showCarrierStatus && carrierStatus ? (
             <div
@@ -222,13 +264,20 @@ function TrackingView({
         </div>
       </header>
 
-      <ol className="mt-8 grid grid-cols-4 gap-2">
-        {MILESTONES.map((step) => {
+      <ol
+        className={
+          isCollect
+            ? "mt-8 grid grid-cols-3 gap-2"
+            : "mt-8 grid grid-cols-4 gap-2"
+        }
+      >
+        {milestones.map((step) => {
           const done = step.reached.has(order.status);
-          const isDeliveredStep = step.label === "Delivered";
+          const isCollectedStep =
+            step.label === "Delivered" || step.label === collectedLabel;
           const dotClass = !done
             ? "bg-[var(--tf-border)]"
-            : isDeliveredStep
+            : isCollectedStep
               ? "bg-[var(--copalla-mint)]"
               : "bg-[var(--copalla-navy)]";
           return (
@@ -273,7 +322,21 @@ function TrackingView({
         )}
       </p>
 
-      {order.shipment?.trackingNumber ? (
+      {isCollect ? (
+        <section
+          className="mt-8 rounded-2xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 shadow-sm"
+          data-tf-collect-in-person
+        >
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
+            {t("checkout.shipping_collect", lang)}
+          </p>
+          <p className="mt-2 text-sm text-[var(--tf-text-secondary)]">
+            {order.status === ORDER_STATUS.DELIVERED
+              ? t("tracking.collected", lang)
+              : t("tracking.ready_to_collect", lang)}
+          </p>
+        </section>
+      ) : order.shipment?.trackingNumber ? (
         <section className="mt-8 rounded-2xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
             Tracking

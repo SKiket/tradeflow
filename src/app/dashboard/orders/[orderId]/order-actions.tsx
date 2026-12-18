@@ -31,6 +31,10 @@ export type OrderActionsProps = {
   returnReasonDetail: string | null;
   returnNotes: string | null;
   returnAutoApproved: boolean;
+  /** Buyer delivery choice from checkout (collect | delivery | null). */
+  deliveryMethod?: string | null;
+  /** When the order was marked delivered/collected. */
+  deliveredAt?: string | null;
   /** Show restock checkbox when the order has at least one tracked variant. */
   hasTrackedInventory?: boolean;
   restockCopy?: {
@@ -100,6 +104,8 @@ export function OrderActions({
   returnReasonDetail,
   returnNotes,
   returnAutoApproved,
+  deliveryMethod = null,
+  deliveredAt = null,
   hasTrackedInventory = false,
   restockCopy = {
     addBackToStock: "Add back to stock",
@@ -111,8 +117,10 @@ export function OrderActions({
   const remainingPounds = penceToPoundsInput(remainingPence);
   const [addBackToStock, setAddBackToStock] = useState(true);
 
-  const canDispatch = status === ORDER_STATUS.PAID;
-  const canDeliver = status === ORDER_STATUS.DISPATCHED;
+  const isCollect = deliveryMethod === "collect";
+  const canDispatch = status === ORDER_STATUS.PAID && !isCollect;
+  const canCollect = status === ORDER_STATUS.PAID && isCollect;
+  const canDeliver = status === ORDER_STATUS.DISPATCHED && !isCollect;
   const canDecideReturn = status === ORDER_STATUS.RETURN_REQUESTED;
   const canMarkReturned = status === ORDER_STATUS.RETURN_APPROVED;
   const canRefund =
@@ -137,7 +145,14 @@ export function OrderActions({
   const [refundReason, setRefundReason] = useState("");
   const [decisionNotes, setDecisionNotes] = useState("");
   const [pending, setPending] = useState<
-    "dispatch" | "deliver" | "refund" | "approve" | "decline" | "returned" | null
+    | "dispatch"
+    | "deliver"
+    | "collect"
+    | "refund"
+    | "approve"
+    | "decline"
+    | "returned"
+    | null
   >(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -187,6 +202,7 @@ export function OrderActions({
 
   if (
     !canDispatch &&
+    !canCollect &&
     !canDeliver &&
     !canRefund &&
     !disputeOpen &&
@@ -194,13 +210,21 @@ export function OrderActions({
     !canMarkReturned &&
     !showAutoApprovedLabel &&
     !error &&
-    !success
+    !success &&
+    !(isCollect && status === ORDER_STATUS.DELIVERED)
   ) {
     return null;
   }
 
   async function run(
-    kind: "dispatch" | "deliver" | "refund" | "approve" | "decline" | "returned",
+    kind:
+      | "dispatch"
+      | "deliver"
+      | "collect"
+      | "refund"
+      | "approve"
+      | "decline"
+      | "returned",
     work: () => Promise<void>,
   ) {
     setPending(kind);
@@ -222,6 +246,52 @@ export function OrderActions({
         Actions
       </h2>
       <div className="space-y-4 rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4">
+        {isCollect && status === ORDER_STATUS.DELIVERED ? (
+          <p
+            className="text-sm text-[var(--tf-text-secondary)]"
+            data-tf-collect-note="collected"
+          >
+            Collect in person
+            {deliveredAt ? (
+              <>
+                {" · "}
+                Collected on{" "}
+                {new Date(deliveredAt).toLocaleDateString("en-GB", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                  timeZone: "Europe/London",
+                })}
+              </>
+            ) : (
+              " · Collected"
+            )}
+          </p>
+        ) : null}
+
+        {canCollect ? (
+          <div className="space-y-3" data-tf-collect-note="ready">
+            <p className="text-sm font-medium">Collect in person</p>
+            <p className="text-xs text-[var(--tf-text-secondary)]">
+              This order is for collection. No shipping label is required.
+              Mark it as collected when the buyer picks it up.
+            </p>
+            <Button
+              type="button"
+              disabled={pending !== null}
+              onClick={() => {
+                void run("collect", async () => {
+                  await postAction(`/api/orders/${orderId}/collect`);
+                  setSuccess("Order marked as collected.");
+                });
+              }}
+              data-tf-collect-button
+            >
+              {pending === "collect" ? "Updating…" : "Mark as collected"}
+            </Button>
+          </div>
+        ) : null}
+
         {canDispatch && (
           <form
             className="space-y-3"

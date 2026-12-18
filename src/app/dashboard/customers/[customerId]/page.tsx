@@ -34,7 +34,7 @@ export default async function CustomerDetailPage({
   const { data: orderRows, error: ordersError } = await supabase
     .from("orders")
     .select(
-      "id, order_ref, status, total_pence, refunded_amount_pence, created_at",
+      "id, order_ref, status, total_pence, refunded_amount_pence, created_at, delivery_method",
     )
     .eq("customer_id", customerId)
     .eq("business_id", businessId)
@@ -57,6 +57,7 @@ export default async function CustomerDetailPage({
     created_at: row.created_at as string,
     customer_phone: customer.phone_e164 as string,
     customer_name: (customer.name as string | null) ?? null,
+    delivery_method: (row.delivery_method as string | null) ?? null,
   }));
 
   return (

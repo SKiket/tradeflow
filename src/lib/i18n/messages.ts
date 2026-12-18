@@ -286,4 +286,16 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Free delivery",
     fr: "Livraison gratuite",
   },
+  "collect.thanks": {
+    en: "Thanks, your order {orderRef} has been collected.",
+    fr: "Merci, votre commande {orderRef} a été retirée.",
+  },
+  "tracking.ready_to_collect": {
+    en: "Ready to collect",
+    fr: "Prête à retirer",
+  },
+  "tracking.collected": {
+    en: "Collected",
+    fr: "Retirée",
+  },
 };

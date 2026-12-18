@@ -29,6 +29,7 @@ export type OrderListRow = {
   created_at: string;
   customer_phone: string | null;
   customer_name: string | null;
+  delivery_method: string | null;
 };
 
 export { ORDERS_PAGE_SIZE, parseOrdersPage, parseOrdersStatus };
@@ -167,7 +168,17 @@ export function OrdersTable({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold">{order.order_ref}</span>
-                  <StatusBadge status={order.status} />
+                  <span className="inline-flex items-center gap-1.5">
+                    <StatusBadge status={order.status} />
+                    {order.delivery_method === "collect" ? (
+                      <span
+                        className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-info-text whitespace-nowrap"
+                        data-tf-collect-tag
+                      >
+                        Collect
+                      </span>
+                    ) : null}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between text-sm text-muted-foreground">
                   <span>{order.customer_phone ?? "—"}</span>
@@ -208,7 +219,17 @@ export function OrdersTable({
                       </Link>
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge status={order.status} />
+                      <span className="inline-flex items-center gap-1.5">
+                        <StatusBadge status={order.status} />
+                        {order.delivery_method === "collect" ? (
+                          <span
+                            className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-info-text whitespace-nowrap"
+                            data-tf-collect-tag
+                          >
+                            Collect
+                          </span>
+                        ) : null}
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {order.customer_phone ?? "—"}

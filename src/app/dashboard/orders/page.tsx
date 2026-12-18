@@ -34,7 +34,7 @@ export default async function OrdersPage({
     supabase
       .from("orders")
       .select(
-        "id, order_ref, status, total_pence, created_at, customers(phone_e164, name)",
+        "id, order_ref, status, total_pence, created_at, delivery_method, customers(phone_e164, name)",
       )
       .eq("business_id", businessId)
       .order("created_at", { ascending: false }),
@@ -86,6 +86,7 @@ export default async function OrdersPage({
       created_at: row.created_at as string,
       customer_phone: customer?.phone_e164 ?? null,
       customer_name: customer?.name ?? null,
+      delivery_method: (row.delivery_method as string | null) ?? null,
     };
   });
 

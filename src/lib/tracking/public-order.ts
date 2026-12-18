@@ -44,6 +44,8 @@ export type PublicTrackingOrder = {
   accentColor: string | null;
   /** Shop WhatsApp when configured — for tracking help deep-links only. */
   whatsappPhoneE164: string | null;
+  /** Buyer delivery choice from checkout (collect | delivery | null). */
+  deliveryMethod: string | null;
   /** Carrier tracking_status when known (null/UNKNOWN omitted). */
   carrierTrackingStatus: CarrierTrackingStatus | null;
   carrierTrackingUpdatedAt: string | null;
@@ -73,7 +75,7 @@ export const fetchPublicTrackingOrder = cache(
     const { data: order, error: orderError } = await supabase
       .from("orders")
       .select(
-        "id, order_ref, status, created_at, total_pence, refunded_amount_pence, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)",
+        "id, order_ref, status, created_at, total_pence, refunded_amount_pence, delivery_method, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)",
       )
       .eq("order_ref", trimmed)
       .is("deleted_at", null)
@@ -169,6 +171,11 @@ export const fetchPublicTrackingOrder = cache(
         ? order.tracking_updated_at
         : null;
 
+    const deliveryMethod =
+      typeof order.delivery_method === "string"
+        ? order.delivery_method.trim() || null
+        : null;
+
     return {
       orderRef: order.order_ref as string,
       status: order.status as OrderStatus,
@@ -181,10 +188,13 @@ export const fetchPublicTrackingOrder = cache(
       bannerUrl: business?.banner_url ?? null,
       accentColor: parseAccentHex(business?.storefront_accent_color),
       whatsappPhoneE164: phone,
-      carrierTrackingStatus,
-      carrierTrackingUpdatedAt,
+      deliveryMethod,
+      carrierTrackingStatus:
+        deliveryMethod === "collect" ? null : carrierTrackingStatus,
+      carrierTrackingUpdatedAt:
+        deliveryMethod === "collect" ? null : carrierTrackingUpdatedAt,
       items,
-      shipment,
+      shipment: deliveryMethod === "collect" ? null : shipment,
       history,
     };
   },
