@@ -12,6 +12,13 @@ import {
 } from "@/components/upload/product-gallery-upload";
 import { poundsToPence, penceToPoundsInput } from "@/lib/orders/display";
 import {
+  SIZE_CLASSES,
+  SIZE_CLASS_HINTS,
+  SIZE_CLASS_LABELS,
+  parseSizeClass,
+  type SizeClass,
+} from "@/lib/orders/delivery-rates";
+import {
   blankKnowledgeDraft,
   ProductKnowledgeFields,
   type ProductKnowledgeDraft,
@@ -44,6 +51,7 @@ export type ProductFormValues = {
   photo_url: string | null;
   images: ProductImageRow[];
   active: boolean;
+  size_class?: SizeClass;
   usage_instructions?: string | null;
   ingredients?: string | null;
   storage_and_care?: string | null;
@@ -120,6 +128,9 @@ export function ProductForm({
   const [suggestError, setSuggestError] = useState<string | null>(null);
   const [price, setPrice] = useState(
     product ? penceToPoundsInput(product.price_pence) : "",
+  );
+  const [sizeClass, setSizeClass] = useState<SizeClass>(
+    parseSizeClass(product?.size_class),
   );
   const [images, setImages] = useState<GalleryDraft[]>(() => {
     if (product?.images?.length) {
@@ -227,6 +238,7 @@ export function ProductForm({
             price_pence: pricePence,
             photo_url: photo,
             active,
+            size_class: sizeClass,
             ...knowledgePayload,
           })
           .eq("id", productId);
@@ -375,6 +387,29 @@ export function ProductForm({
             className="max-w-xs"
           />
         </div>
+        {isEdit ? (
+          <div className="space-y-1">
+            <Label htmlFor="product-size-class">Package size</Label>
+            <select
+              id="product-size-class"
+              value={sizeClass}
+              onChange={(event) =>
+                setSizeClass(parseSizeClass(event.target.value))
+              }
+              disabled={pending}
+              className="flex h-9 w-full max-w-xs rounded-lg border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {SIZE_CLASSES.map((value) => (
+                <option key={value} value={value}>
+                  {SIZE_CLASS_LABELS[value]} — {SIZE_CLASS_HINTS[value]}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              Used for Jelillow delivery pricing. Default is Small.
+            </p>
+          </div>
+        ) : null}
         <ProductGalleryUpload
           images={images}
           onChange={setImages}

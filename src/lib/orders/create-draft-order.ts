@@ -21,10 +21,16 @@ import {
   isDeliveryFree,
   offersBothDeliveryOptions,
   offersNoDeliveryOptions,
+  orderDeliveryPersistFields,
   parseShopDeliverySettings,
   type DeliveryMethod,
   type ShopDeliverySettings,
 } from "@/lib/orders/delivery-options";
+import {
+  orderSizeClass,
+  parseSizeClass,
+  type SizeClass,
+} from "@/lib/orders/delivery-rates";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { canAcceptOrders } from "@/lib/stripe/billing-gate";
 import {
@@ -102,6 +108,7 @@ interface ResolvedLine {
   matchConfidence: number;
   trackInventory: boolean;
   available: number;
+  sizeClass: SizeClass;
 }
 
 /**
@@ -300,14 +307,15 @@ export async function createDraftOrderFromParse(
         : null;
   const bothOptions = offersBothDeliveryOptions(deliverySettings);
   const draftDeliveryMethod = bothOptions ? null : singleMethod;
-  const draftDeliveryFee =
-    draftDeliveryMethod == null
-      ? 0
-      : feeForDeliveryMethod(
-          deliverySettings,
-          totalPence,
-          draftDeliveryMethod,
-        );
+  const draftSizeClass = orderSizeClass(
+    gate.lines.map((line) => ({ size_class: line.sizeClass })),
+  );
+  const draftDeliveryFields = orderDeliveryPersistFields({
+    settings: deliverySettings,
+    goodsTotalPence: totalPence,
+    sizeClass: draftSizeClass,
+    method: draftDeliveryMethod,
+  });
 
   const existing = await findPendingDraft(
     supabase,
@@ -364,7 +372,10 @@ export async function createDraftOrderFromParse(
         channel: "whatsapp",
         status: ORDER_STATUS.PENDING_CONFIRMATION,
         delivery_method: draftDeliveryMethod,
-        delivery_fee_pence: draftDeliveryFee,
+        delivery_fee_pence: draftDeliveryFields.delivery_fee_pence,
+        delivery_size_class: draftDeliveryFields.delivery_size_class,
+        delivery_courier_cost_pence:
+          draftDeliveryFields.delivery_courier_cost_pence,
       })
       .eq("id", orderId);
     if (updateError) {
@@ -411,7 +422,10 @@ export async function createDraftOrderFromParse(
         order_ref: orderRef,
         thread_id: params.threadId,
         delivery_method: draftDeliveryMethod,
-        delivery_fee_pence: draftDeliveryFee,
+        delivery_fee_pence: draftDeliveryFields.delivery_fee_pence,
+        delivery_size_class: draftDeliveryFields.delivery_size_class,
+        delivery_courier_cost_pence:
+          draftDeliveryFields.delivery_courier_cost_pence,
       })
       .select("id")
       .single();
@@ -454,6 +468,7 @@ export async function createDraftOrderFromParse(
       lang,
       deliverySettings,
       draftDeliveryMethod,
+      draftSizeClass,
     ),
   );
   const templateItems = gate.lines
@@ -690,7 +705,7 @@ async function resolveLine(
   const { data: product, error: productError } = await supabase
     .from("products")
     .select(
-      "id, name, price_pence, active, deleted_at, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)",
+      "id, name, price_pence, active, deleted_at, size_class, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)",
     )
     .eq("id", item.matched_product_id)
     .eq("business_id", businessId)
@@ -765,6 +780,9 @@ async function resolveLine(
       matchConfidence: item.match_confidence,
       trackInventory: variant.track_inventory === true,
       available,
+      sizeClass: parseSizeClass(
+        (product as { size_class?: string | null }).size_class,
+      ),
     },
   };
 }
@@ -876,11 +894,13 @@ export function buildDraftConfirmationText(
     variantLabel: string | null;
     quantity: number;
     unitPricePence: number;
+    sizeClass?: SizeClass;
   }>,
   goodsTotalPence: number,
   lang: string,
   settings?: ShopDeliverySettings | null,
   chosenMethod?: DeliveryMethod | null,
+  sizeClass?: SizeClass,
 ): string {
   return formatConfirmationMessage(
     lines.map((line) => ({
@@ -889,12 +909,17 @@ export function buildDraftConfirmationText(
       matchConfidence: 1,
       trackInventory: false,
       available: 999,
-      ...line,
+      productName: line.productName,
+      variantLabel: line.variantLabel,
+      quantity: line.quantity,
+      unitPricePence: line.unitPricePence,
+      sizeClass: line.sizeClass ?? sizeClass ?? "small",
     })),
     goodsTotalPence,
     lang,
     settings,
     chosenMethod,
+    sizeClass,
   );
 }
 
@@ -904,8 +929,12 @@ function formatConfirmationMessage(
   lang: string,
   settings?: ShopDeliverySettings | null,
   chosenMethod?: DeliveryMethod | null,
+  sizeClassOverride?: SizeClass,
 ): string {
   const items = formatItemLines(lines);
+  const sizeClass =
+    sizeClassOverride ??
+    orderSizeClass(lines.map((line) => ({ size_class: line.sizeClass })));
 
   if (!settings || offersNoDeliveryOptions(settings)) {
     return t("draft.confirmation", lang, {
@@ -928,11 +957,13 @@ function formatConfirmationMessage(
     const free = isDeliveryFree(settings, goodsTotalPence);
     const amountDisplay = free
       ? t("draft.delivery_line_free", lang)
-      : formatPence(deliveryChargePence(settings, goodsTotalPence));
+      : formatPence(deliveryChargePence(settings, goodsTotalPence, sizeClass));
     const deliveryLine = free
       ? t("draft.delivery_line_free", lang)
       : t("draft.delivery_line_paid", lang, {
-          amount: formatPence(deliveryChargePence(settings, goodsTotalPence)),
+          amount: formatPence(
+            deliveryChargePence(settings, goodsTotalPence, sizeClass),
+          ),
         });
 
     return t("draft.delivery_choice_pending", lang, {
@@ -957,6 +988,7 @@ function formatConfirmationMessage(
     settings,
     goodsTotalPence,
     method: effectiveMethod,
+    sizeClass,
     lang,
   });
   if (!deliveryLine) {
@@ -969,7 +1001,12 @@ function formatConfirmationMessage(
   const fee =
     effectiveMethod == null
       ? 0
-      : feeForDeliveryMethod(settings, goodsTotalPence, effectiveMethod);
+      : feeForDeliveryMethod(
+          settings,
+          goodsTotalPence,
+          effectiveMethod,
+          sizeClass,
+        );
   return t("draft.confirmation_with_breakdown", lang, {
     items,
     goods: formatPence(goodsTotalPence),
@@ -1062,6 +1099,9 @@ export async function previewDraftBuyerReply(
         ? "delivery"
         : null;
   const chosen = offersBothDeliveryOptions(settings) ? null : singleMethod;
+  const sizeClass = orderSizeClass(
+    gate.lines.map((line) => ({ size_class: line.sizeClass })),
+  );
 
   return {
     action: "draft_confirmation",
@@ -1071,6 +1111,7 @@ export async function previewDraftBuyerReply(
       lang,
       settings,
       chosen,
+      sizeClass,
     ),
   };
 }

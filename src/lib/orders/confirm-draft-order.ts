@@ -4,8 +4,9 @@ import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
 import { t } from "@/lib/i18n";
 import { getCustomerPreferredLanguage } from "@/lib/i18n/language";
 import {
-  feeForDeliveryMethod,
+  loadOrderSizeClass,
   offersBothDeliveryOptions,
+  orderDeliveryPersistFields,
   parseShopDeliverySettings,
   type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
@@ -149,18 +150,22 @@ export async function confirmDraftOrder(
     };
   }
 
-  // Persist method + fee at confirmation so the seller sees them before payment.
+  // Persist method + fee/size/courier at confirmation so the seller sees them before payment.
   if (chosenMethod) {
-    const fee = feeForDeliveryMethod(
-      deliverySettings,
-      order.total_pence as number,
-      chosenMethod,
-    );
+    const sizeClass = await loadOrderSizeClass(supabase, orderId);
+    const fields = orderDeliveryPersistFields({
+      settings: deliverySettings,
+      goodsTotalPence: order.total_pence as number,
+      sizeClass,
+      method: chosenMethod,
+    });
     await supabase
       .from("orders")
       .update({
         delivery_method: chosenMethod,
-        delivery_fee_pence: fee,
+        delivery_fee_pence: fields.delivery_fee_pence,
+        delivery_size_class: fields.delivery_size_class,
+        delivery_courier_cost_pence: fields.delivery_courier_cost_pence,
       })
       .eq("id", orderId);
   }

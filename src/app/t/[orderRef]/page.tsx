@@ -404,9 +404,29 @@ function TrackingView({
             ))}
           </ul>
         )}
-        <p className="mt-3 text-right text-sm font-semibold">
-          Total {formatPence(order.totalPence)}
-        </p>
+        {order.deliveryMethod || order.deliveryFeePence > 0 ? (
+          <div className="mt-3 space-y-1 text-right text-sm">
+            <p className="text-[var(--tf-text-secondary)]">
+              Goods {formatPence(order.totalPence)}
+            </p>
+            <p className="text-[var(--tf-text-secondary)]">
+              {order.deliveryMethod === "collect"
+                ? t("checkout.shipping_collect", lang)
+                : order.deliveryFeePence === 0
+                  ? t("checkout.shipping_free_delivery", lang)
+                  : t("checkout.shipping_delivery", lang)}{" "}
+              {formatPence(order.deliveryFeePence)}
+            </p>
+            <p className="font-semibold">
+              Total{" "}
+              {formatPence(order.totalPence + order.deliveryFeePence)}
+            </p>
+          </div>
+        ) : (
+          <p className="mt-3 text-right text-sm font-semibold">
+            Total {formatPence(order.totalPence)}
+          </p>
+        )}
         {refunded ? (
           <p className="mt-1 text-right text-sm text-[var(--tf-text-secondary)]">
             Refunded {formatPence(order.refundedAmountPence)}

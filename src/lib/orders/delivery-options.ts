@@ -1,11 +1,22 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
 
 import { t, resolveLang, type SupportedLang } from "@/lib/i18n";
+import { unwrapRelation } from "@/lib/orders/display";
+import {
+  deliveryQuote,
+  orderSizeClass,
+  parseSizeClass,
+  type SizeClass,
+} from "@/lib/orders/delivery-rates";
 
 export type ShopDeliverySettings = {
   collectEnabled: boolean;
   deliveryEnabled: boolean;
-  /** Standard delivery price in pence (0–10000). */
+  /**
+   * Legacy seller-set price — unused for quotes (Step 32a). Kept on the
+   * parse shape so older rows / selects still type-check.
+   */
   deliveryStandardPence: number;
   /**
    * null = never free; 0 = always free; otherwise free when goods >= threshold.
@@ -36,16 +47,39 @@ export function parseShopDeliverySettings(row: {
   };
 }
 
-/** Delivery charge for a goods total under shop settings (0 when free / disabled). */
+/** Largest product size_class on an order's line items. */
+export async function loadOrderSizeClass(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<SizeClass> {
+  const { data } = await supabase
+    .from("order_items")
+    .select("product_variants(products(size_class))")
+    .eq("order_id", orderId);
+  const items = (data ?? []).map((row) => {
+    const variant = unwrapRelation(
+      row.product_variants as
+        | { products?: { size_class?: string | null } | { size_class?: string | null }[] | null }
+        | { products?: { size_class?: string | null } | { size_class?: string | null }[] | null }[]
+        | null,
+    );
+    const product = unwrapRelation(variant?.products ?? null);
+    return { size_class: product?.size_class ?? null };
+  });
+  return orderSizeClass(items);
+}
+
+/** Buyer delivery charge for a goods total + size (0 when free / disabled). */
 export function deliveryChargePence(
   settings: ShopDeliverySettings,
   goodsTotalPence: number,
+  sizeClass: SizeClass = "small",
 ): number {
-  if (!settings.deliveryEnabled) return 0;
-  const threshold = settings.freeThresholdPence;
-  if (threshold === 0) return 0;
-  if (threshold != null && goodsTotalPence >= threshold) return 0;
-  return settings.deliveryStandardPence;
+  const quote = deliveryQuote(parseSizeClass(sizeClass), goodsTotalPence, {
+    deliveryEnabled: settings.deliveryEnabled,
+    freeThresholdPence: settings.freeThresholdPence,
+  });
+  return quote?.buyerFeePence ?? 0;
 }
 
 export function isDeliveryFree(
@@ -60,17 +94,19 @@ export function isDeliveryFree(
 }
 
 /**
- * Stripe Checkout shipping_options from shop settings.
+ * Stripe Checkout shipping_options from shop settings + order size.
  * Returns undefined when both options are off (caller omits the field).
  */
 export function buildCheckoutShippingOptions(params: {
   settings: ShopDeliverySettings;
   goodsTotalPence: number;
+  sizeClass?: SizeClass;
   lang?: string | null;
 }): Stripe.Checkout.SessionCreateParams.ShippingOption[] | undefined {
   const lang = resolveLang(params.lang);
   const options: Stripe.Checkout.SessionCreateParams.ShippingOption[] = [];
   const { settings, goodsTotalPence } = params;
+  const sizeClass = parseSizeClass(params.sizeClass ?? "small");
 
   if (settings.collectEnabled) {
     options.push({
@@ -87,7 +123,7 @@ export function buildCheckoutShippingOptions(params: {
     const free = isDeliveryFree(settings, goodsTotalPence);
     const amount = free
       ? 0
-      : deliveryChargePence(settings, goodsTotalPence);
+      : deliveryChargePence(settings, goodsTotalPence, sizeClass);
     options.push({
       shipping_rate_data: {
         type: "fixed_amount",
@@ -131,9 +167,50 @@ export function feeForDeliveryMethod(
   settings: ShopDeliverySettings,
   goodsTotalPence: number,
   method: DeliveryMethod,
+  sizeClass: SizeClass = "small",
 ): number {
   if (method === "collect") return 0;
-  return deliveryChargePence(settings, goodsTotalPence);
+  return deliveryChargePence(settings, goodsTotalPence, sizeClass);
+}
+
+/**
+ * Fields to persist on an order for a chosen (or pending) delivery method.
+ * Collect / unset → fee 0, size null, courier 0.
+ * Delivery → buyer fee + size + real courier cost (even when buyer fee is free).
+ */
+export function orderDeliveryPersistFields(params: {
+  settings: ShopDeliverySettings;
+  goodsTotalPence: number;
+  sizeClass: SizeClass;
+  method: DeliveryMethod | null;
+}): {
+  delivery_fee_pence: number;
+  delivery_size_class: SizeClass | null;
+  delivery_courier_cost_pence: number;
+} {
+  if (params.method !== "delivery") {
+    return {
+      delivery_fee_pence: 0,
+      delivery_size_class: null,
+      delivery_courier_cost_pence: 0,
+    };
+  }
+  const quote = deliveryQuote(parseSizeClass(params.sizeClass), params.goodsTotalPence, {
+    deliveryEnabled: params.settings.deliveryEnabled,
+    freeThresholdPence: params.settings.freeThresholdPence,
+  });
+  if (!quote) {
+    return {
+      delivery_fee_pence: 0,
+      delivery_size_class: null,
+      delivery_courier_cost_pence: 0,
+    };
+  }
+  return {
+    delivery_fee_pence: quote.buyerFeePence,
+    delivery_size_class: parseSizeClass(params.sizeClass),
+    delivery_courier_cost_pence: quote.courierCostPence,
+  };
 }
 
 /**
@@ -144,11 +221,13 @@ export function buildSingleCheckoutShippingOption(params: {
   settings: ShopDeliverySettings;
   goodsTotalPence: number;
   method: DeliveryMethod;
+  sizeClass?: SizeClass;
   lang?: string | null;
 }): Stripe.Checkout.SessionCreateParams.ShippingOption | undefined {
   const all = buildCheckoutShippingOptions({
     settings: params.settings,
     goodsTotalPence: params.goodsTotalPence,
+    sizeClass: params.sizeClass,
     lang: params.lang,
   });
   if (!all) return undefined;
@@ -169,10 +248,12 @@ export function formatDeliveryLine(params: {
   settings: ShopDeliverySettings;
   goodsTotalPence: number;
   method: DeliveryMethod | null;
+  sizeClass?: SizeClass;
   lang?: string | null;
 }): string | null {
   const lang = resolveLang(params.lang);
   const { settings, goodsTotalPence, method } = params;
+  const sizeClass = parseSizeClass(params.sizeClass ?? "small");
 
   if (method === "collect") {
     return t("draft.delivery_line_collect", lang);
@@ -182,7 +263,9 @@ export function formatDeliveryLine(params: {
       return t("draft.delivery_line_free", lang);
     }
     return t("draft.delivery_line_paid", lang, {
-      amount: formatPounds(deliveryChargePence(settings, goodsTotalPence)),
+      amount: formatPounds(
+        deliveryChargePence(settings, goodsTotalPence, sizeClass),
+      ),
     });
   }
   if (method == null && settings.collectEnabled && !settings.deliveryEnabled) {

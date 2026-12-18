@@ -36,6 +36,7 @@ export type PublicTrackingOrder = {
   status: OrderStatus;
   createdAt: string;
   totalPence: number;
+  deliveryFeePence: number;
   refundedAmountPence: number;
   businessName: string;
   businessSlug: string | null;
@@ -75,7 +76,7 @@ export const fetchPublicTrackingOrder = cache(
     const { data: order, error: orderError } = await supabase
       .from("orders")
       .select(
-        "id, order_ref, status, created_at, total_pence, refunded_amount_pence, delivery_method, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)",
+        "id, order_ref, status, created_at, total_pence, delivery_fee_pence, refunded_amount_pence, delivery_method, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)",
       )
       .eq("order_ref", trimmed)
       .is("deleted_at", null)
@@ -181,6 +182,10 @@ export const fetchPublicTrackingOrder = cache(
       status: order.status as OrderStatus,
       createdAt: order.created_at as string,
       totalPence: order.total_pence as number,
+      deliveryFeePence:
+        typeof order.delivery_fee_pence === "number"
+          ? Math.max(0, order.delivery_fee_pence as number)
+          : 0,
       refundedAmountPence: (order.refunded_amount_pence as number) ?? 0,
       businessName: business?.name ?? "Shop",
       businessSlug: business?.slug?.trim() || null,

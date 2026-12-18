@@ -74,10 +74,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     delivery_info: (data.delivery_info as string | null) ?? null,
     delivery_collect_enabled: data.delivery_collect_enabled !== false,
     delivery_standard_enabled: data.delivery_standard_enabled !== false,
-    delivery_standard_pence:
-      typeof data.delivery_standard_pence === "number"
-        ? (data.delivery_standard_pence as number)
-        : 0,
     delivery_free_threshold_pence:
       typeof data.delivery_free_threshold_pence === "number"
         ? (data.delivery_free_threshold_pence as number)

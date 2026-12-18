@@ -10,14 +10,16 @@ import { getCustomerPreferredLanguage } from "@/lib/i18n/language";
 import {
   deliveryChargePence,
   detectDeliveryMethodReply,
-  feeForDeliveryMethod,
   formatDeliveryLine,
   isDeliveryFree,
+  loadOrderSizeClass,
   offersBothDeliveryOptions,
+  orderDeliveryPersistFields,
   parseShopDeliverySettings,
   type DeliveryMethod,
   type ShopDeliverySettings,
 } from "@/lib/orders/delivery-options";
+import type { SizeClass } from "@/lib/orders/delivery-rates";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { notifySellerOfUnclearDeliveryChoice } from "@/lib/support/notify-seller";
 
@@ -58,11 +60,12 @@ export async function lastOutboundText(
 function askAgainText(
   settings: ShopDeliverySettings,
   goodsTotalPence: number,
+  sizeClass: SizeClass,
   lang: string,
 ): string {
   const amountDisplay = isDeliveryFree(settings, goodsTotalPence)
     ? t("draft.delivery_line_free", lang)
-    : formatPence(deliveryChargePence(settings, goodsTotalPence));
+    : formatPence(deliveryChargePence(settings, goodsTotalPence, sizeClass));
   return t("draft.delivery_choice_ask_again", lang, {
     amount: amountDisplay,
   });
@@ -72,10 +75,11 @@ function wasAskAgain(
   lastOutbound: string | null,
   settings: ShopDeliverySettings,
   goodsTotalPence: number,
+  sizeClass: SizeClass,
   lang: string,
 ): boolean {
   if (!lastOutbound) return false;
-  const expected = askAgainText(settings, goodsTotalPence, lang);
+  const expected = askAgainText(settings, goodsTotalPence, sizeClass, lang);
   return lastOutbound.includes(expected) || lastOutbound === expected;
 }
 
@@ -99,6 +103,7 @@ export async function recordDraftDeliveryChoice(params: {
   goodsTotalPence: number;
   settings: ShopDeliverySettings;
   method: DeliveryMethod;
+  sizeClass?: SizeClass;
 }): Promise<{
   handled: true;
   action: "choice_recorded";
@@ -109,17 +114,23 @@ export async function recordDraftDeliveryChoice(params: {
     params.supabase,
     params.customerId,
   );
-  const fee = feeForDeliveryMethod(
-    params.settings,
-    params.goodsTotalPence,
-    params.method,
-  );
+  const sizeClass =
+    params.sizeClass ??
+    (await loadOrderSizeClass(params.supabase, params.orderId));
+  const fields = orderDeliveryPersistFields({
+    settings: params.settings,
+    goodsTotalPence: params.goodsTotalPence,
+    sizeClass,
+    method: params.method,
+  });
 
   await params.supabase
     .from("orders")
     .update({
       delivery_method: params.method,
-      delivery_fee_pence: fee,
+      delivery_fee_pence: fields.delivery_fee_pence,
+      delivery_size_class: fields.delivery_size_class,
+      delivery_courier_cost_pence: fields.delivery_courier_cost_pence,
     })
     .eq("id", params.orderId)
     .eq("status", ORDER_STATUS.PENDING_CONFIRMATION);
@@ -129,12 +140,13 @@ export async function recordDraftDeliveryChoice(params: {
       settings: params.settings,
       goodsTotalPence: params.goodsTotalPence,
       method: params.method,
+      sizeClass,
       lang,
     }) ?? params.method;
 
   const ack = t("draft.delivery_choice_ack", lang, {
     choice: deliveryLine,
-    total: formatPence(params.goodsTotalPence + fee),
+    total: formatPence(params.goodsTotalPence + fields.delivery_fee_pence),
   });
 
   const sent = await sendWhatsAppMessage({
@@ -170,6 +182,8 @@ export async function handleUnclearDeliveryChoice(params: {
   orderRef: string;
   goodsTotalPence: number;
   settings: ShopDeliverySettings;
+  sizeClass?: SizeClass;
+  orderId?: string;
 }): Promise<{
   handled: true;
   action: "choice_ask_again" | "choice_escalated";
@@ -179,9 +193,22 @@ export async function handleUnclearDeliveryChoice(params: {
     params.supabase,
     params.customerId,
   );
+  const sizeClass =
+    params.sizeClass ??
+    (params.orderId
+      ? await loadOrderSizeClass(params.supabase, params.orderId)
+      : "small");
   const last = await lastOutboundText(params.supabase, params.threadId);
 
-  if (wasAskAgain(last, params.settings, params.goodsTotalPence, lang)) {
+  if (
+    wasAskAgain(
+      last,
+      params.settings,
+      params.goodsTotalPence,
+      sizeClass,
+      lang,
+    )
+  ) {
     const buyerMsg = t("draft.delivery_choice_escalate_buyer", lang);
     const sent = await sendWhatsAppMessage({
       businessId: params.businessId,
@@ -212,7 +239,12 @@ export async function handleUnclearDeliveryChoice(params: {
     };
   }
 
-  const ask = askAgainText(params.settings, params.goodsTotalPence, lang);
+  const ask = askAgainText(
+    params.settings,
+    params.goodsTotalPence,
+    sizeClass,
+    lang,
+  );
   const sent = await sendWhatsAppMessage({
     businessId: params.businessId,
     toPhoneE164: params.customerPhoneE164,

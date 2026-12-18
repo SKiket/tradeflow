@@ -9,6 +9,8 @@ import {
 } from "@/lib/inventory/movements";
 import { resolveInventoryLang } from "@/lib/inventory/movements-copy";
 
+import { parseSizeClass } from "@/lib/orders/delivery-rates";
+
 import { requireSeller } from "../../require-seller";
 import { ProductForm, type ProductFormValues } from "../product-form";
 import { StockHistorySection } from "../stock-history";
@@ -25,7 +27,7 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
     supabase
       .from("products")
       .select(
-        "id, name, description, price_pence, photo_url, active, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams)",
+        "id, name, description, price_pence, photo_url, active, size_class, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams)",
       )
       .eq("id", productId)
       .eq("business_id", businessId)
@@ -69,6 +71,9 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
     name: product.name as string,
     description: (product.description as string | null) ?? null,
     price_pence: product.price_pence as number,
+    size_class: parseSizeClass(
+      (product as { size_class?: string | null }).size_class,
+    ),
     photo_url: (product.photo_url as string | null) ?? null,
     images: images.map((image) => ({
       id: image.id as string,

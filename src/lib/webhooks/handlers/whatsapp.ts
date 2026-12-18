@@ -197,6 +197,7 @@ async function tryHandleDraftReply(params: {
           orderRef: draft.order_ref,
           goodsTotalPence: draft.total_pence,
           settings: deliverySettings,
+          orderId: draft.id,
         });
         return {
           handled: true,

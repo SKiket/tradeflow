@@ -31,8 +31,6 @@ import {
   whatsappConnectionStatus,
 } from "@/lib/settings/status";
 
-const MAX_DELIVERY_PENCE = 10_000;
-
 const AI_TONES = ["friendly", "professional", "concise", "warm"] as const;
 
 const SHOP_LINK_OPTIONS = [
@@ -79,7 +77,6 @@ export type SettingsFormValues = {
   delivery_info: string | null;
   delivery_collect_enabled: boolean;
   delivery_standard_enabled: boolean;
-  delivery_standard_pence: number;
   delivery_free_threshold_pence: number | null;
   default_low_stock_threshold: number;
   stripe_connected_account_id: string | null;
@@ -157,9 +154,6 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
   const [deliveryEnabled, setDeliveryEnabled] = useState(
     business.delivery_standard_enabled !== false,
   );
-  const [deliveryPrice, setDeliveryPrice] = useState(
-    penceToPoundsInput(business.delivery_standard_pence ?? 0),
-  );
   const [freeThreshold, setFreeThreshold] = useState(
     business.delivery_free_threshold_pence === null ||
       business.delivery_free_threshold_pence === undefined
@@ -222,23 +216,6 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
       return;
     }
 
-    const deliveryPriceTrimmed = deliveryPrice.trim();
-    const deliveryPence = poundsToPence(
-      deliveryPriceTrimmed === "" ? "0" : deliveryPriceTrimmed,
-    );
-    if (deliveryPence === null) {
-      setError("Delivery price must be a number (e.g. 3.50).");
-      return;
-    }
-    if (deliveryPence < 0) {
-      setError("Delivery price cannot be negative.");
-      return;
-    }
-    if (deliveryPence > MAX_DELIVERY_PENCE) {
-      setError("Delivery price cannot be more than £100.00.");
-      return;
-    }
-
     const freeThresholdTrimmed = freeThreshold.trim();
     let freeThresholdPence: number | null = null;
     if (freeThresholdTrimmed !== "") {
@@ -276,7 +253,6 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
           delivery_info: shopNorm.value.delivery_info,
           delivery_collect_enabled: collectEnabled,
           delivery_standard_enabled: deliveryEnabled,
-          delivery_standard_pence: deliveryPence,
           delivery_free_threshold_pence: freeThresholdPence,
           default_low_stock_threshold: parseThreshold(
             lowStock,
@@ -433,21 +409,17 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
                 Offer delivery
               </span>
               <span className="mt-0.5 block text-xs text-muted-foreground">
-                Buyers can choose delivery at the price below.
+                Buyers can choose delivery at checkout.
               </span>
             </span>
           </label>
-          <div className="space-y-1">
-            <Label htmlFor="delivery-price">Delivery price (£)</Label>
-            <Input
-              id="delivery-price"
-              inputMode="decimal"
-              value={deliveryPrice}
-              onChange={(event) => setDeliveryPrice(event.target.value)}
-              disabled={pending || !deliveryEnabled}
-              placeholder="0.00"
-            />
-          </div>
+          <p className="rounded-lg border border-dashed border-[var(--tf-border)] bg-muted/30 px-3 py-2 text-sm text-[var(--tf-text-secondary)]">
+            Delivery prices are set by Jelillow based on package size.
+            <span className="mt-1 block text-xs text-muted-foreground">
+              Les prix de livraison sont fixés par Jelillow selon la taille du
+              colis.
+            </span>
+          </p>
           <div className="space-y-1">
             <Label htmlFor="free-delivery-threshold">
               Free delivery when the order is over £

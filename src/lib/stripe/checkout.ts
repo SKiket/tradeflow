@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 import {
   buildCheckoutShippingOptions,
   buildSingleCheckoutShippingOption,
+  loadOrderSizeClass,
   parseShopDeliverySettings,
   type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
@@ -118,6 +119,7 @@ export async function createOrderCheckoutSession(params: {
         ? businessRaw[0]
         : businessRaw;
       const settings = parseShopDeliverySettings(business ?? {});
+      const sizeClass = await loadOrderSizeClass(admin, params.orderId);
       const rawMethod =
         typeof orderContext.delivery_method === "string"
           ? orderContext.delivery_method.trim()
@@ -131,6 +133,7 @@ export async function createOrderCheckoutSession(params: {
           settings,
           goodsTotalPence: totalPence,
           method: chosenMethod,
+          sizeClass,
           lang,
         });
         shippingOptions = single ? [single] : undefined;
@@ -140,6 +143,7 @@ export async function createOrderCheckoutSession(params: {
         shippingOptions = buildCheckoutShippingOptions({
           settings,
           goodsTotalPence: totalPence,
+          sizeClass,
           lang,
         });
       }
