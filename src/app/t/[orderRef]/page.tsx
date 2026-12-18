@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 
 import { LegalFooter } from "@/components/brand/legal-footer";
 import { tenantAccentStyle } from "@/lib/brand/accent";
+import { resolveLang, type SupportedLang } from "@/lib/i18n";
 import {
   formatDateTime,
   formatPence,
@@ -14,6 +16,12 @@ import { ORDER_STATUS } from "@/lib/orders/status";
 import { resolveOgImageUrl, shareMetadata } from "@/lib/seo/open-graph";
 import { orderTrackingUrl } from "@/lib/storefront/url";
 import { waMeOrderHelpUrl } from "@/lib/storefront/whatsapp-order";
+import { cn } from "@/lib/utils";
+import {
+  carrierTrackingLabel,
+  carrierTrackingToneClass,
+  carrierTrackingUpdatedLabel,
+} from "@/lib/tracking/carrier-status-copy";
 import {
   fetchPublicTrackingOrder,
   type PublicTrackingOrder,
@@ -40,7 +48,7 @@ const AFTER_PAID = new Set([
   ORDER_STATUS.REFUNDED,
 ]);
 
-const AFTER_DISPATCHED = new Set([
+const AFTER_DISPATCHED = new Set<string>([
   ORDER_STATUS.DISPATCHED,
   ORDER_STATUS.DELIVERED,
   ORDER_STATUS.RETURN_REQUESTED,
@@ -100,13 +108,23 @@ export async function generateMetadata({
   });
 }
 
+async function resolveTrackingLang(): Promise<SupportedLang> {
+  const headerList = await headers();
+  const accept = headerList.get("accept-language") ?? "";
+  const first = accept.split(",")[0]?.trim() ?? "";
+  return resolveLang(first);
+}
+
 export default async function TrackingPage({ params }: TrackingPageProps) {
   await connection();
   const { orderRef } = await params;
-  const order = await fetchPublicTrackingOrder(orderRef);
+  const [order, lang] = await Promise.all([
+    fetchPublicTrackingOrder(orderRef),
+    resolveTrackingLang(),
+  ]);
   if (!order) notFound();
 
-  return <TrackingView order={order} />;
+  return <TrackingView order={order} lang={lang} />;
 }
 
 const RETURN_OPEN_STATUSES = new Set<string>([
@@ -116,7 +134,13 @@ const RETURN_OPEN_STATUSES = new Set<string>([
   ORDER_STATUS.RETURNED,
 ]);
 
-function TrackingView({ order }: { order: PublicTrackingOrder }) {
+function TrackingView({
+  order,
+  lang,
+}: {
+  order: PublicTrackingOrder;
+  lang: SupportedLang;
+}) {
   const refunded = order.refundedAmountPence > 0;
   const canRequestReturn = order.status === ORDER_STATUS.DELIVERED;
   const returnInProgress = RETURN_OPEN_STATUSES.has(order.status);
@@ -128,6 +152,9 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
   const helpUrl = order.whatsappPhoneE164
     ? waMeOrderHelpUrl(order.whatsappPhoneE164, order.orderRef)
     : null;
+  const carrierStatus = order.carrierTrackingStatus;
+  const showCarrierStatus =
+    Boolean(carrierStatus) && AFTER_DISPATCHED.has(order.status);
 
   return (
     <div
@@ -169,6 +196,29 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
           <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
             {statusLabel(order.status)} · placed {formatDateTime(order.createdAt)}
           </p>
+          {showCarrierStatus && carrierStatus ? (
+            <div
+              className="mt-3"
+              data-tf-carrier-tracking-status={carrierStatus}
+            >
+              <span
+                className={cn(
+                  "inline-flex max-w-full items-center rounded-full px-2.5 py-1 text-left text-[11px] font-bold tracking-wide",
+                  carrierTrackingToneClass(carrierStatus),
+                )}
+              >
+                {carrierTrackingLabel(carrierStatus, lang)}
+              </span>
+              {order.carrierTrackingUpdatedAt ? (
+                <p className="mt-1.5 text-xs text-[var(--tf-text-muted)]">
+                  {carrierTrackingUpdatedLabel(
+                    order.carrierTrackingUpdatedAt,
+                    lang,
+                  )}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </header>
 

@@ -6,6 +6,10 @@ import type { OrderStatus } from "@/lib/orders/status";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { carrierTrackingUrl } from "./carrier";
+import {
+  parseCarrierTrackingStatus,
+  type CarrierTrackingStatus,
+} from "./carrier-status-copy";
 
 export const PUBLIC_ORDER_REF_RE = /^TF-[A-Za-z0-9-]{4,48}$/;
 
@@ -40,6 +44,9 @@ export type PublicTrackingOrder = {
   accentColor: string | null;
   /** Shop WhatsApp when configured — for tracking help deep-links only. */
   whatsappPhoneE164: string | null;
+  /** Carrier tracking_status when known (null/UNKNOWN omitted). */
+  carrierTrackingStatus: CarrierTrackingStatus | null;
+  carrierTrackingUpdatedAt: string | null;
   items: PublicTrackingItem[];
   shipment: PublicTrackingShipment | null;
   history: PublicTrackingEvent[];
@@ -66,7 +73,7 @@ export const fetchPublicTrackingOrder = cache(
     const { data: order, error: orderError } = await supabase
       .from("orders")
       .select(
-        "id, order_ref, status, created_at, total_pence, refunded_amount_pence, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)",
+        "id, order_ref, status, created_at, total_pence, refunded_amount_pence, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)",
       )
       .eq("order_ref", trimmed)
       .is("deleted_at", null)
@@ -154,6 +161,14 @@ export const fetchPublicTrackingOrder = cache(
 
     const phone = business?.whatsapp_phone_e164?.trim() || null;
 
+    const carrierTrackingStatus = parseCarrierTrackingStatus(
+      order.tracking_status as string | null,
+    );
+    const carrierTrackingUpdatedAt =
+      typeof order.tracking_updated_at === "string"
+        ? order.tracking_updated_at
+        : null;
+
     return {
       orderRef: order.order_ref as string,
       status: order.status as OrderStatus,
@@ -166,6 +181,8 @@ export const fetchPublicTrackingOrder = cache(
       bannerUrl: business?.banner_url ?? null,
       accentColor: parseAccentHex(business?.storefront_accent_color),
       whatsappPhoneE164: phone,
+      carrierTrackingStatus,
+      carrierTrackingUpdatedAt,
       items,
       shipment,
       history,
