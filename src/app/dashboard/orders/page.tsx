@@ -16,12 +16,8 @@ import { PerformanceHomeLink } from "../performance-home-link";
 import { ShareHomeLink } from "../share-home-link";
 import { SellerAttentionPanel } from "../seller-attention-panel";
 import { requireSeller } from "../require-seller";
-import {
-  OrdersTable,
-  parseOrdersPage,
-  parseOrdersStatus,
-  type OrderListRow,
-} from "./orders-table";
+import { parseOrdersPage, parseOrdersStatus } from "./orders-query";
+import { OrdersTable, type OrderListRow } from "./orders-table";
 
 export default async function OrdersPage({
   searchParams,
