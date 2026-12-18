@@ -34,9 +34,12 @@ export type PublicTrackingOrder = {
   totalPence: number;
   refundedAmountPence: number;
   businessName: string;
+  businessSlug: string | null;
   logoUrl: string | null;
   bannerUrl: string | null;
   accentColor: string | null;
+  /** Shop WhatsApp when configured — for tracking help deep-links only. */
+  whatsappPhoneE164: string | null;
   items: PublicTrackingItem[];
   shipment: PublicTrackingShipment | null;
   history: PublicTrackingEvent[];
@@ -63,7 +66,7 @@ export const fetchPublicTrackingOrder = cache(
     const { data: order, error: orderError } = await supabase
       .from("orders")
       .select(
-        "id, order_ref, status, created_at, total_pence, refunded_amount_pence, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, businesses(name, logo_url, banner_url, storefront_accent_color)",
+        "id, order_ref, status, created_at, total_pence, refunded_amount_pence, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)",
       )
       .eq("order_ref", trimmed)
       .is("deleted_at", null)
@@ -132,18 +135,24 @@ export const fetchPublicTrackingOrder = cache(
       order.businesses as
         | {
             name: string;
+            slug: string | null;
             logo_url: string | null;
             banner_url: string | null;
             storefront_accent_color: string | null;
+            whatsapp_phone_e164: string | null;
           }
         | {
             name: string;
+            slug: string | null;
             logo_url: string | null;
             banner_url: string | null;
             storefront_accent_color: string | null;
+            whatsapp_phone_e164: string | null;
           }[]
         | null,
     );
+
+    const phone = business?.whatsapp_phone_e164?.trim() || null;
 
     return {
       orderRef: order.order_ref as string,
@@ -152,9 +161,11 @@ export const fetchPublicTrackingOrder = cache(
       totalPence: order.total_pence as number,
       refundedAmountPence: (order.refunded_amount_pence as number) ?? 0,
       businessName: business?.name ?? "Shop",
+      businessSlug: business?.slug?.trim() || null,
       logoUrl: business?.logo_url ?? null,
       bannerUrl: business?.banner_url ?? null,
       accentColor: parseAccentHex(business?.storefront_accent_color),
+      whatsappPhoneE164: phone,
       items,
       shipment,
       history,

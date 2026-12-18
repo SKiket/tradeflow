@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 
@@ -12,6 +13,7 @@ import {
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { resolveOgImageUrl, shareMetadata } from "@/lib/seo/open-graph";
 import { orderTrackingUrl } from "@/lib/storefront/url";
+import { waMeOrderHelpUrl } from "@/lib/storefront/whatsapp-order";
 import {
   fetchPublicTrackingOrder,
   type PublicTrackingOrder,
@@ -118,6 +120,14 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
   const refunded = order.refundedAmountPence > 0;
   const canRequestReturn = order.status === ORDER_STATUS.DELIVERED;
   const returnInProgress = RETURN_OPEN_STATUSES.has(order.status);
+  const shopInitial =
+    order.businessName.trim().slice(0, 1).toUpperCase() || "J";
+  const shopHref = order.businessSlug
+    ? `/s/${encodeURIComponent(order.businessSlug)}`
+    : null;
+  const helpUrl = order.whatsappPhoneE164
+    ? waMeOrderHelpUrl(order.whatsappPhoneE164, order.orderRef)
+    : null;
 
   return (
     <div
@@ -133,12 +143,27 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
             alt=""
             className="size-12 shrink-0 rounded-2xl object-cover ring-1 ring-[var(--tf-border)]"
           />
-        ) : null}
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-[var(--tf-text-primary)]">
+        ) : (
+          <div
+            aria-hidden
+            className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--tenant-accent)_28%,white)] font-[family-name:var(--font-heading)] text-sm font-semibold text-[var(--tenant-accent-text)]"
+          >
+            {shopInitial}
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="font-[family-name:var(--font-heading)] text-base font-semibold tracking-[-0.2px] text-[var(--tf-text-primary)]">
             {order.businessName}
           </p>
-          <h1 className="mt-1 font-sans text-2xl font-semibold tracking-tight tabular-nums">
+          {shopHref ? (
+            <Link
+              href={shopHref}
+              className="mt-1 inline-flex text-sm font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--tf-bg-page)]"
+            >
+              Back to shop
+            </Link>
+          ) : null}
+          <h1 className="mt-3 font-sans text-2xl font-semibold tracking-tight tabular-nums">
             {order.orderRef}
           </h1>
           <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
@@ -147,20 +172,22 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
         </div>
       </header>
 
-      <ol className="mt-6 grid grid-cols-4 gap-2">
+      <ol className="mt-8 grid grid-cols-4 gap-2">
         {MILESTONES.map((step) => {
           const done = step.reached.has(order.status);
+          const isDeliveredStep = step.label === "Delivered";
+          const dotClass = !done
+            ? "bg-[var(--tf-border)]"
+            : isDeliveredStep
+              ? "bg-[var(--copalla-mint)]"
+              : "bg-[var(--copalla-navy)]";
           return (
             <li key={step.label} className="text-center">
               <span
-                className={`mx-auto block size-3 rounded-full ${
-                  done
-                    ? "bg-[var(--tenant-accent)]"
-                    : "bg-[var(--tf-border)]"
-                }`}
+                className={`mx-auto block size-5 rounded-full ${dotClass}`}
               />
               <p
-                className={`mt-2 text-[11px] leading-4 ${
+                className={`mt-2 text-xs leading-4 sm:text-sm ${
                   done
                     ? "font-medium text-[var(--tf-text-primary)]"
                     : "text-[var(--tf-text-muted)]"
@@ -172,6 +199,29 @@ function TrackingView({ order }: { order: PublicTrackingOrder }) {
           );
         })}
       </ol>
+
+      <p className="mt-6 text-sm text-[var(--tf-text-secondary)]">
+        {helpUrl ? (
+          <a
+            href={helpUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--tf-bg-page)]"
+          >
+            Need help with this order?
+          </a>
+        ) : (
+          <>
+            Need help with this order?{" "}
+            <a
+              href="mailto:support@copalla.com"
+              className="font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--tf-bg-page)]"
+            >
+              support@copalla.com
+            </a>
+          </>
+        )}
+      </p>
 
       {order.shipment?.trackingNumber ? (
         <section className="mt-8 rounded-2xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 shadow-sm">

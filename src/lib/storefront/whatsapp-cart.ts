@@ -121,3 +121,18 @@ export function waMeOrderUrl(phoneE164: string, message: string): string {
   const digits = whatsappDigitsFromPhoneOrLink(phoneE164) ?? "";
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
+
+/** Prefill for buyers asking about an existing order from the tracking page. */
+export function storefrontOrderHelpMessage(orderRef: string): string {
+  const ref = stripControlChars(orderRef).replace(/\s+/g, " ").trim();
+  return `Hi! I need help with order ${ref}`;
+}
+
+export function waMeOrderHelpUrl(
+  phoneOrLink: string,
+  orderRef: string,
+): string | null {
+  const digits = whatsappDigitsFromPhoneOrLink(phoneOrLink);
+  if (!digits) return null;
+  return waMeOrderUrl(digits, storefrontOrderHelpMessage(orderRef));
+}
