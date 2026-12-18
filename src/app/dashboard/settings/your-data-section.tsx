@@ -87,7 +87,10 @@ export function YourDataSection({ shopName, closedAt, purgeAfter }: Props) {
   }
 
   return (
-    <section className="space-y-4 rounded-xl border p-4">
+    <section
+      id="your-data"
+      className="scroll-mt-28 space-y-4 rounded-xl border bg-muted/20 p-4"
+    >
       <div>
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           Your data

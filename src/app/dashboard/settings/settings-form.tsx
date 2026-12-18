@@ -47,6 +47,17 @@ const SHOP_LINK_OPTIONS = [
   },
 ];
 
+const JUMP_LINKS = [
+  { href: "#storefront", label: "Storefront" },
+  { href: "#business-details", label: "Business details" },
+  { href: "#ai-and-messages", label: "AI and messages" },
+  { href: "#returns-and-stock", label: "Returns and stock" },
+  { href: "#payments", label: "Payments" },
+  { href: "#billing", label: "Billing" },
+  { href: "#whatsapp", label: "WhatsApp" },
+  { href: "#your-data", label: "Your data" },
+] as const;
+
 export type SettingsFormValues = {
   id: string;
   storefrontUrl: string;
@@ -86,6 +97,28 @@ export type SettingsFormValues = {
 function parseThreshold(value: string, fallback: number) {
   const n = Number.parseInt(value, 10);
   return Number.isFinite(n) ? Math.max(0, n) : fallback;
+}
+
+function SettingsSection({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      className="scroll-mt-28 space-y-4 rounded-xl border bg-muted/20 p-4"
+    >
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
 }
 
 export function SettingsForm({ business }: { business: SettingsFormValues }) {
@@ -141,6 +174,7 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
   });
   const whatsapp = whatsappConnectionStatus(business.whatsapp_phone_e164);
   const brandingUploading = logoUploading || bannerUploading;
+  const paymentsConnected = Boolean(business.stripe_connected_account_id);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -246,15 +280,25 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 pb-24">
+      <nav
+        aria-label="Settings sections"
+        className="flex flex-wrap gap-2 rounded-xl border bg-muted/20 px-3 py-2"
+        data-tf-settings-jump
+      >
+        {JUMP_LINKS.map((link) => (
+          <a
+            key={link.href}
+            href={link.href}
+            className="rounded-full px-2.5 py-1 text-xs font-medium text-[var(--copalla-teal)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
+          >
+            {link.label}
+          </a>
+        ))}
+      </nav>
+
       <form onSubmit={handleSubmit} className="space-y-6">
-        <section
-          id="storefront"
-          className="scroll-mt-24 space-y-3 rounded-xl border bg-muted/20 p-4"
-        >
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-            Storefront
-          </h2>
+        <SettingsSection id="storefront" title="Storefront">
           <p className="text-sm text-muted-foreground">
             Share this link so buyers can browse your catalog and order on
             WhatsApp. No login required.
@@ -292,12 +336,9 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
             disabled={pending}
             onUploadingChange={setBannerUploading}
           />
-        </section>
+        </SettingsSection>
 
-        <section className="space-y-4 rounded-xl border p-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-            Business
-          </h2>
+        <SettingsSection id="business-details" title="Business details">
           <div className="space-y-1">
             <Label htmlFor="business-name">Business name</Label>
             <Input
@@ -338,6 +379,9 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
               />
             </div>
           </div>
+        </SettingsSection>
+
+        <SettingsSection id="ai-and-messages" title="AI and messages">
           <div className="space-y-1">
             <Label htmlFor="ai-tone">AI tone</Label>
             <select
@@ -471,7 +515,10 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
               </div>
             ))}
           </div>
-          <div id="returns" className="scroll-mt-24 space-y-1">
+        </SettingsSection>
+
+        <SettingsSection id="returns-and-stock" title="Returns and stock">
+          <div className="space-y-1">
             <Label htmlFor="returns-policy">Returns policy</Label>
             <textarea
               id="returns-policy"
@@ -525,7 +572,7 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
               their own threshold.
             </p>
           </div>
-        </section>
+        </SettingsSection>
 
         {error && (
           <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -538,18 +585,24 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
           </p>
         )}
 
-        <Button type="submit" disabled={pending || brandingUploading}>
-          {pending ? "Saving…" : "Save settings"}
-        </Button>
+        <div
+          className="sticky bottom-0 z-20 -mx-1 border-t border-[var(--tf-border)] bg-[color-mix(in_srgb,var(--tf-bg-page)_92%,transparent)] px-1 py-3 backdrop-blur-sm"
+          data-tf-settings-sticky-save
+        >
+          <Button
+            type="submit"
+            className="w-full sm:w-auto"
+            disabled={pending || brandingUploading}
+          >
+            {pending ? "Saving…" : "Save settings"}
+          </Button>
+        </div>
       </form>
 
-      <section
-        id="stripe"
-        className="scroll-mt-24 space-y-3 rounded-xl border bg-muted/20 p-4"
-      >
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          Stripe
-        </h2>
+      <SettingsSection id="payments" title="Payments">
+        <p className="text-sm font-medium" data-tf-payments-connected>
+          {paymentsConnected ? "Connected" : "Not connected"}
+        </p>
         <p className="text-sm font-medium">{stripe.headline}</p>
         <p className="text-sm text-muted-foreground">{stripe.detail}</p>
         <dl className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -573,11 +626,6 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
           </div>
         </dl>
         <p className="text-xs text-muted-foreground">
-          {business.stripe_connected_account_id
-            ? `Connected account ${business.stripe_connected_account_id}`
-            : "No connected account ID"}
-        </p>
-        <p className="text-xs text-muted-foreground">
           This is how buyers pay you. Jelillow billing (your £19/month
           subscription plus per-order fees) is separate, below.
         </p>
@@ -595,12 +643,9 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
                 : "Connect Stripe"}
           </Button>
         ) : null}
-      </section>
+      </SettingsSection>
 
-      <section
-        id="billing"
-        className="space-y-3 rounded-xl border bg-muted/20 p-4"
-      >
+      <SettingsSection id="billing" title="Billing">
         <p className="text-sm font-medium">{business.billingCopy.headline}</p>
         <p className="text-sm text-muted-foreground">
           {business.billingCopy.detail}
@@ -624,18 +669,21 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
             {billingPending ? "Redirecting to Stripe…" : "Start your free trial"}
           </Button>
         )}
-      </section>
+      </SettingsSection>
 
-      <section
-        id="whatsapp"
-        className="scroll-mt-24 space-y-3 rounded-xl border bg-muted/20 p-4"
-      >
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          WhatsApp
-        </h2>
+      <SettingsSection id="whatsapp" title="WhatsApp">
         <p className="text-sm font-medium">{whatsapp.headline}</p>
-        <p className="text-sm text-muted-foreground">{whatsapp.detail}</p>
-      </section>
+        {whatsapp.formattedPhone ? (
+          <p
+            className="font-sans text-sm tabular-nums text-[var(--tf-text-primary)]"
+            data-tf-whatsapp-phone
+          >
+            {whatsapp.formattedPhone}
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">{whatsapp.detail}</p>
+        )}
+      </SettingsSection>
     </div>
   );
 }
