@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { COPALLA_PRIVACY_URL, COPALLA_TERMS_URL } from "@/lib/legal";
 
 export function LegalLinks({
@@ -9,23 +11,13 @@ export function LegalLinks({
 }) {
   return (
     <p className={className}>
-      <a
-        href={COPALLA_PRIVACY_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={linkClassName}
-      >
+      <Link href={COPALLA_PRIVACY_URL} className={linkClassName}>
         Privacy
-      </a>
+      </Link>
       <span aria-hidden> · </span>
-      <a
-        href={COPALLA_TERMS_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={linkClassName}
-      >
+      <Link href={COPALLA_TERMS_URL} className={linkClassName}>
         Terms
-      </a>
+      </Link>
     </p>
   );
 }

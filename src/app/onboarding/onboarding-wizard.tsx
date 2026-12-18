@@ -431,23 +431,17 @@ export function OnboardingWizard({
           </Button>
           <p className="text-xs text-muted-foreground">
             By starting a trial you agree to our{" "}
-            <a
-              href={COPALLA_TERMS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline underline-offset-2"
-            >
+            <a href={COPALLA_TERMS_URL} className="underline underline-offset-2">
               Terms
             </a>{" "}
             and{" "}
             <a
               href={COPALLA_PRIVACY_URL}
-              target="_blank"
-              rel="noopener noreferrer"
               className="underline underline-offset-2"
             >
               Privacy Policy
-            </a>.
+            </a>
+            .
           </p>
         </div>
       )}

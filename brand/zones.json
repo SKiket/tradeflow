@@ -6,6 +6,8 @@
     { "pattern": "/pay/**", "zone": "A" },
     { "pattern": "/", "zone": "B" },
     { "pattern": "/login", "zone": "B" },
+    { "pattern": "/privacy", "zone": "B" },
+    { "pattern": "/terms", "zone": "B" },
     { "pattern": "/auth/**", "zone": "B" },
     { "pattern": "/onboarding", "zone": "B" },
     { "pattern": "/onboarding/**", "zone": "B" },

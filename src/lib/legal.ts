@@ -1,2 +1,2 @@
-export const COPALLA_PRIVACY_URL = "https://copalla.com/privacy";
-export const COPALLA_TERMS_URL = "https://copalla.com/terms";
+export const COPALLA_PRIVACY_URL = "/privacy";
+export const COPALLA_TERMS_URL = "/terms";
