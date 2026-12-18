@@ -20,7 +20,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   const { data, error } = await supabase
     .from("businesses")
     .select(
-      "id, slug, name, logo_url, banner_url, dispatch_address_line1, dispatch_city, dispatch_postcode, returns_policy_text, return_window_days, ai_tone, shop_link_in_chats, shop_faq, delivery_info, default_low_stock_threshold, stripe_connected_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, stripe_transfers_capability_active, stripe_customer_id, stripe_subscription_id, stripe_subscription_status, trial_ends_at, whatsapp_phone_e164, storefront_accent_color, closed_at, purge_after",
+      "id, slug, name, logo_url, banner_url, dispatch_address_line1, dispatch_city, dispatch_postcode, returns_policy_text, return_window_days, ai_tone, shop_link_in_chats, shop_faq, delivery_info, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence, default_low_stock_threshold, stripe_connected_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, stripe_transfers_capability_active, stripe_customer_id, stripe_subscription_id, stripe_subscription_status, trial_ends_at, whatsapp_phone_e164, storefront_accent_color, closed_at, purge_after",
     )
     .eq("id", businessId)
     .maybeSingle();
@@ -72,6 +72,16 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           .filter((item) => item.question && item.answer)
       : [],
     delivery_info: (data.delivery_info as string | null) ?? null,
+    delivery_collect_enabled: data.delivery_collect_enabled !== false,
+    delivery_standard_enabled: data.delivery_standard_enabled !== false,
+    delivery_standard_pence:
+      typeof data.delivery_standard_pence === "number"
+        ? (data.delivery_standard_pence as number)
+        : 0,
+    delivery_free_threshold_pence:
+      typeof data.delivery_free_threshold_pence === "number"
+        ? (data.delivery_free_threshold_pence as number)
+        : null,
     default_low_stock_threshold:
       (data.default_low_stock_threshold as number | null) ?? 5,
     stripe_connected_account_id:

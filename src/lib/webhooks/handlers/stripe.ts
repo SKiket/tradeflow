@@ -4,6 +4,7 @@ import { handleEarlyFraudWarning } from "@/lib/disputes/fraud-warnings";
 import { handleDisputeEvent } from "@/lib/disputes/handle-dispute-event";
 import { handleDisputeRecoveryInvoice } from "@/lib/disputes/recover";
 import { fulfilPaidOrder, notifyBuyerPaymentFailed } from "@/lib/orders/fulfil-order";
+import { persistOrderDeliveryChoice } from "@/lib/orders/persist-delivery-choice";
 import { processRefundUpdated } from "@/lib/orders/refund-order";
 import { persistOrderShippingAddress, shippingAddressFromSession } from "@/lib/orders/shipping-address";
 import { resolveOrderIdFromCheckoutSession } from "@/lib/orders/resolve-order-from-checkout";
@@ -159,6 +160,7 @@ async function handleCheckoutSessionCompleted(
   const paymentStatus = session.payment_status;
   const shippingAddress = shippingAddressFromSession(session);
   await persistOrderShippingAddress(supabase, orderId, shippingAddress);
+  await persistOrderDeliveryChoice(supabase, orderId, session);
 
   if (paymentStatus === "paid") {
     const result = await fulfilPaidOrder(supabase, orderId, { shippingAddress });
@@ -222,6 +224,7 @@ async function handleCheckoutAsyncPaymentSucceeded(
 
   const shippingAddress = shippingAddressFromSession(session);
   await persistOrderShippingAddress(supabase, orderId, shippingAddress);
+  await persistOrderDeliveryChoice(supabase, orderId, session);
 
   const result = await fulfilPaidOrder(supabase, orderId, { shippingAddress });
   console.info("[stripe-webhook] checkout.session.async_payment_succeeded", {

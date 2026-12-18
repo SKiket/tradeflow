@@ -68,6 +68,9 @@ export type MessageId =
   | "billing.shop_closed"
   | "voice.too_long"
   | "voice.unclear"
-  | "voice.heard_prefix";
+  | "voice.heard_prefix"
+  | "checkout.shipping_collect"
+  | "checkout.shipping_delivery"
+  | "checkout.shipping_free_delivery";
 
 export type MessageVars = Record<string, string | number>;

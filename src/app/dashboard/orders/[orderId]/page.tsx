@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { StatusBadge } from "@/components/orders/status-badge";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import { isOpenDisputeStatus } from "@/lib/disputes/constants";
+import { deliveryMethodLabel } from "@/lib/orders/delivery-options";
 import {
   formatDateTime,
   formatPence,
@@ -46,7 +47,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   const { data: order } = await supabase
     .from("orders")
     .select(
-      "id, order_ref, status, dispute_status, total_pence, refunded_amount_pence, application_fee_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)",
+      "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_fee_pence, refunded_amount_pence, application_fee_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)",
     )
     .eq("id", orderId)
     .eq("business_id", businessId)
@@ -405,30 +406,61 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
               <tfoot>
                 <tr className="border-t border-[var(--tf-border)] bg-[var(--tf-bg-page)]">
                   <td colSpan={4} className="px-4 py-3 text-right font-medium">
-                    Total
+                    Goods total
                   </td>
                   <td className="px-4 py-3 text-right font-semibold tabular-nums">
                     {formatPence(order.total_pence as number)}
                   </td>
                 </tr>
+                {typeof order.delivery_method === "string" ||
+                (typeof order.delivery_fee_pence === "number" &&
+                  (order.delivery_fee_pence as number) > 0) ? (
+                  <tr className="bg-[var(--tf-bg-page)]">
+                    <td
+                      colSpan={4}
+                      className="px-4 py-2 text-right text-[var(--tf-text-secondary)]"
+                    >
+                      {deliveryMethodLabel(
+                        order.delivery_method as string | null,
+                        returnsLang,
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-right tabular-nums text-[var(--tf-text-secondary)]">
+                      {formatPence(
+                        typeof order.delivery_fee_pence === "number"
+                          ? (order.delivery_fee_pence as number)
+                          : 0,
+                      )}
+                    </td>
+                  </tr>
+                ) : null}
               </tfoot>
             </table>
           </div>
         )}
         {(() => {
           const total = order.total_pence as number;
+          const deliveryFee =
+            typeof order.delivery_fee_pence === "number"
+              ? (order.delivery_fee_pence as number)
+              : 0;
           const fee =
             typeof order.application_fee_pence === "number"
               ? (order.application_fee_pence as number)
               : null;
           const paidViaJelillow = Boolean(order.stripe_payment_intent_id);
           if (paidViaJelillow && fee != null && fee >= 0) {
-            const receive = Math.max(0, total - fee);
+            // Fee is on goods only; seller keeps the delivery charge.
+            const receive = Math.max(0, total + deliveryFee - fee);
             return (
               <p className="text-sm text-[var(--tf-text-secondary)]">
-                Order total {formatPence(total)}, Jelillow fee{" "}
-                {formatPence(fee)}, you receive {formatPence(receive)}.
-                Jelillow&apos;s fee is returned on refunds.
+                Goods {formatPence(total)}
+                {deliveryFee > 0 || order.delivery_method
+                  ? `, delivery ${formatPence(deliveryFee)}`
+                  : ""}
+                , Jelillow fee {formatPence(fee)} (on goods only), you receive{" "}
+                {formatPence(receive)}. Jelillow&apos;s fee is returned on
+                refunds.
               </p>
             );
           }

@@ -15,6 +15,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ImageUpload } from "@/components/upload/image-upload";
 import {
+  poundsToPence,
+  penceToPoundsInput,
+} from "@/lib/orders/display";
+import {
   DEFAULT_RETURN_WINDOW_DAYS,
   RETURN_WINDOW_BELOW_STATUTORY_WARNING,
 } from "@/lib/orders/return-window";
@@ -26,6 +30,8 @@ import {
   stripePaymentsStatus,
   whatsappConnectionStatus,
 } from "@/lib/settings/status";
+
+const MAX_DELIVERY_PENCE = 10_000;
 
 const AI_TONES = ["friendly", "professional", "concise", "warm"] as const;
 
@@ -49,6 +55,7 @@ const SHOP_LINK_OPTIONS = [
 
 const JUMP_LINKS = [
   { href: "#storefront", label: "Storefront" },
+  { href: "#delivery", label: "Delivery" },
   { href: "#business-details", label: "Business details" },
   { href: "#ai-and-messages", label: "AI and messages" },
   { href: "#returns-and-stock", label: "Returns and stock" },
@@ -70,6 +77,10 @@ export type SettingsFormValues = {
   ai_tone: string;
   shop_faq: FaqItem[];
   delivery_info: string | null;
+  delivery_collect_enabled: boolean;
+  delivery_standard_enabled: boolean;
+  delivery_standard_pence: number;
+  delivery_free_threshold_pence: number | null;
   default_low_stock_threshold: number;
   stripe_connected_account_id: string | null;
   stripe_charges_enabled: boolean;
@@ -140,6 +151,21 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
   const [deliveryInfo, setDeliveryInfo] = useState(
     business.delivery_info ?? "",
   );
+  const [collectEnabled, setCollectEnabled] = useState(
+    business.delivery_collect_enabled !== false,
+  );
+  const [deliveryEnabled, setDeliveryEnabled] = useState(
+    business.delivery_standard_enabled !== false,
+  );
+  const [deliveryPrice, setDeliveryPrice] = useState(
+    penceToPoundsInput(business.delivery_standard_pence ?? 0),
+  );
+  const [freeThreshold, setFreeThreshold] = useState(
+    business.delivery_free_threshold_pence === null ||
+      business.delivery_free_threshold_pence === undefined
+      ? ""
+      : penceToPoundsInput(business.delivery_free_threshold_pence),
+  );
   const [shopFaq, setShopFaq] = useState<FaqItem[]>(business.shop_faq ?? []);
   const [lowStock, setLowStock] = useState(
     String(business.default_low_stock_threshold ?? 5),
@@ -196,6 +222,40 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
       return;
     }
 
+    const deliveryPriceTrimmed = deliveryPrice.trim();
+    const deliveryPence = poundsToPence(
+      deliveryPriceTrimmed === "" ? "0" : deliveryPriceTrimmed,
+    );
+    if (deliveryPence === null) {
+      setError("Delivery price must be a number (e.g. 3.50).");
+      return;
+    }
+    if (deliveryPence < 0) {
+      setError("Delivery price cannot be negative.");
+      return;
+    }
+    if (deliveryPence > MAX_DELIVERY_PENCE) {
+      setError("Delivery price cannot be more than £100.00.");
+      return;
+    }
+
+    const freeThresholdTrimmed = freeThreshold.trim();
+    let freeThresholdPence: number | null = null;
+    if (freeThresholdTrimmed !== "") {
+      const parsed = poundsToPence(freeThresholdTrimmed);
+      if (parsed === null) {
+        setError(
+          "Free delivery threshold must be a number, or left empty for no free delivery.",
+        );
+        return;
+      }
+      if (parsed < 0) {
+        setError("Free delivery threshold cannot be negative.");
+        return;
+      }
+      freeThresholdPence = parsed;
+    }
+
     setPending(true);
     const supabase = createClient();
     try {
@@ -214,6 +274,10 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
           shop_link_in_chats: shopLinkInChats,
           shop_faq: shopNorm.value.shop_faq,
           delivery_info: shopNorm.value.delivery_info,
+          delivery_collect_enabled: collectEnabled,
+          delivery_standard_enabled: deliveryEnabled,
+          delivery_standard_pence: deliveryPence,
+          delivery_free_threshold_pence: freeThresholdPence,
           default_low_stock_threshold: parseThreshold(
             lowStock,
             business.default_low_stock_threshold ?? 5,
@@ -336,6 +400,70 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
             disabled={pending}
             onUploadingChange={setBannerUploading}
           />
+        </SettingsSection>
+
+        <SettingsSection id="delivery" title="Delivery">
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 rounded border-[var(--tf-border)]"
+              checked={collectEnabled}
+              onChange={(event) => setCollectEnabled(event.target.checked)}
+              disabled={pending}
+            />
+            <span>
+              <span className="font-medium text-[var(--tf-text-primary)]">
+                Allow collection in person
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Buyers can choose collect at checkout for £0.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 rounded border-[var(--tf-border)]"
+              checked={deliveryEnabled}
+              onChange={(event) => setDeliveryEnabled(event.target.checked)}
+              disabled={pending}
+            />
+            <span>
+              <span className="font-medium text-[var(--tf-text-primary)]">
+                Offer delivery
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Buyers can choose delivery at the price below.
+              </span>
+            </span>
+          </label>
+          <div className="space-y-1">
+            <Label htmlFor="delivery-price">Delivery price (£)</Label>
+            <Input
+              id="delivery-price"
+              inputMode="decimal"
+              value={deliveryPrice}
+              onChange={(event) => setDeliveryPrice(event.target.value)}
+              disabled={pending || !deliveryEnabled}
+              placeholder="0.00"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="free-delivery-threshold">
+              Free delivery when the order is over £
+            </Label>
+            <Input
+              id="free-delivery-threshold"
+              inputMode="decimal"
+              value={freeThreshold}
+              onChange={(event) => setFreeThreshold(event.target.value)}
+              disabled={pending || !deliveryEnabled}
+              placeholder=""
+            />
+            <p className="text-xs text-muted-foreground">
+              Leave empty for no free delivery. Enter 0 for always free.
+            </p>
+          </div>
         </SettingsSection>
 
         <SettingsSection id="business-details" title="Business details">

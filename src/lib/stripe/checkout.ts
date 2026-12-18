@@ -1,6 +1,11 @@
 import type Stripe from "stripe";
 
 import {
+  buildCheckoutShippingOptions,
+  parseShopDeliverySettings,
+} from "@/lib/orders/delivery-options";
+import { resolveLang } from "@/lib/i18n";
+import {
   applicationFeeForCheckout,
   getActivePricing,
 } from "@/lib/pricing/config";
@@ -29,7 +34,8 @@ export interface CheckoutLineItem {
  *
  * Uses Checkout — not a raw PaymentIntent — so we get a shareable URL
  * suitable for WhatsApp. Funds route to the seller's connected account.
- * Application fee comes from active pricing_config (order % + fixed).
+ * Application fee comes from active pricing_config (order % + fixed) on
+ * the GOODS total only — never on delivery.
  */
 export async function createOrderCheckoutSession(params: {
   connectedAccountId: string;
@@ -48,13 +54,13 @@ export async function createOrderCheckoutSession(params: {
   );
 
   const pricing = await getActivePricing();
+  // Fee base = goods line items only (delivery is a Stripe shipping_option).
   const applicationFeePence = applicationFeeForCheckout({
     amountPence: totalPence,
     pricing,
     subscriptionStatus: params.subscriptionStatus,
   });
 
-  // Persist fee + config id for history (cash/outside-paid paths leave these null).
   const admin = createAdminClient();
   await admin
     .from("orders")
@@ -64,8 +70,60 @@ export async function createOrderCheckoutSession(params: {
     })
     .eq("id", params.orderId);
 
+  let lang = resolveLang(null);
+  let shippingOptions:
+    | ReturnType<typeof buildCheckoutShippingOptions>
+    | undefined;
+
+  {
+    const { data: orderContext, error: contextError } = await admin
+      .from("orders")
+      .select(
+        "customers(preferred_language), businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence)",
+      )
+      .eq("id", params.orderId)
+      .maybeSingle();
+
+    if (!contextError && orderContext) {
+      const customerRaw = orderContext.customers as
+        | { preferred_language?: string | null }
+        | { preferred_language?: string | null }[]
+        | null
+        | undefined;
+      const customer = Array.isArray(customerRaw)
+        ? customerRaw[0]
+        : customerRaw;
+      lang = resolveLang(customer?.preferred_language);
+
+      const businessRaw = orderContext.businesses as
+        | {
+            delivery_collect_enabled?: boolean | null;
+            delivery_standard_enabled?: boolean | null;
+            delivery_standard_pence?: number | null;
+            delivery_free_threshold_pence?: number | null;
+          }
+        | {
+            delivery_collect_enabled?: boolean | null;
+            delivery_standard_enabled?: boolean | null;
+            delivery_standard_pence?: number | null;
+            delivery_free_threshold_pence?: number | null;
+          }[]
+        | null
+        | undefined;
+      const business = Array.isArray(businessRaw)
+        ? businessRaw[0]
+        : businessRaw;
+      shippingOptions = buildCheckoutShippingOptions({
+        settings: parseShopDeliverySettings(business ?? {}),
+        goodsTotalPence: totalPence,
+        lang,
+      });
+    }
+  }
+
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
+    locale: lang === "fr" ? "fr" : "en",
     payment_method_types: ["card", "pay_by_bank"],
     line_items: params.lineItems.map((item) => ({
       price_data: {
@@ -94,6 +152,7 @@ export async function createOrderCheckoutSession(params: {
     shipping_address_collection: {
       allowed_countries: ["GB"],
     },
+    ...(shippingOptions ? { shipping_options: shippingOptions } : {}),
     success_url: `${base}/pay/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${base}/pay/cancelled?order_ref=${encodeURIComponent(params.orderRef)}`,
     // Explicit 24h (Stripe's max / default). Callers pass the same unix

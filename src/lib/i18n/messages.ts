@@ -274,4 +274,16 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: 'I heard: "{transcript}" — ',
     fr: 'J\'ai entendu : « {transcript} » — ',
   },
+  "checkout.shipping_collect": {
+    en: "Collect in person",
+    fr: "Retrait en personne",
+  },
+  "checkout.shipping_delivery": {
+    en: "Delivery",
+    fr: "Livraison",
+  },
+  "checkout.shipping_free_delivery": {
+    en: "Free delivery",
+    fr: "Livraison gratuite",
+  },
 };

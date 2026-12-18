@@ -42,6 +42,7 @@ interface OrderRow {
   thread_id: string | null;
   status: string;
   total_pence: number;
+  delivery_fee_pence: number;
   refunded_amount_pence: number;
   stripe_payment_intent_id: string | null;
 }
@@ -50,8 +51,15 @@ function formatPence(pence: number): string {
   return `£${(pence / 100).toFixed(2)}`;
 }
 
+/** Goods + delivery charged to the buyer (delivery is not in total_pence). */
+export function buyerPaidTotalPence(
+  order: Pick<OrderRow, "total_pence" | "delivery_fee_pence">,
+): number {
+  return Math.max(0, order.total_pence) + Math.max(0, order.delivery_fee_pence ?? 0);
+}
+
 function refundableAmount(order: OrderRow): number {
-  return Math.max(0, order.total_pence - (order.refunded_amount_pence ?? 0));
+  return Math.max(0, buyerPaidTotalPence(order) - (order.refunded_amount_pence ?? 0));
 }
 
 /**
@@ -68,7 +76,7 @@ export async function initiateRefund(
   const { data: order, error } = await supabase
     .from("orders")
     .select(
-      "id, order_ref, business_id, customer_id, thread_id, status, total_pence, refunded_amount_pence, stripe_payment_intent_id",
+      "id, order_ref, business_id, customer_id, thread_id, status, total_pence, delivery_fee_pence, refunded_amount_pence, stripe_payment_intent_id",
     )
     .eq("id", orderId)
     .is("deleted_at", null)
@@ -77,7 +85,13 @@ export async function initiateRefund(
   if (error) throw new Error(error.message);
   if (!order) throw new Error("ORDER_NOT_FOUND");
 
-  const row = order as OrderRow;
+  const row = {
+    ...(order as OrderRow),
+    delivery_fee_pence:
+      typeof (order as OrderRow).delivery_fee_pence === "number"
+        ? (order as OrderRow).delivery_fee_pence
+        : 0,
+  };
 
   if (row.status === ORDER_STATUS.REFUND_PENDING) {
     return { action: "refund_in_progress", orderId };
@@ -213,7 +227,7 @@ export async function processRefundUpdated(
   const { data: order } = await supabase
     .from("orders")
     .select(
-      "id, order_ref, business_id, customer_id, thread_id, status, total_pence, refunded_amount_pence",
+      "id, order_ref, business_id, customer_id, thread_id, status, total_pence, delivery_fee_pence, refunded_amount_pence",
     )
     .eq("stripe_payment_intent_id", paymentIntentId)
     .maybeSingle();
@@ -221,6 +235,15 @@ export async function processRefundUpdated(
   if (!order) {
     return { action: "skipped", reason: "order_not_found" };
   }
+
+  const orderRow = {
+    ...(order as OrderRow),
+    delivery_fee_pence:
+      typeof (order as { delivery_fee_pence?: number }).delivery_fee_pence ===
+      "number"
+        ? (order as { delivery_fee_pence: number }).delivery_fee_pence
+        : 0,
+  };
 
   const { data: ledger } = await supabase
     .from("order_refunds")
@@ -280,9 +303,11 @@ export async function processRefundUpdated(
   }
 
   if (refund.status === "succeeded") {
-    const newRefunded = (order.refunded_amount_pence ?? 0) + ledger.amount_pence;
+    const newRefunded =
+      (orderRow.refunded_amount_pence ?? 0) + ledger.amount_pence;
+    // Full refund includes delivery_fee_pence (not part of total_pence / fee base).
     const finalStatus =
-      newRefunded >= order.total_pence
+      newRefunded >= buyerPaidTotalPence(orderRow)
         ? ORDER_STATUS.REFUNDED
         : ORDER_STATUS.PARTIALLY_REFUNDED;
 
@@ -297,17 +322,17 @@ export async function processRefundUpdated(
         refunded_amount_pence: newRefunded,
         status: finalStatus,
       })
-      .eq("id", order.id);
+      .eq("id", orderRow.id);
 
     await supabase.from("order_status_history").insert({
-      order_id: order.id,
-      business_id: order.business_id,
+      order_id: orderRow.id,
+      business_id: orderRow.business_id,
       from_status: ORDER_STATUS.REFUND_PENDING,
       to_status: finalStatus,
     });
 
     await notifyBuyerRefundSucceeded({
-      order: order as OrderRow,
+      order: orderRow,
       amountPence: ledger.amount_pence,
       reason: ledger.reason,
       isFullRefund: finalStatus === ORDER_STATUS.REFUNDED,
@@ -315,7 +340,7 @@ export async function processRefundUpdated(
 
     return {
       action: "succeeded",
-      orderId: order.id,
+      orderId: orderRow.id,
       stripeRefundId: refund.id,
       alreadyProcessed: false,
     };
