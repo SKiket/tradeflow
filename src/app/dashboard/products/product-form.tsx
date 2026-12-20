@@ -52,6 +52,7 @@ export type ProductFormValues = {
   images: ProductImageRow[];
   active: boolean;
   size_class?: SizeClass;
+  weight_grams?: number | null;
   usage_instructions?: string | null;
   ingredients?: string | null;
   storage_and_care?: string | null;
@@ -132,6 +133,9 @@ export function ProductForm({
   const [sizeClass, setSizeClass] = useState<SizeClass>(
     parseSizeClass(product?.size_class),
   );
+  const [productWeightGrams, setProductWeightGrams] = useState(
+    product?.weight_grams != null ? String(product.weight_grams) : "",
+  );
   const [images, setImages] = useState<GalleryDraft[]>(() => {
     if (product?.images?.length) {
       return sortProductImages(product.images).map((image) => ({
@@ -190,6 +194,17 @@ export function ProductForm({
       return;
     }
 
+    const weightRaw = productWeightGrams.trim();
+    let productWeight: number | null = null;
+    if (weightRaw) {
+      const grams = Number.parseInt(weightRaw, 10);
+      if (!Number.isInteger(grams) || grams < 1 || grams > 30000) {
+        setError("Weight must be a whole number of grams between 1 and 30000.");
+        return;
+      }
+      productWeight = grams;
+    }
+
     const weightByClientId = new Map<string, number>();
     for (const variant of variants) {
       if (variant.removed) continue;
@@ -230,18 +245,28 @@ export function ProductForm({
       let productId = product?.id;
 
       if (isEdit && productId) {
-        const { error: updateError } = await supabase
+        const productUpdate = {
+          name: trimmedName,
+          description: desc || null,
+          price_pence: pricePence,
+          photo_url: photo,
+          active,
+          size_class: sizeClass,
+          weight_grams: productWeight,
+          ...knowledgePayload,
+        };
+        let { error: updateError } = await supabase
           .from("products")
-          .update({
-            name: trimmedName,
-            description: desc || null,
-            price_pence: pricePence,
-            photo_url: photo,
-            active,
-            size_class: sizeClass,
-            ...knowledgePayload,
-          })
+          .update(productUpdate)
           .eq("id", productId);
+        if (updateError && /weight_grams/i.test(updateError.message)) {
+          const { weight_grams: _ignored, ...withoutWeight } = productUpdate;
+          const retry = await supabase
+            .from("products")
+            .update(withoutWeight)
+            .eq("id", productId);
+          updateError = retry.error;
+        }
         if (updateError) throw new Error(updateError.message);
       } else {
         const variantsToCreate = variants
@@ -263,6 +288,8 @@ export function ProductForm({
           price_pence: pricePence,
           photo_url: photo,
           active,
+          size_class: sizeClass,
+          weight_grams: productWeight,
           ...knowledgePayload,
           variants: variantsToCreate,
         });
@@ -387,29 +414,45 @@ export function ProductForm({
             className="max-w-xs"
           />
         </div>
-        {isEdit ? (
-          <div className="space-y-1">
-            <Label htmlFor="product-size-class">Package size</Label>
-            <select
-              id="product-size-class"
-              value={sizeClass}
-              onChange={(event) =>
-                setSizeClass(parseSizeClass(event.target.value))
-              }
-              disabled={pending}
-              className="flex h-9 w-full max-w-xs rounded-lg border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {SIZE_CLASSES.map((value) => (
-                <option key={value} value={value}>
-                  {SIZE_CLASS_LABELS[value]} — {SIZE_CLASS_HINTS[value]}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-muted-foreground">
-              Used for Jelillow delivery pricing. Default is Small.
-            </p>
-          </div>
-        ) : null}
+        <div className="space-y-1">
+          <Label htmlFor="product-size-class">Package size</Label>
+          <select
+            id="product-size-class"
+            value={sizeClass}
+            onChange={(event) =>
+              setSizeClass(parseSizeClass(event.target.value))
+            }
+            disabled={pending}
+            className="flex h-9 w-full max-w-xs rounded-lg border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {SIZE_CLASSES.map((value) => (
+              <option key={value} value={value}>
+                {SIZE_CLASS_LABELS[value]} — {SIZE_CLASS_HINTS[value]}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-muted-foreground">
+            Used for Jelillow delivery pricing. Default is Small.
+          </p>
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="product-weight-grams">Weight (g)</Label>
+          <Input
+            id="product-weight-grams"
+            type="number"
+            inputMode="numeric"
+            min="1"
+            max="30000"
+            step="1"
+            value={productWeightGrams}
+            onChange={(event) => setProductWeightGrams(event.target.value)}
+            disabled={pending}
+            className="max-w-xs"
+          />
+          <p className="text-xs text-muted-foreground">
+            Leave blank to use a typical weight for this size
+          </p>
+        </div>
         <ProductGalleryUpload
           images={images}
           onChange={setImages}

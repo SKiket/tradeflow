@@ -3,11 +3,14 @@ import type Stripe from "stripe";
 import {
   buildCheckoutShippingOptions,
   buildSingleCheckoutShippingOption,
+  loadOrderPackResult,
   loadOrderSizeClass,
   parseShopDeliverySettings,
+  settingsForPackResult,
   type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
 import { deliveryQuote } from "@/lib/orders/delivery-rates";
+import { largestParcelSize } from "@/lib/orders/parcel-packing";
 import {
   freeDeliveryCourierCostForPayout,
   sellerTransferPence,
@@ -117,8 +120,13 @@ export async function createOrderCheckoutSession(params: {
       const business = Array.isArray(businessRaw)
         ? businessRaw[0]
         : businessRaw;
-      const settings = parseShopDeliverySettings(business ?? {});
-      const sizeClass = await loadOrderSizeClass(admin, params.orderId);
+      const shopSettings = parseShopDeliverySettings(business ?? {});
+      const packed = await loadOrderPackResult(admin, params.orderId);
+      const parcels = packed.ok ? packed.parcels : null;
+      const settings = settingsForPackResult(shopSettings, packed);
+      const sizeClass = parcels
+        ? largestParcelSize(parcels)
+        : await loadOrderSizeClass(admin, params.orderId);
       const rawMethod =
         typeof orderContext.delivery_method === "string"
           ? orderContext.delivery_method.trim()
@@ -135,7 +143,7 @@ export async function createOrderCheckoutSession(params: {
         typeof orderContext.delivery_fee_pence === "number"
           ? Math.max(0, orderContext.delivery_fee_pence)
           : 0;
-      const quote = deliveryQuote(sizeClass, totalPence, {
+      const quote = deliveryQuote(parcels ?? sizeClass, totalPence, {
         deliveryEnabled: settings.deliveryEnabled,
         freeThresholdPence: settings.freeThresholdPence,
       });
@@ -162,6 +170,7 @@ export async function createOrderCheckoutSession(params: {
           goodsTotalPence: totalPence,
           method: chosenMethod,
           sizeClass,
+          parcels,
           lang,
         });
         shippingOptions = single ? [single] : undefined;
@@ -172,6 +181,7 @@ export async function createOrderCheckoutSession(params: {
           settings,
           goodsTotalPence: totalPence,
           sizeClass,
+          parcels,
           lang,
         });
       }

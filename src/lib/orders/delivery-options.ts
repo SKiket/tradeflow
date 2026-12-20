@@ -9,6 +9,24 @@ import {
   parseSizeClass,
   type SizeClass,
 } from "@/lib/orders/delivery-rates";
+import {
+  largestParcelSize,
+  packParcels,
+  parcelsForStorage,
+  type PackedParcel,
+  type PackItem,
+  type PackResult,
+} from "@/lib/orders/parcel-packing";
+
+export type DeliveryQuoteInput = SizeClass | PackedParcel[] | null | undefined;
+
+function quoteInputFrom(
+  sizeClass?: SizeClass,
+  parcels?: PackedParcel[] | null,
+): SizeClass | PackedParcel[] {
+  if (parcels && parcels.length > 0) return parcels;
+  return parseSizeClass(sizeClass ?? "small");
+}
 
 export type ShopDeliverySettings = {
   collectEnabled: boolean;
@@ -47,38 +65,80 @@ export function parseShopDeliverySettings(row: {
   };
 }
 
-/** Largest product size_class on an order's line items. */
+type ProductJoin = {
+  size_class?: string | null;
+  weight_grams?: number | null;
+};
+
+async function loadOrderPackItems(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<PackItem[]> {
+  const withWeight = await supabase
+    .from("order_items")
+    .select("quantity, product_variants(products(size_class, weight_grams))")
+    .eq("order_id", orderId);
+  const rows = withWeight.error
+    ? (
+        await supabase
+          .from("order_items")
+          .select("quantity, product_variants(products(size_class))")
+          .eq("order_id", orderId)
+      ).data
+    : withWeight.data;
+
+  return (rows ?? []).map((row) => {
+    const variant = unwrapRelation(
+      row.product_variants as
+        | { products?: ProductJoin | ProductJoin[] | null }
+        | { products?: ProductJoin | ProductJoin[] | null }[]
+        | null,
+    );
+    const product = unwrapRelation(variant?.products ?? null);
+    return {
+      sizeClass: product?.size_class ?? null,
+      weightGrams: product?.weight_grams ?? null,
+      quantity: typeof row.quantity === "number" ? row.quantity : 1,
+    };
+  });
+}
+
+/** Pack an order's line items into parcels (size + weight). */
+export async function loadOrderPackResult(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<PackResult> {
+  return packParcels(await loadOrderPackItems(supabase, orderId));
+}
+
+/** Largest packed parcel size, or largest item size if packing fails. */
 export async function loadOrderSizeClass(
   supabase: SupabaseClient,
   orderId: string,
 ): Promise<SizeClass> {
-  const { data } = await supabase
-    .from("order_items")
-    .select("product_variants(products(size_class))")
-    .eq("order_id", orderId);
-  const items = (data ?? []).map((row) => {
-    const variant = unwrapRelation(
-      row.product_variants as
-        | { products?: { size_class?: string | null } | { size_class?: string | null }[] | null }
-        | { products?: { size_class?: string | null } | { size_class?: string | null }[] | null }[]
-        | null,
-    );
-    const product = unwrapRelation(variant?.products ?? null);
-    return { size_class: product?.size_class ?? null };
-  });
-  return orderSizeClass(items);
+  const packed = await loadOrderPackResult(supabase, orderId);
+  if (packed.ok && packed.parcels.length) {
+    return largestParcelSize(packed.parcels);
+  }
+  const items = await loadOrderPackItems(supabase, orderId);
+  return orderSizeClass(items.map((item) => ({ size_class: item.sizeClass })));
 }
 
-/** Buyer delivery charge for a goods total + size (0 when free / disabled). */
+/** Buyer delivery charge for a goods total + size/parcels (0 when free / disabled). */
 export function deliveryChargePence(
   settings: ShopDeliverySettings,
   goodsTotalPence: number,
   sizeClass: SizeClass = "small",
+  parcels?: PackedParcel[] | null,
 ): number {
-  const quote = deliveryQuote(parseSizeClass(sizeClass), goodsTotalPence, {
-    deliveryEnabled: settings.deliveryEnabled,
-    freeThresholdPence: settings.freeThresholdPence,
-  });
+  const quote = deliveryQuote(
+    quoteInputFrom(sizeClass, parcels),
+    goodsTotalPence,
+    {
+      deliveryEnabled: settings.deliveryEnabled,
+      freeThresholdPence: settings.freeThresholdPence,
+    },
+  );
   return quote?.buyerFeePence ?? 0;
 }
 
@@ -97,16 +157,39 @@ export function isDeliveryFree(
  * Stripe Checkout shipping_options from shop settings + order size.
  * Returns undefined when both options are off (caller omits the field).
  */
+export function deliveryParcelCount(
+  parcels?: PackedParcel[] | null,
+): number {
+  return parcels && parcels.length > 0 ? parcels.length : 1;
+}
+
+export function deliveryShippingName(
+  lang: string | null | undefined,
+  parcelCount: number,
+  free: boolean,
+): string {
+  if (free) return t("checkout.shipping_free_delivery", lang);
+  if (parcelCount > 1) {
+    return t("checkout.shipping_delivery_parcels", lang, {
+      count: parcelCount,
+    });
+  }
+  return t("checkout.shipping_delivery", lang);
+}
+
 export function buildCheckoutShippingOptions(params: {
   settings: ShopDeliverySettings;
   goodsTotalPence: number;
   sizeClass?: SizeClass;
+  parcels?: PackedParcel[] | null;
   lang?: string | null;
 }): Stripe.Checkout.SessionCreateParams.ShippingOption[] | undefined {
   const lang = resolveLang(params.lang);
   const options: Stripe.Checkout.SessionCreateParams.ShippingOption[] = [];
   const { settings, goodsTotalPence } = params;
   const sizeClass = parseSizeClass(params.sizeClass ?? "small");
+  const parcels = params.parcels ?? null;
+  const parcelCount = deliveryParcelCount(parcels);
 
   if (settings.collectEnabled) {
     options.push({
@@ -123,14 +206,12 @@ export function buildCheckoutShippingOptions(params: {
     const free = isDeliveryFree(settings, goodsTotalPence);
     const amount = free
       ? 0
-      : deliveryChargePence(settings, goodsTotalPence, sizeClass);
+      : deliveryChargePence(settings, goodsTotalPence, sizeClass, parcels);
     options.push({
       shipping_rate_data: {
         type: "fixed_amount",
         fixed_amount: { amount, currency: "gbp" },
-        display_name: free
-          ? t("checkout.shipping_free_delivery", lang)
-          : t("checkout.shipping_delivery", lang),
+        display_name: deliveryShippingName(lang, parcelCount, free),
         metadata: { delivery_method: "delivery" },
       },
     });
@@ -162,15 +243,25 @@ export function offersNoDeliveryOptions(
   return !settings.collectEnabled && !settings.deliveryEnabled;
 }
 
+/** too_heavy orders cannot be delivered — collect only when the shop allows it. */
+export function settingsForPackResult(
+  settings: ShopDeliverySettings,
+  packed: PackResult,
+): ShopDeliverySettings {
+  if (packed.ok) return settings;
+  return { ...settings, deliveryEnabled: false };
+}
+
 /** Fee for a chosen method (0 for collect or free delivery). */
 export function feeForDeliveryMethod(
   settings: ShopDeliverySettings,
   goodsTotalPence: number,
   method: DeliveryMethod,
   sizeClass: SizeClass = "small",
+  parcels?: PackedParcel[] | null,
 ): number {
   if (method === "collect") return 0;
-  return deliveryChargePence(settings, goodsTotalPence, sizeClass);
+  return deliveryChargePence(settings, goodsTotalPence, sizeClass, parcels);
 }
 
 /**
@@ -183,34 +274,57 @@ export function orderDeliveryPersistFields(params: {
   goodsTotalPence: number;
   sizeClass: SizeClass;
   method: DeliveryMethod | null;
+  parcels?: PackedParcel[] | null;
 }): {
   delivery_fee_pence: number;
   delivery_size_class: SizeClass | null;
   delivery_courier_cost_pence: number;
+  delivery_parcels: Array<{
+    size: SizeClass;
+    weightGrams: number;
+    units: number;
+  }> | null;
 } {
   if (params.method !== "delivery") {
     return {
       delivery_fee_pence: 0,
       delivery_size_class: null,
       delivery_courier_cost_pence: 0,
+      delivery_parcels: null,
     };
   }
-  const quote = deliveryQuote(parseSizeClass(params.sizeClass), params.goodsTotalPence, {
-    deliveryEnabled: params.settings.deliveryEnabled,
-    freeThresholdPence: params.settings.freeThresholdPence,
-  });
+  const parcels = params.parcels && params.parcels.length ? params.parcels : null;
+  const quote = deliveryQuote(
+    quoteInputFrom(params.sizeClass, parcels),
+    params.goodsTotalPence,
+    {
+      deliveryEnabled: params.settings.deliveryEnabled,
+      freeThresholdPence: params.settings.freeThresholdPence,
+    },
+  );
   if (!quote) {
     return {
       delivery_fee_pence: 0,
       delivery_size_class: null,
       delivery_courier_cost_pence: 0,
+      delivery_parcels: null,
     };
   }
   return {
     delivery_fee_pence: quote.buyerFeePence,
-    delivery_size_class: parseSizeClass(params.sizeClass),
+    delivery_size_class: parcels
+      ? largestParcelSize(parcels)
+      : parseSizeClass(params.sizeClass),
     delivery_courier_cost_pence: quote.courierCostPence,
+    delivery_parcels: parcels ? parcelsForStorage(parcels) : null,
   };
+}
+
+export function isMissingColumnError(
+  message: string | undefined,
+  column: string,
+): boolean {
+  return Boolean(message && new RegExp(column, "i").test(message));
 }
 
 /**
@@ -222,12 +336,14 @@ export function buildSingleCheckoutShippingOption(params: {
   goodsTotalPence: number;
   method: DeliveryMethod;
   sizeClass?: SizeClass;
+  parcels?: PackedParcel[] | null;
   lang?: string | null;
 }): Stripe.Checkout.SessionCreateParams.ShippingOption | undefined {
   const all = buildCheckoutShippingOptions({
     settings: params.settings,
     goodsTotalPence: params.goodsTotalPence,
     sizeClass: params.sizeClass,
+    parcels: params.parcels,
     lang: params.lang,
   });
   if (!all) return undefined;
@@ -249,11 +365,14 @@ export function formatDeliveryLine(params: {
   goodsTotalPence: number;
   method: DeliveryMethod | null;
   sizeClass?: SizeClass;
+  parcels?: PackedParcel[] | null;
   lang?: string | null;
 }): string | null {
   const lang = resolveLang(params.lang);
   const { settings, goodsTotalPence, method } = params;
   const sizeClass = parseSizeClass(params.sizeClass ?? "small");
+  const parcels = params.parcels ?? null;
+  const parcelCount = deliveryParcelCount(parcels);
 
   if (method === "collect") {
     return t("draft.delivery_line_collect", lang);
@@ -262,11 +381,16 @@ export function formatDeliveryLine(params: {
     if (isDeliveryFree(settings, goodsTotalPence)) {
       return t("draft.delivery_line_free", lang);
     }
-    return t("draft.delivery_line_paid", lang, {
-      amount: formatPounds(
-        deliveryChargePence(settings, goodsTotalPence, sizeClass),
-      ),
-    });
+    const amount = formatPounds(
+      deliveryChargePence(settings, goodsTotalPence, sizeClass, parcels),
+    );
+    if (parcelCount > 1) {
+      return t("draft.delivery_line_paid_parcels", lang, {
+        count: parcelCount,
+        amount,
+      });
+    }
+    return t("draft.delivery_line_paid", lang, { amount });
   }
   if (method == null && settings.collectEnabled && !settings.deliveryEnabled) {
     return t("draft.delivery_line_collect", lang);

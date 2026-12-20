@@ -23,17 +23,32 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
   const { productId } = await params;
   const { supabase, businessId } = await requireSeller();
 
-  const [{ data: product }, sellerLang] = await Promise.all([
-    supabase
+  const productSelectWithWeight =
+    "id, name, description, price_pence, photo_url, active, size_class, weight_grams, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams)";
+  const productSelectNoWeight =
+    "id, name, description, price_pence, photo_url, active, size_class, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams)";
+
+  const [{ data: productWithWeight, error: productError }, sellerLang] =
+    await Promise.all([
+      supabase
+        .from("products")
+        .select(productSelectWithWeight)
+        .eq("id", productId)
+        .eq("business_id", businessId)
+        .maybeSingle(),
+      getBusinessSellerLanguage(supabase, businessId),
+    ]);
+
+  let product = productWithWeight;
+  if (productError) {
+    const retry = await supabase
       .from("products")
-      .select(
-        "id, name, description, price_pence, photo_url, active, size_class, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams)",
-      )
+      .select(productSelectNoWeight)
       .eq("id", productId)
       .eq("business_id", businessId)
-      .maybeSingle(),
-    getBusinessSellerLanguage(supabase, businessId),
-  ]);
+      .maybeSingle();
+    product = retry.data as typeof product;
+  }
 
   if (!product) notFound();
 
@@ -74,6 +89,11 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
     size_class: parseSizeClass(
       (product as { size_class?: string | null }).size_class,
     ),
+    weight_grams:
+      typeof (product as { weight_grams?: number | null }).weight_grams ===
+      "number"
+        ? (product as { weight_grams: number }).weight_grams
+        : null,
     photo_url: (product.photo_url as string | null) ?? null,
     images: images.map((image) => ({
       id: image.id as string,

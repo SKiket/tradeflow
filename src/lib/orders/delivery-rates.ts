@@ -45,6 +45,38 @@ export const SIZE_CLASS_LABELS: Record<SizeClass, string> = {
   large: "Large",
 };
 
+/** Volume points per ITEM size. Tune with live carrier rates at go-live. */
+export const VOLUME_POINTS: Record<SizeClass, number> = {
+  letter: 1,
+  small: 4,
+  medium: 12,
+  large: 30,
+};
+
+/** Volume points a PARCEL of this size can hold. Tune with live carrier rates at go-live. */
+export const PARCEL_CAPACITY_POINTS: Record<SizeClass, number> = {
+  letter: 2,
+  small: 4,
+  medium: 12,
+  large: 30,
+};
+
+/** Max packed weight (g) for a PARCEL of this size. Tune with live carrier rates at go-live. */
+export const PARCEL_MAX_GRAMS: Record<SizeClass, number> = {
+  letter: 750,
+  small: 2000,
+  medium: 5000,
+  large: 15000,
+};
+
+/** Typical item weight (g) when products.weight_grams is null. Tune with live carrier rates at go-live. */
+export const DEFAULT_WEIGHT_GRAMS: Record<SizeClass, number> = {
+  letter: 100,
+  small: 500,
+  medium: 2000,
+  large: 6000,
+};
+
 export function parseSizeClass(raw: unknown): SizeClass {
   if (
     raw === "letter" ||
@@ -81,20 +113,40 @@ export type DeliveryQuoteShop = {
   freeThresholdPence: number | null;
 };
 
+export type DeliveryParcelQuote = { size: SizeClass };
+
+function parcelsFromSizeOrList(
+  sizeOrParcels: SizeClass | DeliveryParcelQuote[],
+): DeliveryParcelQuote[] {
+  if (Array.isArray(sizeOrParcels)) {
+    return sizeOrParcels.map((parcel) => ({
+      size: parseSizeClass(parcel.size),
+    }));
+  }
+  return [{ size: parseSizeClass(sizeOrParcels) }];
+}
+
 /**
- * Quote delivery for a size class under shop free-threshold rules.
+ * Quote delivery for packed parcels (or a single size class) under shop
+ * free-threshold rules. Buyer fee and courier cost are the sum of parcel rates.
  * Returns null when delivery is disabled on the shop.
  * Free threshold zeroes buyerFeePence only — courierCostPence stays real.
+ * A single SizeClass still works (wrapped as one parcel).
  */
 export function deliveryQuote(
-  sizeClass: SizeClass,
+  sizeOrParcels: SizeClass | DeliveryParcelQuote[],
   subtotalPence: number,
   shop: DeliveryQuoteShop,
 ): { buyerFeePence: number; courierCostPence: number } | null {
   if (!shop.deliveryEnabled) return null;
-  const rates = DELIVERY_RATES[parseSizeClass(sizeClass)];
-  const courierCostPence = rates.courierCostPence;
-  let buyerFeePence = rates.buyerFeePence;
+  const parcels = parcelsFromSizeOrList(sizeOrParcels);
+  let buyerFeePence = 0;
+  let courierCostPence = 0;
+  for (const parcel of parcels) {
+    const rates = DELIVERY_RATES[parcel.size];
+    buyerFeePence += rates.buyerFeePence;
+    courierCostPence += rates.courierCostPence;
+  }
   const threshold = shop.freeThresholdPence;
   if (threshold === 0) {
     buyerFeePence = 0;

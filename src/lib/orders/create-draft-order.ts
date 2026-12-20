@@ -21,8 +21,10 @@ import {
   isDeliveryFree,
   offersBothDeliveryOptions,
   offersNoDeliveryOptions,
+  isMissingColumnError,
   orderDeliveryPersistFields,
   parseShopDeliverySettings,
+  settingsForPackResult,
   type DeliveryMethod,
   type ShopDeliverySettings,
 } from "@/lib/orders/delivery-options";
@@ -31,6 +33,12 @@ import {
   parseSizeClass,
   type SizeClass,
 } from "@/lib/orders/delivery-rates";
+import {
+  largestParcelSize,
+  packParcels,
+  type PackedParcel,
+} from "@/lib/orders/parcel-packing";
+import { notifySellerOfUnclearDeliveryChoice } from "@/lib/support/notify-seller";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { canAcceptOrders } from "@/lib/stripe/billing-gate";
 import {
@@ -109,6 +117,7 @@ interface ResolvedLine {
   trackInventory: boolean;
   available: number;
   sizeClass: SizeClass;
+  weightGrams: number | null;
 }
 
 /**
@@ -296,25 +305,69 @@ export async function createDraftOrderFromParse(
     0,
   );
 
+  const packed = packParcels(
+    gate.lines.map((line) => ({
+      sizeClass: line.sizeClass,
+      weightGrams: line.weightGrams,
+      quantity: line.quantity,
+    })),
+  );
+  if (!packed.ok && !deliverySettings.collectEnabled) {
+    const buyerMsg = t("draft.delivery_choice_escalate_buyer", lang);
+    const sent = await sendWhatsAppMessage({
+      businessId: params.businessId,
+      toPhoneE164: params.customerPhoneE164,
+      text: withReplyPrefix(replyPrefix, buyerMsg),
+      threadId: params.threadId,
+      customerId: params.customerId,
+      supabase,
+      audience: "buyer",
+      scheduleOutboundRetry: false,
+    });
+    await notifySellerOfUnclearDeliveryChoice({
+      businessId: params.businessId,
+      orderRef: "too-heavy",
+      customerPhoneE164: params.customerPhoneE164,
+      buyerReply: "Order is too heavy for delivery and this shop does not offer collection.",
+      supabase,
+    }).catch((err) => {
+      console.error(
+        "[draft] too-heavy escalate notify failed",
+        err instanceof Error ? err.message : String(err),
+      );
+    });
+    return {
+      action: "clarification_sent",
+      message: buyerMsg,
+      outboundMessageId: sent.messageId,
+    };
+  }
+
+  const orderSettings = settingsForPackResult(deliverySettings, packed);
+  const draftParcels: PackedParcel[] | null = packed.ok ? packed.parcels : null;
+
   // When both options are offered, buyer must choose before confirming —
   // clear any previous choice on draft create/update. When only one option
   // exists, pre-set it so the YES flow continues unchanged.
   const singleMethod: DeliveryMethod | null =
-    deliverySettings.collectEnabled && !deliverySettings.deliveryEnabled
+    orderSettings.collectEnabled && !orderSettings.deliveryEnabled
       ? "collect"
-      : deliverySettings.deliveryEnabled && !deliverySettings.collectEnabled
+      : orderSettings.deliveryEnabled && !orderSettings.collectEnabled
         ? "delivery"
         : null;
-  const bothOptions = offersBothDeliveryOptions(deliverySettings);
+  const bothOptions = offersBothDeliveryOptions(orderSettings);
   const draftDeliveryMethod = bothOptions ? null : singleMethod;
-  const draftSizeClass = orderSizeClass(
-    gate.lines.map((line) => ({ size_class: line.sizeClass })),
-  );
+  const draftSizeClass = draftParcels
+    ? largestParcelSize(draftParcels)
+    : orderSizeClass(
+        gate.lines.map((line) => ({ size_class: line.sizeClass })),
+      );
   const draftDeliveryFields = orderDeliveryPersistFields({
-    settings: deliverySettings,
+    settings: orderSettings,
     goodsTotalPence: totalPence,
     sizeClass: draftSizeClass,
     method: draftDeliveryMethod,
+    parcels: draftParcels,
   });
 
   const existing = await findPendingDraft(
@@ -363,21 +416,34 @@ export async function createDraftOrderFromParse(
       throw new Error(`Failed to clear draft items: ${deleteError.message}`);
     }
 
-    const { error: updateError } = await supabase
+    const draftUpdate = {
+      total_pence: totalPence,
+      ai_parse_confidence: parse.confidence,
+      customer_id: params.customerId,
+      channel: "whatsapp",
+      status: ORDER_STATUS.PENDING_CONFIRMATION,
+      delivery_method: draftDeliveryMethod,
+      delivery_fee_pence: draftDeliveryFields.delivery_fee_pence,
+      delivery_size_class: draftDeliveryFields.delivery_size_class,
+      delivery_courier_cost_pence:
+        draftDeliveryFields.delivery_courier_cost_pence,
+      delivery_parcels: draftDeliveryFields.delivery_parcels,
+    };
+    let { error: updateError } = await supabase
       .from("orders")
-      .update({
-        total_pence: totalPence,
-        ai_parse_confidence: parse.confidence,
-        customer_id: params.customerId,
-        channel: "whatsapp",
-        status: ORDER_STATUS.PENDING_CONFIRMATION,
-        delivery_method: draftDeliveryMethod,
-        delivery_fee_pence: draftDeliveryFields.delivery_fee_pence,
-        delivery_size_class: draftDeliveryFields.delivery_size_class,
-        delivery_courier_cost_pence:
-          draftDeliveryFields.delivery_courier_cost_pence,
-      })
+      .update(draftUpdate)
       .eq("id", orderId);
+    if (
+      updateError &&
+      isMissingColumnError(updateError.message, "delivery_parcels")
+    ) {
+      const { delivery_parcels: _ignored, ...withoutParcels } = draftUpdate;
+      const retry = await supabase
+        .from("orders")
+        .update(withoutParcels)
+        .eq("id", orderId);
+      updateError = retry.error;
+    }
     if (updateError) {
       throw new Error(`Failed to update draft order: ${updateError.message}`);
     }
@@ -410,25 +476,40 @@ export async function createDraftOrderFromParse(
     }
 
     orderRef = generateOrderRef();
-    const { data: created, error: createError } = await supabase
+    const draftInsert = {
+      business_id: params.businessId,
+      customer_id: params.customerId,
+      channel: "whatsapp",
+      status: ORDER_STATUS.PENDING_CONFIRMATION,
+      ai_parse_confidence: parse.confidence,
+      total_pence: totalPence,
+      order_ref: orderRef,
+      thread_id: params.threadId,
+      delivery_method: draftDeliveryMethod,
+      delivery_fee_pence: draftDeliveryFields.delivery_fee_pence,
+      delivery_size_class: draftDeliveryFields.delivery_size_class,
+      delivery_courier_cost_pence:
+        draftDeliveryFields.delivery_courier_cost_pence,
+      delivery_parcels: draftDeliveryFields.delivery_parcels,
+    };
+    let { data: created, error: createError } = await supabase
       .from("orders")
-      .insert({
-        business_id: params.businessId,
-        customer_id: params.customerId,
-        channel: "whatsapp",
-        status: ORDER_STATUS.PENDING_CONFIRMATION,
-        ai_parse_confidence: parse.confidence,
-        total_pence: totalPence,
-        order_ref: orderRef,
-        thread_id: params.threadId,
-        delivery_method: draftDeliveryMethod,
-        delivery_fee_pence: draftDeliveryFields.delivery_fee_pence,
-        delivery_size_class: draftDeliveryFields.delivery_size_class,
-        delivery_courier_cost_pence:
-          draftDeliveryFields.delivery_courier_cost_pence,
-      })
+      .insert(draftInsert)
       .select("id")
       .single();
+    if (
+      createError &&
+      isMissingColumnError(createError.message, "delivery_parcels")
+    ) {
+      const { delivery_parcels: _ignored, ...withoutParcels } = draftInsert;
+      const retry = await supabase
+        .from("orders")
+        .insert(withoutParcels)
+        .select("id")
+        .single();
+      created = retry.data;
+      createError = retry.error;
+    }
     if (createError || !created) {
       throw new Error(
         `Failed to create draft order: ${createError?.message ?? "no row"}`,
@@ -466,9 +547,10 @@ export async function createDraftOrderFromParse(
       gate.lines,
       totalPence,
       lang,
-      deliverySettings,
+      orderSettings,
       draftDeliveryMethod,
       draftSizeClass,
+      draftParcels,
     ),
   );
   const templateItems = gate.lines
@@ -702,14 +784,26 @@ async function resolveLine(
     };
   }
 
-  const { data: product, error: productError } = await supabase
+  const productSelectWithWeight =
+    "id, name, price_pence, active, deleted_at, size_class, weight_grams, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)";
+  const productSelectNoWeight =
+    "id, name, price_pence, active, deleted_at, size_class, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)";
+  let { data: product, error: productError } = await supabase
     .from("products")
-    .select(
-      "id, name, price_pence, active, deleted_at, size_class, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)",
-    )
+    .select(productSelectWithWeight)
     .eq("id", item.matched_product_id)
     .eq("business_id", businessId)
     .maybeSingle();
+  if (productError) {
+    const retry = await supabase
+      .from("products")
+      .select(productSelectNoWeight)
+      .eq("id", item.matched_product_id)
+      .eq("business_id", businessId)
+      .maybeSingle();
+    product = retry.data as typeof product;
+    productError = retry.error;
+  }
 
   if (productError || !product || product.deleted_at || !product.active) {
     return {
@@ -783,6 +877,11 @@ async function resolveLine(
       sizeClass: parseSizeClass(
         (product as { size_class?: string | null }).size_class,
       ),
+      weightGrams:
+        typeof (product as { weight_grams?: number | null }).weight_grams ===
+        "number"
+          ? (product as { weight_grams: number }).weight_grams
+          : null,
     },
   };
 }
@@ -895,6 +994,7 @@ export function buildDraftConfirmationText(
     quantity: number;
     unitPricePence: number;
     sizeClass?: SizeClass;
+    weightGrams?: number | null;
   }>,
   goodsTotalPence: number,
   lang: string,
@@ -914,6 +1014,7 @@ export function buildDraftConfirmationText(
       quantity: line.quantity,
       unitPricePence: line.unitPricePence,
       sizeClass: line.sizeClass ?? sizeClass ?? "small",
+      weightGrams: line.weightGrams ?? null,
     })),
     goodsTotalPence,
     lang,
@@ -930,41 +1031,84 @@ function formatConfirmationMessage(
   settings?: ShopDeliverySettings | null,
   chosenMethod?: DeliveryMethod | null,
   sizeClassOverride?: SizeClass,
+  parcelsOverride?: PackedParcel[] | null,
 ): string {
   const items = formatItemLines(lines);
+  const packed = packParcels(
+    lines.map((line) => ({
+      sizeClass: line.sizeClass,
+      weightGrams: line.weightGrams,
+      quantity: line.quantity,
+    })),
+  );
+  const parcels =
+    parcelsOverride ?? (packed.ok ? packed.parcels : null);
   const sizeClass =
     sizeClassOverride ??
-    orderSizeClass(lines.map((line) => ({ size_class: line.sizeClass })));
+    (parcels
+      ? largestParcelSize(parcels)
+      : orderSizeClass(lines.map((line) => ({ size_class: line.sizeClass }))));
+  const quoteSettings =
+    settings && packed.ok === false
+      ? settingsForPackResult(settings, packed)
+      : settings;
 
-  if (!settings || offersNoDeliveryOptions(settings)) {
+  if (!quoteSettings || offersNoDeliveryOptions(quoteSettings)) {
     return t("draft.confirmation", lang, {
       items,
       total: formatPence(goodsTotalPence),
     });
   }
 
-  const both = offersBothDeliveryOptions(settings);
+  const both = offersBothDeliveryOptions(quoteSettings);
   const method = chosenMethod ?? null;
 
   // Both options offered and no choice yet: ask the numbered question.
   if (both && method == null) {
-    const gap = freeDeliveryGapPence(settings, goodsTotalPence);
+    const gap = freeDeliveryGapPence(quoteSettings, goodsTotalPence);
     const thresholdGap = gap
       ? `\n${t("draft.delivery_threshold_gap", lang, {
           amount: formatPence(gap),
         })}`
       : "";
-    const free = isDeliveryFree(settings, goodsTotalPence);
+    const free = isDeliveryFree(quoteSettings, goodsTotalPence);
+    const parcelCount = parcels?.length ?? 1;
+    const paidLine =
+      parcelCount > 1
+        ? t("draft.delivery_line_paid_parcels", lang, {
+            count: parcelCount,
+            amount: formatPence(
+              deliveryChargePence(
+                quoteSettings,
+                goodsTotalPence,
+                sizeClass,
+                parcels,
+              ),
+            ),
+          })
+        : t("draft.delivery_line_paid", lang, {
+            amount: formatPence(
+              deliveryChargePence(
+                quoteSettings,
+                goodsTotalPence,
+                sizeClass,
+                parcels,
+              ),
+            ),
+          });
     const amountDisplay = free
       ? t("draft.delivery_line_free", lang)
-      : formatPence(deliveryChargePence(settings, goodsTotalPence, sizeClass));
+      : formatPence(
+          deliveryChargePence(
+            quoteSettings,
+            goodsTotalPence,
+            sizeClass,
+            parcels,
+          ),
+        );
     const deliveryLine = free
       ? t("draft.delivery_line_free", lang)
-      : t("draft.delivery_line_paid", lang, {
-          amount: formatPence(
-            deliveryChargePence(settings, goodsTotalPence, sizeClass),
-          ),
-        });
+      : paidLine;
 
     return t("draft.delivery_choice_pending", lang, {
       items,
@@ -978,17 +1122,18 @@ function formatConfirmationMessage(
   // single option or choice already made
   const effectiveMethod: DeliveryMethod | null =
     method ??
-    (settings.collectEnabled && !settings.deliveryEnabled
+    (quoteSettings.collectEnabled && !quoteSettings.deliveryEnabled
       ? "collect"
-      : settings.deliveryEnabled && !settings.collectEnabled
+      : quoteSettings.deliveryEnabled && !quoteSettings.collectEnabled
         ? "delivery"
         : null);
 
   const deliveryLine = formatDeliveryLine({
-    settings,
+    settings: quoteSettings,
     goodsTotalPence,
     method: effectiveMethod,
     sizeClass,
+    parcels,
     lang,
   });
   if (!deliveryLine) {
@@ -1002,10 +1147,11 @@ function formatConfirmationMessage(
     effectiveMethod == null
       ? 0
       : feeForDeliveryMethod(
-          settings,
+          quoteSettings,
           goodsTotalPence,
           effectiveMethod,
           sizeClass,
+          parcels,
         );
   return t("draft.confirmation_with_breakdown", lang, {
     items,
@@ -1092,16 +1238,27 @@ export async function previewDraftBuyerReply(
     .eq("id", businessId)
     .maybeSingle();
   const settings = parseShopDeliverySettings(biz ?? {});
+  const packed = packParcels(
+    gate.lines.map((line) => ({
+      sizeClass: line.sizeClass,
+      weightGrams: line.weightGrams,
+      quantity: line.quantity,
+    })),
+  );
+  const orderSettings = settingsForPackResult(settings, packed);
+  const parcels = packed.ok ? packed.parcels : null;
   const singleMethod: DeliveryMethod | null =
-    settings.collectEnabled && !settings.deliveryEnabled
+    orderSettings.collectEnabled && !orderSettings.deliveryEnabled
       ? "collect"
-      : settings.deliveryEnabled && !settings.collectEnabled
+      : orderSettings.deliveryEnabled && !orderSettings.collectEnabled
         ? "delivery"
         : null;
-  const chosen = offersBothDeliveryOptions(settings) ? null : singleMethod;
-  const sizeClass = orderSizeClass(
-    gate.lines.map((line) => ({ size_class: line.sizeClass })),
-  );
+  const chosen = offersBothDeliveryOptions(orderSettings) ? null : singleMethod;
+  const sizeClass = parcels
+    ? largestParcelSize(parcels)
+    : orderSizeClass(
+        gate.lines.map((line) => ({ size_class: line.sizeClass })),
+      );
 
   return {
     action: "draft_confirmation",
@@ -1109,9 +1266,10 @@ export async function previewDraftBuyerReply(
       gate.lines,
       totalPence,
       lang,
-      settings,
+      orderSettings,
       chosen,
       sizeClass,
+      parcels,
     ),
   };
 }

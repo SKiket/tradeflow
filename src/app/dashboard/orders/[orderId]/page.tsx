@@ -7,6 +7,10 @@ import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-lan
 import { isOpenDisputeStatus } from "@/lib/disputes/constants";
 import { deliveryMethodLabel } from "@/lib/orders/delivery-options";
 import {
+  formatParcelBreakdown,
+  parseStoredParcels,
+} from "@/lib/orders/parcel-packing";
+import {
   formatDateTime,
   formatPence,
   statusLabel,
@@ -44,14 +48,26 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   const { orderId } = await params;
   const { supabase, businessId } = await requireSeller();
 
-  const { data: order } = await supabase
+  const orderSelectWithParcels =
+    "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_fee_pence, delivery_courier_cost_pence, delivery_parcels, refunded_amount_pence, application_fee_pence, seller_transfer_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)";
+  const orderSelectNoParcels =
+    "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_fee_pence, delivery_courier_cost_pence, refunded_amount_pence, application_fee_pence, seller_transfer_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)";
+
+  let { data: order, error: orderError } = await supabase
     .from("orders")
-    .select(
-      "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_fee_pence, delivery_courier_cost_pence, refunded_amount_pence, application_fee_pence, seller_transfer_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)",
-    )
+    .select(orderSelectWithParcels)
     .eq("id", orderId)
     .eq("business_id", businessId)
     .maybeSingle();
+  if (orderError) {
+    const retry = await supabase
+      .from("orders")
+      .select(orderSelectNoParcels)
+      .eq("id", orderId)
+      .eq("business_id", businessId)
+      .maybeSingle();
+    order = retry.data as typeof order;
+  }
 
   if (!order) notFound();
 
@@ -436,6 +452,28 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                     </td>
                   </tr>
                 ) : null}
+                {order.delivery_method === "delivery"
+                  ? (() => {
+                      const breakdown = formatParcelBreakdown(
+                        parseStoredParcels(
+                          (order as { delivery_parcels?: unknown })
+                            .delivery_parcels,
+                        ) ?? [],
+                        returnsLang,
+                      );
+                      if (!breakdown) return null;
+                      return (
+                        <tr className="bg-[var(--tf-bg-page)]">
+                          <td
+                            colSpan={5}
+                            className="px-4 py-2 text-right text-sm text-[var(--tf-text-secondary)]"
+                          >
+                            {breakdown}
+                          </td>
+                        </tr>
+                      );
+                    })()
+                  : null}
               </tfoot>
             </table>
           </div>

@@ -4,12 +4,16 @@ import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
 import { t } from "@/lib/i18n";
 import { getCustomerPreferredLanguage } from "@/lib/i18n/language";
 import {
+  isMissingColumnError,
+  loadOrderPackResult,
   loadOrderSizeClass,
   offersBothDeliveryOptions,
   orderDeliveryPersistFields,
   parseShopDeliverySettings,
+  settingsForPackResult,
   type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
+import { largestParcelSize } from "@/lib/orders/parcel-packing";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import {
   RESERVATION_HOURS,
@@ -152,22 +156,36 @@ export async function confirmDraftOrder(
 
   // Persist method + fee/size/courier at confirmation so the seller sees them before payment.
   if (chosenMethod) {
-    const sizeClass = await loadOrderSizeClass(supabase, orderId);
+    const packed = await loadOrderPackResult(supabase, orderId);
+    const parcels = packed.ok ? packed.parcels : null;
+    const sizeClass = parcels
+      ? largestParcelSize(parcels)
+      : await loadOrderSizeClass(supabase, orderId);
     const fields = orderDeliveryPersistFields({
-      settings: deliverySettings,
+      settings: settingsForPackResult(deliverySettings, packed),
       goodsTotalPence: order.total_pence as number,
       sizeClass,
       method: chosenMethod,
+      parcels,
     });
-    await supabase
+    const confirmUpdate = {
+      delivery_method: chosenMethod,
+      delivery_fee_pence: fields.delivery_fee_pence,
+      delivery_size_class: fields.delivery_size_class,
+      delivery_courier_cost_pence: fields.delivery_courier_cost_pence,
+      delivery_parcels: fields.delivery_parcels,
+    };
+    const { error: confirmError } = await supabase
       .from("orders")
-      .update({
-        delivery_method: chosenMethod,
-        delivery_fee_pence: fields.delivery_fee_pence,
-        delivery_size_class: fields.delivery_size_class,
-        delivery_courier_cost_pence: fields.delivery_courier_cost_pence,
-      })
+      .update(confirmUpdate)
       .eq("id", orderId);
+    if (
+      confirmError &&
+      isMissingColumnError(confirmError.message, "delivery_parcels")
+    ) {
+      const { delivery_parcels: _ignored, ...withoutParcels } = confirmUpdate;
+      await supabase.from("orders").update(withoutParcels).eq("id", orderId);
+    }
   }
 
   await sweepExpiredReservations(supabase, businessId);

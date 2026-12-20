@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { AllergensStatus, FaqItem } from "@/lib/knowledge/types";
+import { parseSizeClass, type SizeClass } from "@/lib/orders/delivery-rates";
 import { DEFAULT_WEIGHT_GRAMS } from "@/lib/shippo/client";
 
 export type NewProductVariant = {
@@ -25,6 +26,8 @@ export type NewProductInput = {
   allergens_text?: string | null;
   allergens_status?: AllergensStatus;
   product_faqs?: FaqItem[];
+  size_class?: SizeClass;
+  weight_grams?: number | null;
   variants: NewProductVariant[];
 };
 
@@ -44,27 +47,47 @@ export async function createProductWithVariants(
     throw new Error("A product needs at least one variant.");
   }
 
-  const { data: inserted, error: insertError } = await supabase
+  const productWeight =
+    typeof input.weight_grams === "number" &&
+    Number.isInteger(input.weight_grams) &&
+    input.weight_grams >= 1 &&
+    input.weight_grams <= 30000
+      ? input.weight_grams
+      : null;
+  const baseInsert = {
+    business_id: input.businessId,
+    name: input.name,
+    description: input.description,
+    price_pence: input.price_pence,
+    photo_url: input.photo_url,
+    active: input.active,
+    usage_instructions: input.usage_instructions ?? null,
+    ingredients: input.ingredients ?? null,
+    storage_and_care: input.storage_and_care ?? null,
+    size_and_fit: input.size_and_fit ?? null,
+    allergens_text: input.allergens_text ?? null,
+    allergens_status: input.allergens_status ?? "not_provided",
+    product_faqs: input.product_faqs ?? [],
+    size_class: parseSizeClass(input.size_class),
+  };
+  let { data: inserted, error: insertError } = await supabase
     .from("products")
-    .insert({
-      business_id: input.businessId,
-      name: input.name,
-      description: input.description,
-      price_pence: input.price_pence,
-      photo_url: input.photo_url,
-      active: input.active,
-      usage_instructions: input.usage_instructions ?? null,
-      ingredients: input.ingredients ?? null,
-      storage_and_care: input.storage_and_care ?? null,
-      size_and_fit: input.size_and_fit ?? null,
-      allergens_text: input.allergens_text ?? null,
-      allergens_status: input.allergens_status ?? "not_provided",
-      product_faqs: input.product_faqs ?? [],
-    })
+    .insert({ ...baseInsert, weight_grams: productWeight })
     .select("id")
     .single();
+  if (insertError && /weight_grams/i.test(insertError.message)) {
+    const retry = await supabase
+      .from("products")
+      .insert(baseInsert)
+      .select("id")
+      .single();
+    inserted = retry.data;
+    insertError = retry.error;
+  }
 
-  if (insertError) throw new Error(insertError.message);
+  if (insertError || !inserted) {
+    throw new Error(insertError?.message ?? "Product insert failed");
+  }
   const productId = inserted.id as string;
 
   try {

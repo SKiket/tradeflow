@@ -3,11 +3,15 @@ import type Stripe from "stripe";
 
 import {
   deliveryChoiceFromCheckoutSession,
+  isMissingColumnError,
+  loadOrderPackResult,
   loadOrderSizeClass,
   orderDeliveryPersistFields,
   parseShopDeliverySettings,
+  settingsForPackResult,
   type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
+import { largestParcelSize } from "@/lib/orders/parcel-packing";
 import { getStripe } from "@/lib/stripe/client";
 
 /**
@@ -49,7 +53,7 @@ export async function persistOrderDeliveryChoice(
     return { method: null, feePence: 0, wrote: false };
   }
 
-  const [{ data: orderRow }, sizeClass] = await Promise.all([
+  const [{ data: orderRow }, packed] = await Promise.all([
     supabase
       .from("orders")
       .select(
@@ -57,8 +61,12 @@ export async function persistOrderDeliveryChoice(
       )
       .eq("id", orderId)
       .maybeSingle(),
-    loadOrderSizeClass(supabase, orderId),
+    loadOrderPackResult(supabase, orderId),
   ]);
+  const parcels = packed.ok ? packed.parcels : null;
+  const sizeClass = parcels
+    ? largestParcelSize(parcels)
+    : await loadOrderSizeClass(supabase, orderId);
 
   const businessRaw = orderRow?.businesses as
     | {
@@ -79,28 +87,43 @@ export async function persistOrderDeliveryChoice(
     typeof orderRow?.total_pence === "number" ? orderRow.total_pence : 0;
 
   const fields = orderDeliveryPersistFields({
-    settings,
+    settings: settingsForPackResult(settings, packed),
     goodsTotalPence,
     sizeClass,
     method: choice.method,
+    parcels,
   });
 
   // Prefer the amount Stripe actually charged for the buyer fee.
   const deliveryFeePence =
     choice.method === "delivery" ? choice.feePence : fields.delivery_fee_pence;
 
-  const { data, error } = await supabase
+  const persistUpdate = {
+    delivery_method: choice.method,
+    delivery_fee_pence: deliveryFeePence,
+    delivery_size_class: fields.delivery_size_class,
+    delivery_courier_cost_pence: fields.delivery_courier_cost_pence,
+    delivery_parcels: fields.delivery_parcels,
+  };
+  let { data, error } = await supabase
     .from("orders")
-    .update({
-      delivery_method: choice.method,
-      delivery_fee_pence: deliveryFeePence,
-      delivery_size_class: fields.delivery_size_class,
-      delivery_courier_cost_pence: fields.delivery_courier_cost_pence,
-    })
+    .update(persistUpdate)
     .eq("id", orderId)
     .is("delivery_method", null)
     .select("id")
     .maybeSingle();
+  if (error && isMissingColumnError(error.message, "delivery_parcels")) {
+    const { delivery_parcels: _ignored, ...withoutParcels } = persistUpdate;
+    const retry = await supabase
+      .from("orders")
+      .update(withoutParcels)
+      .eq("id", orderId)
+      .is("delivery_method", null)
+      .select("id")
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     console.error("[delivery] persist failed", {

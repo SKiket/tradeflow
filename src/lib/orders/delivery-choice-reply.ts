@@ -12,14 +12,21 @@ import {
   detectDeliveryMethodReply,
   formatDeliveryLine,
   isDeliveryFree,
+  isMissingColumnError,
+  loadOrderPackResult,
   loadOrderSizeClass,
   offersBothDeliveryOptions,
   orderDeliveryPersistFields,
   parseShopDeliverySettings,
+  settingsForPackResult,
   type DeliveryMethod,
   type ShopDeliverySettings,
 } from "@/lib/orders/delivery-options";
 import type { SizeClass } from "@/lib/orders/delivery-rates";
+import {
+  largestParcelSize,
+  type PackedParcel,
+} from "@/lib/orders/parcel-packing";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { notifySellerOfUnclearDeliveryChoice } from "@/lib/support/notify-seller";
 
@@ -62,10 +69,13 @@ function askAgainText(
   goodsTotalPence: number,
   sizeClass: SizeClass,
   lang: string,
+  parcels?: PackedParcel[] | null,
 ): string {
   const amountDisplay = isDeliveryFree(settings, goodsTotalPence)
     ? t("draft.delivery_line_free", lang)
-    : formatPence(deliveryChargePence(settings, goodsTotalPence, sizeClass));
+    : formatPence(
+        deliveryChargePence(settings, goodsTotalPence, sizeClass, parcels),
+      );
   return t("draft.delivery_choice_ask_again", lang, {
     amount: amountDisplay,
   });
@@ -77,9 +87,16 @@ function wasAskAgain(
   goodsTotalPence: number,
   sizeClass: SizeClass,
   lang: string,
+  parcels?: PackedParcel[] | null,
 ): boolean {
   if (!lastOutbound) return false;
-  const expected = askAgainText(settings, goodsTotalPence, sizeClass, lang);
+  const expected = askAgainText(
+    settings,
+    goodsTotalPence,
+    sizeClass,
+    lang,
+    parcels,
+  );
   return lastOutbound.includes(expected) || lastOutbound === expected;
 }
 
@@ -104,6 +121,7 @@ export async function recordDraftDeliveryChoice(params: {
   settings: ShopDeliverySettings;
   method: DeliveryMethod;
   sizeClass?: SizeClass;
+  parcels?: PackedParcel[] | null;
 }): Promise<{
   handled: true;
   action: "choice_recorded";
@@ -114,33 +132,54 @@ export async function recordDraftDeliveryChoice(params: {
     params.supabase,
     params.customerId,
   );
+  const packed = await loadOrderPackResult(params.supabase, params.orderId);
+  const parcels =
+    params.parcels ?? (packed.ok ? packed.parcels : null);
+  const settings = settingsForPackResult(params.settings, packed);
   const sizeClass =
     params.sizeClass ??
-    (await loadOrderSizeClass(params.supabase, params.orderId));
+    (parcels
+      ? largestParcelSize(parcels)
+      : await loadOrderSizeClass(params.supabase, params.orderId));
   const fields = orderDeliveryPersistFields({
-    settings: params.settings,
+    settings,
     goodsTotalPence: params.goodsTotalPence,
     sizeClass,
     method: params.method,
+    parcels,
   });
 
-  await params.supabase
+  const choiceUpdate = {
+    delivery_method: params.method,
+    delivery_fee_pence: fields.delivery_fee_pence,
+    delivery_size_class: fields.delivery_size_class,
+    delivery_courier_cost_pence: fields.delivery_courier_cost_pence,
+    delivery_parcels: fields.delivery_parcels,
+  };
+  const { error: choiceError } = await params.supabase
     .from("orders")
-    .update({
-      delivery_method: params.method,
-      delivery_fee_pence: fields.delivery_fee_pence,
-      delivery_size_class: fields.delivery_size_class,
-      delivery_courier_cost_pence: fields.delivery_courier_cost_pence,
-    })
+    .update(choiceUpdate)
     .eq("id", params.orderId)
     .eq("status", ORDER_STATUS.PENDING_CONFIRMATION);
+  if (
+    choiceError &&
+    isMissingColumnError(choiceError.message, "delivery_parcels")
+  ) {
+    const { delivery_parcels: _ignored, ...withoutParcels } = choiceUpdate;
+    await params.supabase
+      .from("orders")
+      .update(withoutParcels)
+      .eq("id", params.orderId)
+      .eq("status", ORDER_STATUS.PENDING_CONFIRMATION);
+  }
 
   const deliveryLine =
     formatDeliveryLine({
-      settings: params.settings,
+      settings,
       goodsTotalPence: params.goodsTotalPence,
       method: params.method,
       sizeClass,
+      parcels,
       lang,
     }) ?? params.method;
 
@@ -183,6 +222,7 @@ export async function handleUnclearDeliveryChoice(params: {
   goodsTotalPence: number;
   settings: ShopDeliverySettings;
   sizeClass?: SizeClass;
+  parcels?: PackedParcel[] | null;
   orderId?: string;
 }): Promise<{
   handled: true;
@@ -193,20 +233,30 @@ export async function handleUnclearDeliveryChoice(params: {
     params.supabase,
     params.customerId,
   );
+  const packed = params.orderId
+    ? await loadOrderPackResult(params.supabase, params.orderId)
+    : { ok: true as const, parcels: [] as PackedParcel[] };
+  const parcels =
+    params.parcels ??
+    (packed.ok && packed.parcels.length ? packed.parcels : null);
+  const settings = settingsForPackResult(params.settings, packed);
   const sizeClass =
     params.sizeClass ??
-    (params.orderId
-      ? await loadOrderSizeClass(params.supabase, params.orderId)
-      : "small");
+    (parcels
+      ? largestParcelSize(parcels)
+      : params.orderId
+        ? await loadOrderSizeClass(params.supabase, params.orderId)
+        : "small");
   const last = await lastOutboundText(params.supabase, params.threadId);
 
   if (
     wasAskAgain(
       last,
-      params.settings,
+      settings,
       params.goodsTotalPence,
       sizeClass,
       lang,
+      parcels,
     )
   ) {
     const buyerMsg = t("draft.delivery_choice_escalate_buyer", lang);
@@ -240,10 +290,11 @@ export async function handleUnclearDeliveryChoice(params: {
   }
 
   const ask = askAgainText(
-    params.settings,
+    settings,
     params.goodsTotalPence,
     sizeClass,
     lang,
+    parcels,
   );
   const sent = await sendWhatsAppMessage({
     businessId: params.businessId,

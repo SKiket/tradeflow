@@ -18,6 +18,10 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Delivery {amount}",
     fr: "Livraison {amount}",
   },
+  "draft.delivery_line_paid_parcels": {
+    en: "Delivery ({count} parcels) {amount}",
+    fr: "Livraison ({count} colis) {amount}",
+  },
   "draft.delivery_line_free": {
     en: "Free delivery",
     fr: "Livraison gratuite",
@@ -325,6 +329,10 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
   "checkout.shipping_delivery": {
     en: "Delivery",
     fr: "Livraison",
+  },
+  "checkout.shipping_delivery_parcels": {
+    en: "Delivery ({count} parcels)",
+    fr: "Livraison ({count} colis)",
   },
   "checkout.shipping_free_delivery": {
     en: "Free delivery",
