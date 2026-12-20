@@ -6,7 +6,10 @@ export type MessageId =
   | "draft.confirmation_with_breakdown"
   | "draft.delivery_line_paid"
   | "draft.delivery_line_paid_parcels"
+  | "draft.delivery_line_paid_estimate"
+  | "draft.delivery_line_paid_parcels_estimate"
   | "draft.delivery_line_free"
+  | "draft.delivery_line_free_estimate"
   | "draft.delivery_line_collect"
   | "draft.delivery_question"
   | "draft.delivery_threshold_gap"
@@ -84,9 +87,13 @@ export type MessageId =
   | "checkout.shipping_collect"
   | "checkout.shipping_delivery"
   | "checkout.shipping_delivery_parcels"
+  | "checkout.shipping_delivery_estimate"
+  | "checkout.shipping_delivery_parcels_estimate"
   | "checkout.shipping_free_delivery"
+  | "checkout.shipping_free_delivery_estimate"
   | "collect.thanks"
   | "tracking.ready_to_collect"
-  | "tracking.collected";
+  | "tracking.collected"
+  | "tracking.expected_delivery";
 
 export type MessageVars = Record<string, string | number>;

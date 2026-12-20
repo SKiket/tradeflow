@@ -17,6 +17,10 @@ import {
   type PackItem,
   type PackResult,
 } from "@/lib/orders/parcel-packing";
+import {
+  estimateWindowLabel,
+  type DeliveryEstimate,
+} from "@/lib/orders/delivery-estimate";
 
 export type DeliveryQuoteInput = SizeClass | PackedParcel[] | null | undefined;
 
@@ -167,14 +171,27 @@ export function deliveryShippingName(
   lang: string | null | undefined,
   parcelCount: number,
   free: boolean,
+  estimate?: Pick<DeliveryEstimate, "from" | "to"> | null,
 ): string {
-  if (free) return t("checkout.shipping_free_delivery", lang);
-  if (parcelCount > 1) {
-    return t("checkout.shipping_delivery_parcels", lang, {
-      count: parcelCount,
-    });
+  const window = estimate ? estimateWindowLabel(estimate, lang) : "";
+  if (free) {
+    return window
+      ? t("checkout.shipping_free_delivery_estimate", lang, { window })
+      : t("checkout.shipping_free_delivery", lang);
   }
-  return t("checkout.shipping_delivery", lang);
+  if (parcelCount > 1) {
+    return window
+      ? t("checkout.shipping_delivery_parcels_estimate", lang, {
+          count: parcelCount,
+          window,
+        })
+      : t("checkout.shipping_delivery_parcels", lang, {
+          count: parcelCount,
+        });
+  }
+  return window
+    ? t("checkout.shipping_delivery_estimate", lang, { window })
+    : t("checkout.shipping_delivery", lang);
 }
 
 export function buildCheckoutShippingOptions(params: {
@@ -183,6 +200,7 @@ export function buildCheckoutShippingOptions(params: {
   sizeClass?: SizeClass;
   parcels?: PackedParcel[] | null;
   lang?: string | null;
+  estimate?: Pick<DeliveryEstimate, "from" | "to"> | null;
 }): Stripe.Checkout.SessionCreateParams.ShippingOption[] | undefined {
   const lang = resolveLang(params.lang);
   const options: Stripe.Checkout.SessionCreateParams.ShippingOption[] = [];
@@ -211,7 +229,12 @@ export function buildCheckoutShippingOptions(params: {
       shipping_rate_data: {
         type: "fixed_amount",
         fixed_amount: { amount, currency: "gbp" },
-        display_name: deliveryShippingName(lang, parcelCount, free),
+        display_name: deliveryShippingName(
+          lang,
+          parcelCount,
+          free,
+          params.estimate,
+        ),
         metadata: { delivery_method: "delivery" },
       },
     });
@@ -338,6 +361,7 @@ export function buildSingleCheckoutShippingOption(params: {
   sizeClass?: SizeClass;
   parcels?: PackedParcel[] | null;
   lang?: string | null;
+  estimate?: Pick<DeliveryEstimate, "from" | "to"> | null;
 }): Stripe.Checkout.SessionCreateParams.ShippingOption | undefined {
   const all = buildCheckoutShippingOptions({
     settings: params.settings,
@@ -345,6 +369,7 @@ export function buildSingleCheckoutShippingOption(params: {
     sizeClass: params.sizeClass,
     parcels: params.parcels,
     lang: params.lang,
+    estimate: params.estimate,
   });
   if (!all) return undefined;
   return all.find(
@@ -367,6 +392,7 @@ export function formatDeliveryLine(params: {
   sizeClass?: SizeClass;
   parcels?: PackedParcel[] | null;
   lang?: string | null;
+  estimate?: Pick<DeliveryEstimate, "from" | "to"> | null;
 }): string | null {
   const lang = resolveLang(params.lang);
   const { settings, goodsTotalPence, method } = params;
@@ -378,19 +404,33 @@ export function formatDeliveryLine(params: {
     return t("draft.delivery_line_collect", lang);
   }
   if (method === "delivery" || (method == null && settings.deliveryEnabled)) {
+    const window =
+      method === "delivery" && params.estimate
+        ? estimateWindowLabel(params.estimate, lang)
+        : "";
     if (isDeliveryFree(settings, goodsTotalPence)) {
-      return t("draft.delivery_line_free", lang);
+      return window
+        ? t("draft.delivery_line_free_estimate", lang, { window })
+        : t("draft.delivery_line_free", lang);
     }
     const amount = formatPounds(
       deliveryChargePence(settings, goodsTotalPence, sizeClass, parcels),
     );
     if (parcelCount > 1) {
-      return t("draft.delivery_line_paid_parcels", lang, {
-        count: parcelCount,
-        amount,
-      });
+      return window
+        ? t("draft.delivery_line_paid_parcels_estimate", lang, {
+            count: parcelCount,
+            amount,
+            window,
+          })
+        : t("draft.delivery_line_paid_parcels", lang, {
+            count: parcelCount,
+            amount,
+          });
     }
-    return t("draft.delivery_line_paid", lang, { amount });
+    return window
+      ? t("draft.delivery_line_paid_estimate", lang, { amount, window })
+      : t("draft.delivery_line_paid", lang, { amount });
   }
   if (method == null && settings.collectEnabled && !settings.deliveryEnabled) {
     return t("draft.delivery_line_collect", lang);

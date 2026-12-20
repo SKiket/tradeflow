@@ -30,6 +30,7 @@ import {
   stripePaymentsStatus,
   whatsappConnectionStatus,
 } from "@/lib/settings/status";
+import { validateDispatchDays } from "@/lib/orders/delivery-estimate";
 
 const AI_TONES = ["friendly", "professional", "concise", "warm"] as const;
 
@@ -78,6 +79,9 @@ export type SettingsFormValues = {
   delivery_collect_enabled: boolean;
   delivery_standard_enabled: boolean;
   delivery_free_threshold_pence: number | null;
+  dispatch_days: number[];
+  dispatch_cutoff_hour: number;
+  dispatch_handling_days: number;
   default_low_stock_threshold: number;
   stripe_connected_account_id: string | null;
   stripe_charges_enabled: boolean;
@@ -160,6 +164,24 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
       ? ""
       : penceToPoundsInput(business.delivery_free_threshold_pence),
   );
+  const [dispatchDays, setDispatchDays] = useState<number[]>(
+    business.dispatch_days?.length ? business.dispatch_days : [1, 2, 3, 4, 5],
+  );
+  const [cutoffHour, setCutoffHour] = useState(
+    String(
+      business.dispatch_cutoff_hour >= 8 && business.dispatch_cutoff_hour <= 20
+        ? business.dispatch_cutoff_hour
+        : 15,
+    ),
+  );
+  const [handlingDays, setHandlingDays] = useState(
+    String(
+      business.dispatch_handling_days >= 0 &&
+        business.dispatch_handling_days <= 2
+        ? business.dispatch_handling_days
+        : 0,
+    ),
+  );
   const [shopFaq, setShopFaq] = useState<FaqItem[]>(business.shop_faq ?? []);
   const [lowStock, setLowStock] = useState(
     String(business.default_low_stock_threshold ?? 5),
@@ -233,6 +255,14 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
       freeThresholdPence = parsed;
     }
 
+    const daysError = validateDispatchDays(dispatchDays);
+    if (daysError) {
+      setError(daysError);
+      return;
+    }
+    const parsedCutoff = Number.parseInt(cutoffHour, 10);
+    const parsedHandling = Number.parseInt(handlingDays, 10);
+
     setPending(true);
     const supabase = createClient();
     try {
@@ -254,6 +284,19 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
           delivery_collect_enabled: collectEnabled,
           delivery_standard_enabled: deliveryEnabled,
           delivery_free_threshold_pence: freeThresholdPence,
+          dispatch_days: [...dispatchDays].sort((a, b) => a - b),
+          dispatch_cutoff_hour:
+            Number.isInteger(parsedCutoff) &&
+            parsedCutoff >= 8 &&
+            parsedCutoff <= 20
+              ? parsedCutoff
+              : 15,
+          dispatch_handling_days:
+            Number.isInteger(parsedHandling) &&
+            parsedHandling >= 0 &&
+            parsedHandling <= 2
+              ? parsedHandling
+              : 0,
           default_low_stock_threshold: parseThreshold(
             lowStock,
             business.default_low_stock_threshold ?? 5,
@@ -266,6 +309,49 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
         .select("id")
         .maybeSingle();
 
+      if (
+        updateError &&
+        /dispatch_days|dispatch_cutoff_hour|dispatch_handling_days/i.test(
+          updateError.message,
+        )
+      ) {
+        const retry = await supabase
+          .from("businesses")
+          .update({
+            name: trimmedName,
+            dispatch_address_line1: line1.trim() || null,
+            dispatch_city: city.trim() || null,
+            dispatch_postcode: postcode.trim() || null,
+            returns_policy_text: returnsPolicy.trim() || null,
+            return_window_days: Number.isFinite(
+              Number.parseInt(returnWindowDays, 10),
+            )
+              ? Math.trunc(Number.parseInt(returnWindowDays, 10))
+              : (business.return_window_days ?? DEFAULT_RETURN_WINDOW_DAYS),
+            ai_tone: aiTone.trim() || "friendly",
+            shop_link_in_chats: shopLinkInChats,
+            shop_faq: shopNorm.value.shop_faq,
+            delivery_info: shopNorm.value.delivery_info,
+            delivery_collect_enabled: collectEnabled,
+            delivery_standard_enabled: deliveryEnabled,
+            delivery_free_threshold_pence: freeThresholdPence,
+            default_low_stock_threshold: parseThreshold(
+              lowStock,
+              business.default_low_stock_threshold ?? 5,
+            ),
+            storefront_accent_color: parseAccentHex(accent),
+            logo_url: logoUrl?.trim() || null,
+            banner_url: bannerUrl?.trim() || null,
+          })
+          .eq("id", business.id)
+          .select("id")
+          .maybeSingle();
+        if (retry.error) throw new Error(retry.error.message);
+        if (!retry.data) throw new Error("Couldn't save settings.");
+        setSuccess("Settings saved.");
+        router.refresh();
+        return;
+      }
       if (updateError) throw new Error(updateError.message);
       if (!data) throw new Error("Couldn't save settings.");
       setSuccess("Settings saved.");
@@ -435,6 +521,85 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
             <p className="text-xs text-muted-foreground">
               Leave empty for no free delivery. Enter 0 for always free.
             </p>
+          </div>
+          <div className="space-y-2">
+            <Label>Days I send parcels</Label>
+            <p className="text-xs text-muted-foreground">
+              Jours où j&apos;envoie les colis
+            </p>
+            <div className="flex flex-wrap gap-3">
+              {(
+                [
+                  [1, "Mon"],
+                  [2, "Tue"],
+                  [3, "Wed"],
+                  [4, "Thu"],
+                  [5, "Fri"],
+                  [6, "Sat"],
+                  [7, "Sun"],
+                ] as const
+              ).map(([day, label]) => (
+                <label key={day} className="flex items-center gap-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-4 rounded border-[var(--tf-border)]"
+                    checked={dispatchDays.includes(day)}
+                    disabled={pending}
+                    onChange={(event) => {
+                      setDispatchDays((current) =>
+                        event.target.checked
+                          ? [...current, day]
+                          : current.filter((value) => value !== day),
+                      );
+                    }}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="dispatch-cutoff-hour">Daily cut-off</Label>
+            <p className="text-xs text-muted-foreground">Heure limite quotidienne</p>
+            <select
+              id="dispatch-cutoff-hour"
+              value={cutoffHour}
+              onChange={(event) => setCutoffHour(event.target.value)}
+              disabled={pending}
+              className="flex h-9 w-full max-w-xs rounded-lg border border-input bg-background px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {Array.from({ length: 13 }, (_, index) => {
+                const hour = index + 8;
+                const label = `${String(hour).padStart(2, "0")}:00`;
+                return (
+                  <option key={hour} value={String(hour)}>
+                    {label}
+                  </option>
+                );
+              })}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              Orders paid after this go out the next dispatch day
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Les commandes payées après cette heure partent le prochain jour
+              d&apos;envoi
+            </p>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="dispatch-handling-days">Packing time</Label>
+            <p className="text-xs text-muted-foreground">Délai d&apos;emballage</p>
+            <select
+              id="dispatch-handling-days"
+              value={handlingDays}
+              onChange={(event) => setHandlingDays(event.target.value)}
+              disabled={pending}
+              className="flex h-9 w-full max-w-xs rounded-lg border border-input bg-background px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <option value="0">Same day / Le jour même</option>
+              <option value="1">Next dispatch day / Jour d&apos;envoi suivant</option>
+              <option value="2">Two dispatch days / Deux jours d&apos;envoi</option>
+            </select>
           </div>
         </SettingsSection>
 

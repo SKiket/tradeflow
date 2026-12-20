@@ -172,7 +172,7 @@ async function main() {
     .from("businesses")
     .update({
       returns_policy_text: RETURNS_TEXT,
-      dispatch_days: ["monday", "wednesday", "friday"],
+      dispatch_days: [1, 3, 5],
       seller_whatsapp_phone_e164: SELLER,
     })
     .eq("id", business.id);

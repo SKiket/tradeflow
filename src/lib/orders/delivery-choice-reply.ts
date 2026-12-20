@@ -24,6 +24,10 @@ import {
 } from "@/lib/orders/delivery-options";
 import type { SizeClass } from "@/lib/orders/delivery-rates";
 import {
+  liveStandardEstimate,
+  loadDispatchSchedule,
+} from "@/lib/orders/delivery-estimate";
+import {
   largestParcelSize,
   type PackedParcel,
 } from "@/lib/orders/parcel-packing";
@@ -181,6 +185,9 @@ export async function recordDraftDeliveryChoice(params: {
       sizeClass,
       parcels,
       lang,
+      estimate: liveStandardEstimate(
+        await loadDispatchSchedule(params.supabase, params.businessId),
+      ),
     }) ?? params.method;
 
   const ack = t("draft.delivery_choice_ack", lang, {

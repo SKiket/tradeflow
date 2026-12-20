@@ -3,6 +3,7 @@ import {
   pricingPlanSummary,
 } from "@/lib/pricing/config";
 import { sellerBillingStatus } from "@/lib/stripe/billing";
+import { parseDispatchDays } from "@/lib/orders/delivery-estimate";
 import { DEFAULT_RETURN_WINDOW_DAYS } from "@/lib/orders/return-window";
 import { storefrontUrl } from "@/lib/storefront/url";
 
@@ -17,13 +18,24 @@ type SettingsPageProps = {
 export default async function SettingsPage({ searchParams }: SettingsPageProps) {
   const { supabase, businessId } = await requireSeller();
   const { billing } = await searchParams;
-  const { data, error } = await supabase
+  const settingsSelect =
+    "id, slug, name, logo_url, banner_url, dispatch_address_line1, dispatch_city, dispatch_postcode, returns_policy_text, return_window_days, ai_tone, shop_link_in_chats, shop_faq, delivery_info, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence, default_low_stock_threshold, stripe_connected_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, stripe_transfers_capability_active, stripe_customer_id, stripe_subscription_id, stripe_subscription_status, trial_ends_at, whatsapp_phone_e164, storefront_accent_color, closed_at, purge_after";
+  const settingsSelectWithSchedule = `${settingsSelect}, dispatch_days, dispatch_cutoff_hour, dispatch_handling_days`;
+
+  let { data, error } = await supabase
     .from("businesses")
-    .select(
-      "id, slug, name, logo_url, banner_url, dispatch_address_line1, dispatch_city, dispatch_postcode, returns_policy_text, return_window_days, ai_tone, shop_link_in_chats, shop_faq, delivery_info, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence, default_low_stock_threshold, stripe_connected_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, stripe_transfers_capability_active, stripe_customer_id, stripe_subscription_id, stripe_subscription_status, trial_ends_at, whatsapp_phone_e164, storefront_accent_color, closed_at, purge_after",
-    )
+    .select(settingsSelectWithSchedule)
     .eq("id", businessId)
     .maybeSingle();
+  if (error) {
+    const retry = await supabase
+      .from("businesses")
+      .select(settingsSelect)
+      .eq("id", businessId)
+      .maybeSingle();
+    data = retry.data as typeof data;
+    error = retry.error;
+  }
 
   if (error) {
     return (
@@ -78,6 +90,19 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       typeof data.delivery_free_threshold_pence === "number"
         ? (data.delivery_free_threshold_pence as number)
         : null,
+    dispatch_days: parseDispatchDays(
+      (data as { dispatch_days?: unknown }).dispatch_days,
+    ),
+    dispatch_cutoff_hour:
+      typeof (data as { dispatch_cutoff_hour?: unknown }).dispatch_cutoff_hour ===
+      "number"
+        ? ((data as { dispatch_cutoff_hour: number }).dispatch_cutoff_hour)
+        : 15,
+    dispatch_handling_days:
+      typeof (data as { dispatch_handling_days?: unknown })
+        .dispatch_handling_days === "number"
+        ? ((data as { dispatch_handling_days: number }).dispatch_handling_days)
+        : 0,
     default_low_stock_threshold:
       (data.default_low_stock_threshold as number | null) ?? 5,
     stripe_connected_account_id:

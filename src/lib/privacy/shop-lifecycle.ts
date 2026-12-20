@@ -402,7 +402,7 @@ export async function purgeClosedShop(
       dispatch_address_line1: null,
       dispatch_city: null,
       dispatch_postcode: null,
-      dispatch_days: null,
+      dispatch_days: [1, 2, 3, 4, 5],
       returns_policy_text: null,
       shop_faq: [],
       delivery_info: null,

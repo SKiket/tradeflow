@@ -215,10 +215,30 @@ async function fetchBusinessContext(
     throw new Error(`support_reply business ${businessId} not found`);
   }
 
+  const weekdayNames = [
+    "",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+  ];
   const dispatchDays = Array.isArray(data.dispatch_days)
-    ? (data.dispatch_days as unknown[]).filter(
-        (day): day is string => typeof day === "string" && day.trim().length > 0,
-      )
+    ? (data.dispatch_days as unknown[])
+        .map((day) => {
+          if (typeof day === "number" && day >= 1 && day <= 7) {
+            return weekdayNames[day];
+          }
+          if (typeof day === "string" && day.trim()) {
+            const iso = Number.parseInt(day, 10);
+            if (iso >= 1 && iso <= 7) return weekdayNames[iso];
+            return day.trim();
+          }
+          return "";
+        })
+        .filter((day) => day.length > 0)
     : null;
 
   const shopFaqRaw = Array.isArray(data.shop_faq) ? data.shop_faq : [];

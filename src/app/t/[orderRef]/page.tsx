@@ -27,6 +27,10 @@ import {
   fetchPublicTrackingOrder,
   type PublicTrackingOrder,
 } from "@/lib/tracking/public-order";
+import {
+  expectedDeliveryLine,
+  trackingShowsExpectedDelivery,
+} from "@/lib/orders/delivery-estimate";
 
 import { RequestReturnForm } from "./request-return-form";
 
@@ -238,6 +242,23 @@ function TrackingView({
           <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
             {statusLine} · placed {formatDateTime(order.createdAt)}
           </p>
+          {trackingShowsExpectedDelivery({
+            deliveryMethod: order.deliveryMethod,
+            status: order.status,
+            estimatedFrom: order.estimatedDeliveryFrom,
+            estimatedTo: order.estimatedDeliveryTo,
+          }) ? (
+            <p
+              className="mt-2 text-sm text-[var(--tf-text-secondary)]"
+              data-tf-expected-delivery
+            >
+              {expectedDeliveryLine(
+                order.estimatedDeliveryFrom!,
+                order.estimatedDeliveryTo!,
+                lang,
+              )}
+            </p>
+          ) : null}
           {showCarrierStatus && carrierStatus ? (
             <div
               className="mt-3"

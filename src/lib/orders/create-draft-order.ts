@@ -38,6 +38,12 @@ import {
   packParcels,
   type PackedParcel,
 } from "@/lib/orders/parcel-packing";
+import {
+  defaultDispatchSchedule,
+  liveStandardEstimate,
+  loadDispatchSchedule,
+  type DeliveryEstimate,
+} from "@/lib/orders/delivery-estimate";
 import { notifySellerOfUnclearDeliveryChoice } from "@/lib/support/notify-seller";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { canAcceptOrders } from "@/lib/stripe/billing-gate";
@@ -551,6 +557,9 @@ export async function createDraftOrderFromParse(
       draftDeliveryMethod,
       draftSizeClass,
       draftParcels,
+      liveStandardEstimate(
+        await loadDispatchSchedule(supabase, params.businessId),
+      ),
     ),
   );
   const templateItems = gate.lines
@@ -1021,6 +1030,8 @@ export function buildDraftConfirmationText(
     settings,
     chosenMethod,
     sizeClass,
+    undefined,
+    liveStandardEstimate(defaultDispatchSchedule()),
   );
 }
 
@@ -1032,6 +1043,7 @@ function formatConfirmationMessage(
   chosenMethod?: DeliveryMethod | null,
   sizeClassOverride?: SizeClass,
   parcelsOverride?: PackedParcel[] | null,
+  estimate?: DeliveryEstimate | null,
 ): string {
   const items = formatItemLines(lines);
   const packed = packParcels(
@@ -1135,6 +1147,7 @@ function formatConfirmationMessage(
     sizeClass,
     parcels,
     lang,
+    estimate,
   });
   if (!deliveryLine) {
     return t("draft.confirmation", lang, {
@@ -1270,6 +1283,7 @@ export async function previewDraftBuyerReply(
       chosen,
       sizeClass,
       parcels,
+      liveStandardEstimate(await loadDispatchSchedule(supabase, businessId)),
     ),
   };
 }

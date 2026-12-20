@@ -6,6 +6,7 @@ import { StatusBadge } from "@/components/orders/status-badge";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import { isOpenDisputeStatus } from "@/lib/disputes/constants";
 import { deliveryMethodLabel } from "@/lib/orders/delivery-options";
+import { formatDispatchByDate } from "@/lib/orders/delivery-estimate";
 import {
   formatParcelBreakdown,
   parseStoredParcels,
@@ -49,6 +50,8 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   const { supabase, businessId } = await requireSeller();
 
   const orderSelectWithParcels =
+    "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_fee_pence, delivery_courier_cost_pence, delivery_parcels, dispatch_by, estimated_delivery_from, estimated_delivery_to, refunded_amount_pence, application_fee_pence, seller_transfer_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)";
+  const orderSelectParcelsOnly =
     "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_fee_pence, delivery_courier_cost_pence, delivery_parcels, refunded_amount_pence, application_fee_pence, seller_transfer_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)";
   const orderSelectNoParcels =
     "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_fee_pence, delivery_courier_cost_pence, refunded_amount_pence, application_fee_pence, seller_transfer_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)";
@@ -60,13 +63,23 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
     .eq("business_id", businessId)
     .maybeSingle();
   if (orderError) {
-    const retry = await supabase
+    const parcelsRetry = await supabase
       .from("orders")
-      .select(orderSelectNoParcels)
+      .select(orderSelectParcelsOnly)
       .eq("id", orderId)
       .eq("business_id", businessId)
       .maybeSingle();
-    order = retry.data as typeof order;
+    if (!parcelsRetry.error) {
+      order = parcelsRetry.data as typeof order;
+    } else {
+      const retry = await supabase
+        .from("orders")
+        .select(orderSelectNoParcels)
+        .eq("id", orderId)
+        .eq("business_id", businessId)
+        .maybeSingle();
+      order = retry.data as typeof order;
+    }
   }
 
   if (!order) notFound();
@@ -172,6 +185,20 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
             {order.order_ref as string}
           </h1>
           <StatusBadge status={order.status as string} />
+          {order.delivery_method === "delivery" &&
+          typeof (order as { dispatch_by?: unknown }).dispatch_by === "string" &&
+          String((order as { dispatch_by: string }).dispatch_by).trim() ? (
+            <p className="w-full text-sm text-[var(--tf-text-secondary)]">
+              Dispatch by:{" "}
+              {formatDispatchByDate(
+                String((order as { dispatch_by: string }).dispatch_by).slice(
+                  0,
+                  10,
+                ),
+                returnsLang,
+              )}
+            </p>
+          ) : null}
           {order.return_auto_approved ? (
             <span className="rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2.5 py-1 text-xs font-medium text-tradeflow-status-info-text">
               Auto-approved — statutory cooling-off right

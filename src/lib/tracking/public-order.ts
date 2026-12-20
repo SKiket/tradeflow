@@ -47,6 +47,8 @@ export type PublicTrackingOrder = {
   whatsappPhoneE164: string | null;
   /** Buyer delivery choice from checkout (collect | delivery | null). */
   deliveryMethod: string | null;
+  estimatedDeliveryFrom: string | null;
+  estimatedDeliveryTo: string | null;
   /** Carrier tracking_status when known (null/UNKNOWN omitted). */
   carrierTrackingStatus: CarrierTrackingStatus | null;
   carrierTrackingUpdatedAt: string | null;
@@ -73,14 +75,26 @@ export const fetchPublicTrackingOrder = cache(
     if (!PUBLIC_ORDER_REF_RE.test(trimmed)) return null;
 
     const supabase = createAdminClient();
-    const { data: order, error: orderError } = await supabase
+    const trackingSelectWithEstimate =
+      "id, order_ref, status, created_at, total_pence, delivery_fee_pence, refunded_amount_pence, delivery_method, estimated_delivery_from, estimated_delivery_to, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)";
+    const trackingSelectNoEstimate =
+      "id, order_ref, status, created_at, total_pence, delivery_fee_pence, refunded_amount_pence, delivery_method, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)";
+    let { data: order, error: orderError } = await supabase
       .from("orders")
-      .select(
-        "id, order_ref, status, created_at, total_pence, delivery_fee_pence, refunded_amount_pence, delivery_method, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)",
-      )
+      .select(trackingSelectWithEstimate)
       .eq("order_ref", trimmed)
       .is("deleted_at", null)
       .maybeSingle();
+    if (orderError) {
+      const retry = await supabase
+        .from("orders")
+        .select(trackingSelectNoEstimate)
+        .eq("order_ref", trimmed)
+        .is("deleted_at", null)
+        .maybeSingle();
+      order = retry.data as typeof order;
+      orderError = retry.error;
+    }
 
     if (orderError) {
       throw new Error(`tracking order lookup failed: ${orderError.message}`);
@@ -194,6 +208,21 @@ export const fetchPublicTrackingOrder = cache(
       accentColor: parseAccentHex(business?.storefront_accent_color),
       whatsappPhoneE164: phone,
       deliveryMethod,
+      estimatedDeliveryFrom:
+        typeof (order as { estimated_delivery_from?: unknown })
+          .estimated_delivery_from === "string"
+          ? String(
+              (order as { estimated_delivery_from: string })
+                .estimated_delivery_from,
+            ).slice(0, 10)
+          : null,
+      estimatedDeliveryTo:
+        typeof (order as { estimated_delivery_to?: unknown })
+          .estimated_delivery_to === "string"
+          ? String(
+              (order as { estimated_delivery_to: string }).estimated_delivery_to,
+            ).slice(0, 10)
+          : null,
       carrierTrackingStatus:
         deliveryMethod === "collect" ? null : carrierTrackingStatus,
       carrierTrackingUpdatedAt:

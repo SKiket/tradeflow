@@ -22,9 +22,21 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Delivery ({count} parcels) {amount}",
     fr: "Livraison ({count} colis) {amount}",
   },
+  "draft.delivery_line_paid_estimate": {
+    en: "Delivery {amount} — estimated {window}",
+    fr: "Livraison {amount} — estimée {window}",
+  },
+  "draft.delivery_line_paid_parcels_estimate": {
+    en: "Delivery ({count} parcels) {amount} — estimated {window}",
+    fr: "Livraison ({count} colis) {amount} — estimée {window}",
+  },
   "draft.delivery_line_free": {
     en: "Free delivery",
     fr: "Livraison gratuite",
+  },
+  "draft.delivery_line_free_estimate": {
+    en: "Free delivery — estimated {window}",
+    fr: "Livraison gratuite — estimée {window}",
   },
   "draft.delivery_line_collect": {
     en: "Collection in person — free",
@@ -334,9 +346,21 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Delivery ({count} parcels)",
     fr: "Livraison ({count} colis)",
   },
+  "checkout.shipping_delivery_estimate": {
+    en: "Delivery (est. {window})",
+    fr: "Livraison (est. {window})",
+  },
+  "checkout.shipping_delivery_parcels_estimate": {
+    en: "Delivery ({count} parcels) (est. {window})",
+    fr: "Livraison ({count} colis) (est. {window})",
+  },
   "checkout.shipping_free_delivery": {
     en: "Free delivery",
     fr: "Livraison gratuite",
+  },
+  "checkout.shipping_free_delivery_estimate": {
+    en: "Free delivery (est. {window})",
+    fr: "Livraison gratuite (est. {window})",
   },
   "collect.thanks": {
     en: "Thanks, your order {orderRef} has been collected.",
@@ -349,5 +373,9 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
   "tracking.collected": {
     en: "Collected",
     fr: "Retirée",
+  },
+  "tracking.expected_delivery": {
+    en: "Expected delivery: {window} (estimate)",
+    fr: "Livraison prévue : {window} (estimation)",
   },
 };

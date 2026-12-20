@@ -12,6 +12,10 @@ import {
 import { deliveryQuote } from "@/lib/orders/delivery-rates";
 import { largestParcelSize } from "@/lib/orders/parcel-packing";
 import {
+  liveStandardEstimate,
+  loadDispatchSchedule,
+} from "@/lib/orders/delivery-estimate";
+import {
   freeDeliveryCourierCostForPayout,
   sellerTransferPence,
 } from "@/lib/orders/seller-payout";
@@ -86,7 +90,7 @@ export async function createOrderCheckoutSession(params: {
     const { data: orderContext, error: contextError } = await admin
       .from("orders")
       .select(
-        "delivery_method, delivery_fee_pence, delivery_courier_cost_pence, customers(preferred_language), businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence)",
+        "business_id, delivery_method, delivery_fee_pence, delivery_courier_cost_pence, customers(preferred_language), businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence)",
       )
       .eq("id", params.orderId)
       .maybeSingle();
@@ -127,6 +131,12 @@ export async function createOrderCheckoutSession(params: {
       const sizeClass = parcels
         ? largestParcelSize(parcels)
         : await loadOrderSizeClass(admin, params.orderId);
+      const estimate = liveStandardEstimate(
+        await loadDispatchSchedule(
+          admin,
+          String(orderContext.business_id ?? ""),
+        ),
+      );
       const rawMethod =
         typeof orderContext.delivery_method === "string"
           ? orderContext.delivery_method.trim()
@@ -172,6 +182,7 @@ export async function createOrderCheckoutSession(params: {
           sizeClass,
           parcels,
           lang,
+          estimate,
         });
         shippingOptions = single ? [single] : undefined;
         collectOnly = chosenMethod === "collect";
@@ -183,6 +194,7 @@ export async function createOrderCheckoutSession(params: {
           sizeClass,
           parcels,
           lang,
+          estimate,
         });
       }
     }

@@ -12,6 +12,10 @@ import {
   type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
 import { largestParcelSize } from "@/lib/orders/parcel-packing";
+import {
+  liveStandardEstimate,
+  loadDispatchSchedule,
+} from "@/lib/orders/delivery-estimate";
 import { getStripe } from "@/lib/stripe/client";
 
 /**
@@ -134,4 +138,56 @@ export async function persistOrderDeliveryChoice(
   }
 
   return { ...choice, wrote: Boolean(data) };
+}
+
+/**
+ * Store Standard dispatch/delivery estimate dates from the paid time.
+ * Collect orders leave the three date columns null. Idempotent if already set.
+ */
+export async function persistOrderDeliveryEstimate(
+  supabase: SupabaseClient,
+  orderId: string,
+  paidAt: Date = new Date(),
+): Promise<void> {
+  const withDates = await supabase
+    .from("orders")
+    .select("delivery_method, business_id, dispatch_by")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (withDates.error) {
+    if (isMissingColumnError(withDates.error.message, "dispatch_by")) return;
+    console.error("[delivery-estimate] load failed", {
+      orderId,
+      message: withDates.error.message,
+    });
+    return;
+  }
+  const row = withDates.data;
+  if (!row) return;
+  if (row.delivery_method !== "delivery") return;
+  if (typeof row.dispatch_by === "string" && row.dispatch_by.trim()) return;
+
+  const businessId =
+    typeof row.business_id === "string" ? row.business_id : "";
+  if (!businessId) return;
+
+  const estimate = liveStandardEstimate(
+    await loadDispatchSchedule(supabase, businessId),
+    paidAt,
+  );
+  const { error } = await supabase
+    .from("orders")
+    .update({
+      dispatch_by: estimate.dispatchBy,
+      estimated_delivery_from: estimate.from,
+      estimated_delivery_to: estimate.to,
+    })
+    .eq("id", orderId)
+    .eq("delivery_method", "delivery");
+  if (error && !isMissingColumnError(error.message, "dispatch_by")) {
+    console.error("[delivery-estimate] persist failed", {
+      orderId,
+      message: error.message,
+    });
+  }
 }
