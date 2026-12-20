@@ -53,8 +53,15 @@ export default async function OrdersPage({
       .order("created_at", { ascending: false });
   }
 
-  const [attention, sellerLang, paidFacts, toPackResult, readyResult, labelRows] =
-    await Promise.all([
+  const [
+    attention,
+    sellerLang,
+    paidFacts,
+    toPackResult,
+    readyResult,
+    labelRows,
+    shopAuto,
+  ] = await Promise.all([
       fetchSellerAttention(supabase, {
         id: business.id,
         stripe_connected_account_id:
@@ -69,6 +76,24 @@ export default async function OrdersPage({
       listToPackOrders(supabase, businessId),
       listReadyToBuyOrders(supabase, businessId),
       supabase.from("order_shipments").select("id").limit(1),
+      supabase
+        .from("businesses")
+        .select("dispatch_cutoff_hour, auto_labels_enabled")
+        .eq("id", businessId)
+        .maybeSingle()
+        .then(async (result) => {
+          if (
+            result.error &&
+            /auto_labels_enabled|dispatch_cutoff_hour/i.test(result.error.message)
+          ) {
+            return supabase
+              .from("businesses")
+              .select("dispatch_cutoff_hour")
+              .eq("id", businessId)
+              .maybeSingle();
+          }
+          return result;
+        }),
     ]);
 
   const { data, error } = ordersResult;
@@ -77,6 +102,15 @@ export default async function OrdersPage({
   const toPack = toPackResult.ok ? toPackResult.orders : [];
   const readyToBuy = readyResult.ok ? readyResult.orders : [];
   const hasPrintableLabels = Boolean(labelRows.data?.length);
+  const shopAutoRow = (shopAuto.data ?? {}) as {
+    dispatch_cutoff_hour?: unknown;
+    auto_labels_enabled?: unknown;
+  };
+  const cutoffHour =
+    typeof shopAutoRow.dispatch_cutoff_hour === "number"
+      ? shopAutoRow.dispatch_cutoff_hour
+      : 15;
+  const autoLabelsEnabled = shopAutoRow.auto_labels_enabled !== false;
   const perfLang = resolvePerformanceLang(sellerLang);
   const recentSales = totalsFor(
     paidFacts.facts.filter((row) =>
@@ -141,6 +175,8 @@ export default async function OrdersPage({
           toPack={toPack}
           readyToBuy={readyToBuy}
           hasPrintableLabels={hasPrintableLabels}
+          autoLabelsEnabled={autoLabelsEnabled}
+          cutoffHour={cutoffHour}
           lang={packLang}
           initialStatus={initialStatus}
           initialPage={initialPage}

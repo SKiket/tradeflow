@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
 import { t } from "@/lib/i18n";
+import { clearAutoLabelFailure } from "@/lib/orders/auto-label-failure";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { orderTrackingUrl } from "@/lib/storefront/url";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -289,6 +290,8 @@ export async function dispatchOrder(
       status: current?.status ?? "unknown",
     };
   }
+
+  await clearAutoLabelFailure(supabase, orderId);
 
   await supabase.from("order_status_history").insert({
     order_id: orderId,

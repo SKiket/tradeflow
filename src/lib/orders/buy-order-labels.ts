@@ -12,6 +12,7 @@ import {
   type DeliveryService,
   type SizeClass,
 } from "@/lib/orders/delivery-rates";
+import { clearAutoLabelFailure } from "@/lib/orders/auto-label-failure";
 import { dispatchOrder } from "@/lib/orders/dispatch-order";
 import { validateSellerParcels, type PackedParcelRecord } from "@/lib/orders/pack-order";
 import { parseStoredParcels } from "@/lib/orders/parcel-packing";
@@ -68,6 +69,48 @@ export type BuyOrderLabelsDeps = {
 
 const SHIPMENT_SELECT =
   "id, parcel_index, size_class, weight_grams, carrier, service, label_cost_pence, tracking_number, label_url, qr_code_url, shippo_shipment_id, shippo_transaction_id";
+
+const CLAIM_STALE_MS = 5 * 60 * 1000;
+
+function isMissingClaimColumn(message: string | undefined): boolean {
+  return Boolean(message && /labels_claimed_at/i.test(message));
+}
+
+async function claimOrderForLabels(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<"claimed" | "busy" | "skipped"> {
+  const nowIso = new Date().toISOString();
+  const staleIso = new Date(Date.now() - CLAIM_STALE_MS).toISOString();
+  const { data, error } = await supabase
+    .from("orders")
+    .update({ labels_claimed_at: nowIso })
+    .eq("id", orderId)
+    .or(`labels_claimed_at.is.null,labels_claimed_at.lt."${staleIso}"`)
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    if (isMissingClaimColumn(error.message)) return "skipped";
+    throw new Error(error.message);
+  }
+  return data?.id ? "claimed" : "busy";
+}
+
+async function releaseOrderLabelClaim(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from("orders")
+    .update({ labels_claimed_at: null })
+    .eq("id", orderId);
+  if (error && !isMissingClaimColumn(error.message)) {
+    console.warn("[buy-order-labels] could not release claim", {
+      orderId,
+      error: error.message,
+    });
+  }
+}
 
 function rateTable(service: DeliveryService) {
   return service === "next_day" ? NEXT_DAY_RATES : DELIVERY_RATES;
@@ -175,10 +218,6 @@ export async function buyOrderLabels(params: {
   orderId: string;
   deps?: BuyOrderLabelsDeps;
 }): Promise<BuyOrderLabelsResult> {
-  const create = params.deps?.createShipment ?? createShipment;
-  const purchase = params.deps?.purchaseLabel ?? purchaseLabel;
-  const pickRate = params.deps?.chooseRate ?? chooseRate;
-
   const { data: order, error } = await params.supabase
     .from("orders")
     .select(
@@ -219,7 +258,36 @@ export async function buyOrderLabels(params: {
     return fail(0, 0, 0, packedCheck.error);
   }
 
-  const packedParcels = packedCheck.parcels;
+  let claimed = false;
+  try {
+    const claim = await claimOrderForLabels(params.supabase, params.orderId);
+    if (claim === "busy") {
+      return fail(0, total, 0, "already_in_progress");
+    }
+    claimed = claim === "claimed";
+    return await buyClaimedOrderLabels(params, order, packedCheck.parcels);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return fail(0, total, 0, reason);
+  } finally {
+    if (claimed) {
+      await releaseOrderLabelClaim(params.supabase, params.orderId);
+    }
+  }
+}
+
+async function buyClaimedOrderLabels(
+  params: {
+    supabase: SupabaseClient;
+    orderId: string;
+    deps?: BuyOrderLabelsDeps;
+  },
+  order: Record<string, unknown>,
+  packedParcels: PackedParcelRecord[],
+): Promise<BuyOrderLabelsResult> {
+  const create = params.deps?.createShipment ?? createShipment;
+  const purchase = params.deps?.purchaseLabel ?? purchaseLabel;
+  const pickRate = params.deps?.chooseRate ?? chooseRate;
   let addresses: Awaited<ReturnType<typeof loadValidatedShipAddresses>>;
   try {
     addresses = await loadValidatedShipAddresses(params.supabase, {
@@ -419,5 +487,6 @@ export async function buyOrderLabels(params: {
     );
   }
 
+  await clearAutoLabelFailure(params.supabase, params.orderId);
   return { ok: true, shipments, dispatched: true };
 }

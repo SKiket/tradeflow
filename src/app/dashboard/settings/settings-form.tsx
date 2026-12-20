@@ -83,6 +83,7 @@ export type SettingsFormValues = {
   dispatch_cutoff_hour: number;
   dispatch_handling_days: number;
   next_day_enabled: boolean;
+  auto_labels_enabled: boolean;
   default_low_stock_threshold: number;
   stripe_connected_account_id: string | null;
   stripe_charges_enabled: boolean;
@@ -185,6 +186,9 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
   );
   const [nextDayEnabled, setNextDayEnabled] = useState(
     business.next_day_enabled === true,
+  );
+  const [autoLabelsEnabled, setAutoLabelsEnabled] = useState(
+    business.auto_labels_enabled !== false,
   );
   const [shopFaq, setShopFaq] = useState<FaqItem[]>(business.shop_faq ?? []);
   const [lowStock, setLowStock] = useState(
@@ -302,6 +306,7 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
               ? parsedHandling
               : 0,
           next_day_enabled: nextDayEnabled,
+          auto_labels_enabled: autoLabelsEnabled,
           default_low_stock_threshold: parseThreshold(
             lowStock,
             business.default_low_stock_threshold ?? 5,
@@ -314,6 +319,61 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
         .select("id")
         .maybeSingle();
 
+      if (
+        updateError &&
+        /auto_labels_enabled/i.test(updateError.message)
+      ) {
+        const retryAuto = await supabase
+          .from("businesses")
+          .update({
+            name: trimmedName,
+            dispatch_address_line1: line1.trim() || null,
+            dispatch_city: city.trim() || null,
+            dispatch_postcode: postcode.trim() || null,
+            returns_policy_text: returnsPolicy.trim() || null,
+            return_window_days: Number.isFinite(
+              Number.parseInt(returnWindowDays, 10),
+            )
+              ? Math.trunc(Number.parseInt(returnWindowDays, 10))
+              : (business.return_window_days ?? DEFAULT_RETURN_WINDOW_DAYS),
+            ai_tone: aiTone.trim() || "friendly",
+            shop_link_in_chats: shopLinkInChats,
+            shop_faq: shopNorm.value.shop_faq,
+            delivery_info: shopNorm.value.delivery_info,
+            delivery_collect_enabled: collectEnabled,
+            delivery_standard_enabled: deliveryEnabled,
+            delivery_free_threshold_pence: freeThresholdPence,
+            dispatch_days: [...dispatchDays].sort((a, b) => a - b),
+            dispatch_cutoff_hour:
+              Number.isInteger(parsedCutoff) &&
+              parsedCutoff >= 8 &&
+              parsedCutoff <= 20
+                ? parsedCutoff
+                : 15,
+            dispatch_handling_days:
+              Number.isInteger(parsedHandling) &&
+              parsedHandling >= 0 &&
+              parsedHandling <= 2
+                ? parsedHandling
+                : 0,
+            next_day_enabled: nextDayEnabled,
+            default_low_stock_threshold: parseThreshold(
+              lowStock,
+              business.default_low_stock_threshold ?? 5,
+            ),
+            storefront_accent_color: parseAccentHex(accent),
+            logo_url: logoUrl?.trim() || null,
+            banner_url: bannerUrl?.trim() || null,
+          })
+          .eq("id", business.id)
+          .select("id")
+          .maybeSingle();
+        if (retryAuto.error) throw new Error(retryAuto.error.message);
+        if (!retryAuto.data) throw new Error("Couldn't save settings.");
+        setSuccess("Settings saved.");
+        router.refresh();
+        return;
+      }
       if (
         updateError &&
         /next_day_enabled/i.test(updateError.message)
@@ -669,6 +729,32 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
               d&apos;envoi
             </p>
           </div>
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 rounded border-[var(--tf-border)]"
+              checked={autoLabelsEnabled}
+              onChange={(event) => setAutoLabelsEnabled(event.target.checked)}
+              disabled={pending}
+            />
+            <span>
+              <span className="font-medium text-[var(--tf-text-primary)]">
+                Buy labels automatically at my daily cut-off
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Acheter les étiquettes automatiquement à mon heure limite
+                quotidienne
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Only for orders you have marked packed. You can still buy labels
+                yourself any time.
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Uniquement pour les commandes que vous avez marquées emballées.
+                Vous pouvez toujours acheter les étiquettes vous-même.
+              </span>
+            </span>
+          </label>
           <div className="space-y-1">
             <Label htmlFor="dispatch-handling-days">Packing time</Label>
             <p className="text-xs text-muted-foreground">Délai d&apos;emballage</p>

@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { clearAutoLabelFailure } from "@/lib/orders/auto-label-failure";
 import { londonClock } from "@/lib/orders/delivery-estimate";
 import { SIZE_CLASSES, type SizeClass } from "@/lib/orders/delivery-rates";
 import { parseStoredParcels } from "@/lib/orders/parcel-packing";
@@ -49,6 +50,7 @@ export type ToPackOrder = {
   dispatchBy: string | null;
   overdue: boolean;
   itemsSummary: string;
+  labelAutoFailure?: string | null;
 };
 
 const ORDER_PACK_SELECT =
@@ -275,6 +277,7 @@ export async function packOrder(params: {
       orderId: params.orderId,
     };
   }
+  await clearAutoLabelFailure(params.supabase, params.orderId);
   return {
     ok: true,
     action: alreadyPacked ? "updated" : "packed",
@@ -329,6 +332,7 @@ export async function unpackOrder(params: {
       orderId: params.orderId,
     };
   }
+  await clearAutoLabelFailure(params.supabase, params.orderId);
   return { ok: true, action: "unpacked", orderId: params.orderId };
 }
 
@@ -405,15 +409,39 @@ export async function listToPackOrders(
   todayYmd: string = londonClock(new Date()).ymd,
   packed = false,
 ): Promise<{ ok: true; orders: ToPackOrder[] } | { ok: false; error: string }> {
-  let query = supabase
-    .from("orders")
-    .select("id, order_ref, dispatch_by, packed_at, status, delivery_method")
-    .eq("business_id", businessId)
-    .eq("status", ORDER_STATUS.PAID)
-    .eq("delivery_method", "delivery")
-    .is("deleted_at", null);
-  query = packed ? query.not("packed_at", "is", null) : query.is("packed_at", null);
-  const { data, error } = await query;
+  const listed = packed
+    ? await supabase
+        .from("orders")
+        .select(
+          "id, order_ref, dispatch_by, packed_at, status, delivery_method, label_auto_failure",
+        )
+        .eq("business_id", businessId)
+        .eq("status", ORDER_STATUS.PAID)
+        .eq("delivery_method", "delivery")
+        .is("deleted_at", null)
+        .not("packed_at", "is", null)
+    : await supabase
+        .from("orders")
+        .select("id, order_ref, dispatch_by, packed_at, status, delivery_method")
+        .eq("business_id", businessId)
+        .eq("status", ORDER_STATUS.PAID)
+        .eq("delivery_method", "delivery")
+        .is("deleted_at", null)
+        .is("packed_at", null);
+  let data = (listed.data ?? []) as Array<Record<string, unknown>>;
+  let error = listed.error;
+  if (error && packed && /label_auto_failure/i.test(error.message)) {
+    const retry = await supabase
+      .from("orders")
+      .select("id, order_ref, dispatch_by, packed_at, status, delivery_method")
+      .eq("business_id", businessId)
+      .eq("status", ORDER_STATUS.PAID)
+      .eq("delivery_method", "delivery")
+      .is("deleted_at", null)
+      .not("packed_at", "is", null);
+    data = (retry.data ?? []) as Array<Record<string, unknown>>;
+    error = retry.error;
+  }
   if (error) {
     if (isMissingPackedColumn(error.message)) {
       return { ok: true, orders: [] };
@@ -421,7 +449,7 @@ export async function listToPackOrders(
     return { ok: false, error: error.message };
   }
 
-  const rows = [...(data ?? [])].sort((a, b) => {
+  const rows = [...data].sort((a, b) => {
     const left = typeof a.dispatch_by === "string" ? a.dispatch_by : "9999-99-99";
     const right = typeof b.dispatch_by === "string" ? b.dispatch_by : "9999-99-99";
     return left.localeCompare(right);
@@ -465,6 +493,10 @@ export async function listToPackOrders(
         dispatchBy,
         overdue: isDispatchOverdue(dispatchBy, todayYmd),
         itemsSummary: summaries.get(row.id as string) ?? "—",
+        labelAutoFailure:
+          typeof row.label_auto_failure === "string"
+            ? row.label_auto_failure
+            : null,
       };
     }),
   };

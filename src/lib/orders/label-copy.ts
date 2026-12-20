@@ -36,8 +36,14 @@ const COPY = {
       `Label ${bought} of ${total} is bought. Try again to buy the rest.`,
     genericFail:
       "We could not buy the labels. Nothing was charged for failed parcels. Try again.",
+    addressFail:
+      "The dispatch or delivery address needs checking before labels can be bought.",
     skippedCap: "This run already processed 25 orders. Try again for the rest.",
     alreadyDispatched: "This order already has labels.",
+    alreadyInProgress:
+      "Labels are already being bought for this order. Try again in a few minutes.",
+    autoBuyLine: (hour: string) =>
+      `Labels are bought automatically at ${hour} on your dispatch days`,
     notPacked: "This order has not been packed.",
     collectSkip: "Collect orders do not need shipping labels.",
     unpaidSkip: "This order is not paid yet.",
@@ -78,9 +84,15 @@ const COPY = {
       `L'étiquette ${bought} sur ${total} est achetée. Réessayez pour acheter le reste.`,
     genericFail:
       "Nous n'avons pas pu acheter les étiquettes. Rien n'a été facturé pour les colis en échec. Réessayez.",
+    addressFail:
+      "L'adresse d'expédition ou de livraison doit être vérifiée avant d'acheter les étiquettes.",
     skippedCap:
       "Cette fois, 25 commandes ont déjà été traitées. Réessayez pour le reste.",
     alreadyDispatched: "Cette commande a déjà des étiquettes.",
+    alreadyInProgress:
+      "Les étiquettes sont déjà en cours d'achat pour cette commande. Réessayez dans quelques minutes.",
+    autoBuyLine: (hour: string) =>
+      `Les étiquettes sont achetées automatiquement à ${hour} les jours où vous envoyez`,
     notPacked: "Cette commande n'est pas encore emballée.",
     collectSkip: "Les commandes à retirer n'ont pas besoin d'étiquette.",
     unpaidSkip: "Cette commande n'est pas encore payée.",
@@ -124,11 +136,21 @@ export function sellerLabelFailure(params: {
       manualDispatch: false,
     };
   }
+  if (reason === "already_in_progress") {
+    return { message: copy.alreadyInProgress, retry: true, manualDispatch: false };
+  }
   if (reason === "label_cost_too_high") {
     return { message: copy.costTooHigh, retry: false, manualDispatch: true };
   }
   if (reason === "no_suitable_service") {
     return { message: copy.noService, retry: false, manualDispatch: true };
+  }
+  if (reason === "address") {
+    return {
+      message: copy.addressFail,
+      retry: false,
+      manualDispatch: false,
+    };
   }
   if (EXISTING_ADDRESS_MESSAGES.includes(reason)) {
     return { message: reason, retry: false, manualDispatch: false };

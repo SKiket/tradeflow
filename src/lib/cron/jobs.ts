@@ -51,6 +51,12 @@ export const CRON_JOBS = {
     intervalMs: 6 * 60 * 60 * 1000,
     schedule: "0 */6 * * *",
   },
+  "auto-labels": {
+    path: "/api/cron/auto-labels",
+    // hourly at :05
+    intervalMs: 60 * 60 * 1000,
+    schedule: "5 * * * *",
+  },
 } as const;
 
 export type CronJobName = keyof typeof CRON_JOBS;

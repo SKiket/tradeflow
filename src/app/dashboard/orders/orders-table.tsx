@@ -14,7 +14,7 @@ import {
   SELLER_STATUSES,
   statusLabel,
 } from "@/lib/orders/display";
-import { labelCopy } from "@/lib/orders/label-copy";
+import { labelCopy, sellerLabelFailure } from "@/lib/orders/label-copy";
 import { packCopy, type PackLang } from "@/lib/orders/pack-copy";
 
 import { BuyAllLabels } from "./buy-all-labels";
@@ -46,6 +46,7 @@ export type ToPackListRow = {
   dispatchBy: string | null;
   overdue: boolean;
   itemsSummary: string;
+  labelAutoFailure?: string | null;
 };
 
 export { ORDERS_PAGE_SIZE, parseOrdersPage, parseOrdersStatus };
@@ -66,6 +67,8 @@ export function OrdersTable({
   toPack = [],
   readyToBuy = [],
   hasPrintableLabels = false,
+  autoLabelsEnabled = true,
+  cutoffHour = 15,
   lang = "en",
   initialStatus = "ALL",
   initialPage = 1,
@@ -75,6 +78,8 @@ export function OrdersTable({
   toPack?: ToPackListRow[];
   readyToBuy?: ToPackListRow[];
   hasPrintableLabels?: boolean;
+  autoLabelsEnabled?: boolean;
+  cutoffHour?: number;
   lang?: PackLang;
   initialStatus?: string;
   initialPage?: number;
@@ -222,39 +227,70 @@ export function OrdersTable({
               <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
                 {labels.readyToBuy(filteredReady.length)}
               </h2>
+              {autoLabelsEnabled ? (
+                <p className="text-sm text-[var(--tf-text-secondary)]" data-tf-auto-labels>
+                  {labels.autoBuyLine(
+                    `${String(cutoffHour).padStart(2, "0")}:00`,
+                  )}
+                </p>
+              ) : null}
               <BuyAllLabels
                 orderIds={filteredReady.map((order) => order.id)}
                 lang={lang}
               />
               <div className="space-y-2">
-                {filteredReady.map((order) => (
-                  <Link
-                    key={order.id}
-                    href={`/dashboard/orders/${order.id}`}
-                    className="flex w-full flex-col gap-2 rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 text-left shadow-xs transition-colors hover:bg-[var(--tf-bg-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold">{order.orderRef}</span>
-                      {order.overdue ? (
-                        <span
-                          className="inline-flex items-center rounded-full border border-tradeflow-status-attention-border bg-tradeflow-status-attention px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-attention-text whitespace-nowrap"
-                          data-tf-overdue
+                {filteredReady.map((order) => {
+                  const failure = order.labelAutoFailure
+                    ? sellerLabelFailure({
+                        reason: order.labelAutoFailure,
+                        bought: order.labelAutoFailure === "partial" ? 1 : 0,
+                        total: order.labelAutoFailure === "partial" ? 2 : 0,
+                        lang,
+                      })
+                    : null;
+                  return (
+                    <div key={order.id} className="space-y-1">
+                      <Link
+                        href={`/dashboard/orders/${order.id}`}
+                        className="flex w-full flex-col gap-2 rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 text-left shadow-xs transition-colors hover:bg-[var(--tf-bg-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold">{order.orderRef}</span>
+                          {order.overdue ? (
+                            <span
+                              className="inline-flex items-center rounded-full border border-tradeflow-status-attention-border bg-tradeflow-status-attention px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-attention-text whitespace-nowrap"
+                              data-tf-overdue
+                            >
+                              {copy.overdue}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="text-sm text-[var(--tf-text-secondary)]">
+                          {order.itemsSummary}
+                        </p>
+                        <p className="text-sm text-[var(--tf-text-primary)]">
+                          {copy.dispatchBy}:{" "}
+                          {order.dispatchBy
+                            ? formatDispatchByDate(order.dispatchBy, lang)
+                            : "—"}
+                        </p>
+                        {failure ? (
+                          <p className="text-sm text-[var(--tf-text-primary)]" data-tf-auto-label-failure>
+                            {failure.message}
+                          </p>
+                        ) : null}
+                      </Link>
+                      {failure?.manualDispatch ? (
+                        <Link
+                          href={`/dashboard/orders/${order.id}#dispatch`}
+                          className="inline-block px-1 text-sm font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline"
                         >
-                          {copy.overdue}
-                        </span>
+                          {labels.chooseCourier}
+                        </Link>
                       ) : null}
                     </div>
-                    <p className="text-sm text-[var(--tf-text-secondary)]">
-                      {order.itemsSummary}
-                    </p>
-                    <p className="text-sm text-[var(--tf-text-primary)]">
-                      {copy.dispatchBy}:{" "}
-                      {order.dispatchBy
-                        ? formatDispatchByDate(order.dispatchBy, lang)
-                        : "—"}
-                    </p>
-                  </Link>
-                ))}
+                  );
+                })}
               </div>
             </div>
           ) : null}

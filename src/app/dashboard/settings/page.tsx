@@ -20,13 +20,24 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   const { billing } = await searchParams;
   const settingsSelect =
     "id, slug, name, logo_url, banner_url, dispatch_address_line1, dispatch_city, dispatch_postcode, returns_policy_text, return_window_days, ai_tone, shop_link_in_chats, shop_faq, delivery_info, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence, default_low_stock_threshold, stripe_connected_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, stripe_transfers_capability_active, stripe_customer_id, stripe_subscription_id, stripe_subscription_status, trial_ends_at, whatsapp_phone_e164, storefront_accent_color, closed_at, purge_after";
-  const settingsSelectWithSchedule = `${settingsSelect}, dispatch_days, dispatch_cutoff_hour, dispatch_handling_days, next_day_enabled`;
+  const settingsSelectWithSchedule = `${settingsSelect}, dispatch_days, dispatch_cutoff_hour, dispatch_handling_days, next_day_enabled, auto_labels_enabled`;
 
   let { data, error } = await supabase
     .from("businesses")
     .select(settingsSelectWithSchedule)
     .eq("id", businessId)
     .maybeSingle();
+  if (error && /auto_labels_enabled/i.test(error.message)) {
+    const retryAuto = await supabase
+      .from("businesses")
+      .select(
+        `${settingsSelect}, dispatch_days, dispatch_cutoff_hour, dispatch_handling_days, next_day_enabled`,
+      )
+      .eq("id", businessId)
+      .maybeSingle();
+    data = retryAuto.data as typeof data;
+    error = retryAuto.error;
+  }
   if (error) {
     const retrySchedule = await supabase
       .from("businesses")
@@ -117,6 +128,8 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         : 0,
     next_day_enabled:
       (data as { next_day_enabled?: unknown }).next_day_enabled === true,
+    auto_labels_enabled:
+      (data as { auto_labels_enabled?: unknown }).auto_labels_enabled !== false,
     default_low_stock_threshold:
       (data.default_low_stock_threshold as number | null) ?? 5,
     stripe_connected_account_id:

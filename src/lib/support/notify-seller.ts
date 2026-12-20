@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
+import { sellerLabelFailure } from "@/lib/orders/label-copy";
+import { publicAppOrigin } from "@/lib/storefront/url";
 
 export interface SellerNotifyResult {
   attempted: boolean;
@@ -271,6 +273,60 @@ export async function notifySellerOfDeliveryIssue(params: {
       variables: {
         orderRef: params.orderRef,
         issue: issueVar,
+      },
+    },
+  });
+}
+
+/**
+ * WhatsApp the seller after automatic label buying.
+ * Uses the existing seller_needs_attention template outside the 24h window.
+ */
+export async function notifySellerOfAutoLabels(params: {
+  businessId: string;
+  lang: "en" | "fr";
+  boughtOrders: number;
+  boughtParcels: number;
+  attention: Array<{ orderRef: string; orderId: string; reason: string }>;
+  dashboardUrl: string;
+  supabase: SupabaseClient;
+}): Promise<SellerNotifyResult> {
+  const lines: string[] = [];
+  if (params.boughtOrders > 0) {
+    lines.push(
+      params.lang === "fr"
+        ? `Étiquettes achetées pour ${params.boughtOrders} commande${params.boughtOrders === 1 ? "" : "s"} (${params.boughtParcels} colis). Imprimez-les dans votre tableau de bord : ${params.dashboardUrl}`
+        : `Labels bought for ${params.boughtOrders} order${params.boughtOrders === 1 ? "" : "s"} (${params.boughtParcels} parcel${params.boughtParcels === 1 ? "" : "s"}). Print them in your dashboard: ${params.dashboardUrl}.`,
+    );
+  }
+  if (params.attention.length) {
+    const bits = params.attention.map((row) => {
+      const mapped = sellerLabelFailure({
+        reason: row.reason,
+        bought: row.reason === "partial" ? 1 : 0,
+        total: row.reason === "partial" ? 2 : 0,
+        lang: params.lang,
+      });
+      const orderUrl = `${publicAppOrigin()}/dashboard/orders/${row.orderId}`;
+      return `${row.orderRef}: ${mapped.message} ${orderUrl}`;
+    });
+    lines.push(
+      params.lang === "fr"
+        ? `${params.attention.length} commande${params.attention.length === 1 ? "" : "s"} demandent votre attention : ${bits.join(" · ")}`
+        : `${params.attention.length} order${params.attention.length === 1 ? "" : "s"} need your attention: ${bits.join(" · ")}`,
+    );
+  }
+  const text = lines.join("\n");
+  return notifySeller({
+    businessId: params.businessId,
+    text,
+    supabase: params.supabase,
+    label: "seller auto labels",
+    template: {
+      key: "seller_needs_attention",
+      variables: {
+        buyer: "labels",
+        ref: "auto-buy",
       },
     },
   });
