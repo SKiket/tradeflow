@@ -1,11 +1,18 @@
 /**
  * Step 34b-3a — remind sellers to pack paid delivery orders.
+ * Step 34b-3b — tell the buyer the truth when a paid delivery is late,
+ * and refresh the buyer-facing estimate. Never auto-buy unpacked orders.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
+import { isInServiceWindow } from "@/lib/channels/service-window";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import {
-  AUTO_BUY_UNPACKED_AFTER_REMINDER,
+  isTemplatesEnabled,
+  lookupApprovedTemplate,
+} from "@/lib/channels/templates/lookup";
+import {
   cutoffClock,
   isReminder1Order,
   isReminder2Order,
@@ -13,9 +20,22 @@ import {
   reminder2Due,
   type PackReminderOrder,
 } from "@/lib/orders/pack-reminder-schedule";
-import { londonClock, parseDispatchSchedule } from "@/lib/orders/delivery-estimate";
+import {
+  formatEstimateWindow,
+  londonClock,
+  parseDispatchSchedule,
+} from "@/lib/orders/delivery-estimate";
+import {
+  LATE_NOTICE_OFFERS_CANCEL,
+  MAX_LATE_NOTICE_ATTEMPTS,
+  isLateUndispatched,
+  lateNoticeText,
+  lateNoticeWindowOpen,
+  revisedEstimate,
+} from "@/lib/orders/late-notice";
 import { resolvePackLang, type PackLang } from "@/lib/orders/pack-copy";
-import { publicAppOrigin } from "@/lib/storefront/url";
+import { resolveLang } from "@/lib/i18n";
+import { orderTrackingUrl, publicAppOrigin } from "@/lib/storefront/url";
 import {
   notifySellerOfPackReminder,
   type SellerNotifyResult,
@@ -27,10 +47,14 @@ export type PackRemindersResult = {
   reminder2Sent: number;
   ordersCovered: number;
   notifyFailures: number;
+  lateNoticesSent: number;
+  lateNoticeFailures: number;
+  estimatesRefreshed: number;
 };
 
 type ShopRow = {
   id: string;
+  name?: string | null;
   auto_labels_enabled?: boolean | null;
   dispatch_days?: unknown;
   dispatch_cutoff_hour?: unknown;
@@ -39,6 +63,40 @@ type ShopRow = {
 
 type OrderRow = PackReminderOrder & {
   id: string;
+};
+
+type LateOrderRow = {
+  id: string;
+  order_ref: string;
+  status: string | null;
+  delivery_method: string | null;
+  deleted_at: string | null;
+  dispatch_by: string | null;
+  packed_at?: string | null;
+  delivery_service?: string | null;
+  estimated_delivery_from?: string | null;
+  estimated_delivery_to?: string | null;
+  late_notice_at?: string | null;
+  late_notice_attempts?: number | null;
+  customer_id: string | null;
+  thread_id?: string | null;
+};
+
+export type LateNoticeSendParams = {
+  admin: SupabaseClient;
+  businessId: string;
+  order: LateOrderRow;
+  shopName: string;
+  lang: "en" | "fr";
+  text: string;
+  window: string;
+  url: string;
+};
+
+export type LateNoticeSendResult = {
+  ok: boolean;
+  text?: string;
+  error?: string;
 };
 
 function toPackUrl(): string {
@@ -51,7 +109,6 @@ export function packReminderText(params: {
   orderCount: number;
   cutoffHour: number;
   url: string;
-  autoBuyNudge: boolean;
 }): string {
   const cutoff = cutoffClock(params.cutoffHour);
   const n = params.orderCount;
@@ -60,16 +117,9 @@ export function packReminderText(params: {
       ? `${n} commande${n === 1 ? "" : "s"} encore à emballer avant votre heure limite de ${cutoff} : ${params.url}`
       : `${n} orders still to pack before your ${cutoff} cut-off: ${params.url}`;
   }
-  const base =
-    params.lang === "fr"
-      ? `${n} commande${n === 1 ? "" : "s"} ${n === 1 ? "est" : "sont"} en retard. Veuillez les emballer aujourd'hui : ${params.url}`
-      : `${n} orders are late. Please pack them today: ${params.url}`;
-  if (!params.autoBuyNudge) return base;
-  const nudge =
-    params.lang === "fr"
-      ? `Si vous ne faites rien, nous achèterons les étiquettes automatiquement à ${cutoff} en utilisant les tailles de colis payées par l'acheteur. Pour arrêter cela, désactivez les étiquettes automatiques dans Réglages.`
-      : `If you do nothing, we will buy the labels automatically at ${cutoff} using the parcel sizes the buyer paid for. To stop this, turn off automatic labels in Settings.`;
-  return `${base} ${nudge}`;
+  return params.lang === "fr"
+    ? `${n} commande${n === 1 ? "" : "s"} ${n === 1 ? "est" : "sont"} en retard. Veuillez les emballer aujourd'hui : ${params.url}`
+    : `${n} orders are late. Please pack them today: ${params.url}`;
 }
 
 async function sellerLang(
@@ -98,32 +148,106 @@ async function sellerLang(
   );
 }
 
+export async function sendBuyerLateNotice(
+  params: LateNoticeSendParams,
+): Promise<LateNoticeSendResult> {
+  if (!params.order.customer_id) {
+    return { ok: false, error: "no_customer", text: params.text };
+  }
+  const { data: customer, error } = await params.admin
+    .from("customers")
+    .select("id, phone_e164, preferred_language, last_customer_message_at")
+    .eq("id", params.order.customer_id)
+    .eq("business_id", params.businessId)
+    .maybeSingle();
+  if (error || !customer?.phone_e164) {
+    return {
+      ok: false,
+      error: error?.message ?? "no_buyer_phone",
+      text: params.text,
+    };
+  }
+
+  const inWindow = isInServiceWindow({
+    last_customer_message_at:
+      (customer.last_customer_message_at as string | null) ?? null,
+  });
+  if (!inWindow) {
+    if (!isTemplatesEnabled()) {
+      return { ok: false, error: "outside_window", text: params.text };
+    }
+    const approved = await lookupApprovedTemplate({
+      supabase: params.admin,
+      key: "order_delayed",
+      language: params.lang,
+      businessId: params.businessId,
+    });
+    if (!approved) {
+      return { ok: false, error: "template_unapproved", text: params.text };
+    }
+  }
+
+  try {
+    await sendWhatsAppMessage({
+      businessId: params.businessId,
+      toPhoneE164: customer.phone_e164 as string,
+      text: params.text,
+      threadId: params.order.thread_id ?? undefined,
+      customerId: customer.id as string,
+      supabase: params.admin,
+      templateLanguage: params.lang,
+      template: {
+        key: "order_delayed",
+        variables: {
+          orderRef: params.order.order_ref,
+          shopName: params.shopName,
+          window: params.window,
+          url: params.url,
+        },
+      },
+    });
+    return { ok: true, text: params.text };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+      text: params.text,
+    };
+  }
+}
+
 export async function runPackReminders(
   admin: SupabaseClient,
   options: {
     now?: Date;
     businessIds?: string[];
     notify?: typeof notifySellerOfPackReminder;
-    autoBuyUnpackedAfterReminder?: boolean;
+    sendLateNotice?: typeof sendBuyerLateNotice;
+    lateNoticeOffersCancel?: boolean;
   } = {},
 ): Promise<PackRemindersResult> {
   const now = options.now ?? new Date();
   const notify = options.notify ?? notifySellerOfPackReminder;
-  const autoBuyFlag =
-    options.autoBuyUnpackedAfterReminder ?? AUTO_BUY_UNPACKED_AFTER_REMINDER;
+  const sendLateNotice = options.sendLateNotice ?? sendBuyerLateNotice;
+  const offersCancel =
+    options.lateNoticeOffersCancel ?? LATE_NOTICE_OFFERS_CANCEL;
   const todayYmd = londonClock(now).ymd;
+  const noticeOpen = lateNoticeWindowOpen(now);
   const counts: PackRemindersResult = {
     shopsChecked: 0,
     reminder1Sent: 0,
     reminder2Sent: 0,
     ordersCovered: 0,
     notifyFailures: 0,
+    lateNoticesSent: 0,
+    lateNoticeFailures: 0,
+    estimatesRefreshed: 0,
   };
 
   let shopQuery = admin
     .from("businesses")
     .select(
-      "id, auto_labels_enabled, dispatch_days, dispatch_cutoff_hour, dispatch_handling_days",
+      "id, name, auto_labels_enabled, dispatch_days, dispatch_cutoff_hour, dispatch_handling_days",
     )
     .is("deleted_at", null);
   if (options.businessIds?.length) {
@@ -138,48 +262,66 @@ export async function runPackReminders(
     throw new Error(`pack-reminders shop lookup failed: ${shopError.message}`);
   }
 
+  const lateReady = await lateNoticeColumnsReady(admin);
+
   for (const shop of (shops ?? []) as ShopRow[]) {
+    counts.shopsChecked += 1;
     try {
       const schedule = parseDispatchSchedule(shop);
       const due1 = reminder1Due(now, schedule);
       const due2 = reminder2Due(now, schedule);
-      if (!due1 && !due2) continue;
-
-      counts.shopsChecked += 1;
-      const orders = await listShopOrders(admin, shop.id);
-      if (due1) {
-        const selected = orders.filter((order) =>
-          isReminder1Order(order, todayYmd),
-        );
-        await sendShopReminder({
-          admin,
-          shop,
-          kind: "reminder",
-          orders: selected,
-          now,
-          notify,
-          autoBuyNudge: false,
-          counts,
-        });
-      }
-      if (due2) {
-        const selected = orders.filter((order) =>
-          isReminder2Order(order, todayYmd),
-        );
-        await sendShopReminder({
-          admin,
-          shop,
-          kind: "overdue",
-          orders: selected,
-          now,
-          notify,
-          autoBuyNudge:
-            autoBuyFlag && shop.auto_labels_enabled !== false,
-          counts,
-        });
+      if (due1 || due2) {
+        const orders = await listShopOrders(admin, shop.id);
+        if (due1) {
+          const selected = orders.filter((order) =>
+            isReminder1Order(order, todayYmd),
+          );
+          await sendShopReminder({
+            admin,
+            shop,
+            kind: "reminder",
+            orders: selected,
+            now,
+            notify,
+            counts,
+          });
+        }
+        if (due2) {
+          const selected = orders.filter((order) =>
+            isReminder2Order(order, todayYmd),
+          );
+          await sendShopReminder({
+            admin,
+            shop,
+            kind: "overdue",
+            orders: selected,
+            now,
+            notify,
+            counts,
+          });
+        }
       }
     } catch (err) {
-      console.error("[pack-reminders] shop failed", {
+      console.error("[pack-reminders] shop reminders failed", {
+        businessId: shop.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    if (!lateReady) continue;
+    try {
+      await runShopLateNotices({
+        admin,
+        shop,
+        now,
+        todayYmd,
+        noticeOpen,
+        sendLateNotice,
+        offersCancel,
+        counts,
+      });
+    } catch (err) {
+      console.error("[pack-reminders] shop late notices failed", {
         businessId: shop.id,
         error: err instanceof Error ? err.message : String(err),
       });
@@ -187,6 +329,20 @@ export async function runPackReminders(
   }
 
   return counts;
+}
+
+async function lateNoticeColumnsReady(admin: SupabaseClient): Promise<boolean> {
+  const { error } = await admin
+    .from("orders")
+    .select("late_notice_at, late_notice_attempts")
+    .limit(1);
+  if (error) {
+    console.warn("[pack-reminders] late notice migration not applied yet", {
+      message: error.message,
+    });
+    return false;
+  }
+  return true;
 }
 
 async function listShopOrders(
@@ -209,6 +365,167 @@ async function listShopOrders(
   return (data ?? []) as OrderRow[];
 }
 
+async function listLateOrders(
+  admin: SupabaseClient,
+  businessId: string,
+): Promise<LateOrderRow[]> {
+  const { data, error } = await admin
+    .from("orders")
+    .select(
+      "id, order_ref, status, delivery_method, deleted_at, dispatch_by, packed_at, delivery_service, estimated_delivery_from, estimated_delivery_to, late_notice_at, late_notice_attempts, customer_id, thread_id",
+    )
+    .eq("business_id", businessId)
+    .eq("status", "PAID")
+    .eq("delivery_method", "delivery")
+    .is("deleted_at", null);
+  if (error) {
+    throw new Error(`late-notice order lookup failed: ${error.message}`);
+  }
+  return (data ?? []) as LateOrderRow[];
+}
+
+async function runShopLateNotices(params: {
+  admin: SupabaseClient;
+  shop: ShopRow;
+  now: Date;
+  todayYmd: string;
+  noticeOpen: boolean;
+  sendLateNotice: typeof sendBuyerLateNotice;
+  offersCancel: boolean;
+  counts: PackRemindersResult;
+}): Promise<void> {
+  const schedule = parseDispatchSchedule(params.shop);
+  const shopName = params.shop.name?.trim() || "Shop";
+  const orders = await listLateOrders(params.admin, params.shop.id);
+
+  for (const order of orders) {
+    if (!isLateUndispatched(order, params.todayYmd)) continue;
+
+    const estimate = revisedEstimate({
+      now: params.now,
+      schedule,
+      service: order.delivery_service,
+    });
+    const currentFrom = ymdOrNull(order.estimated_delivery_from);
+    const currentTo = ymdOrNull(order.estimated_delivery_to);
+    if (currentFrom !== estimate.from || currentTo !== estimate.to) {
+      const { error } = await params.admin
+        .from("orders")
+        .update({
+          estimated_delivery_from: estimate.from,
+          estimated_delivery_to: estimate.to,
+        })
+        .eq("id", order.id)
+        .eq("business_id", params.shop.id);
+      if (error) {
+        console.warn("[pack-reminders] could not refresh estimate", {
+          orderId: order.id,
+          error: error.message,
+        });
+      } else {
+        params.counts.estimatesRefreshed += 1;
+        order.estimated_delivery_from = estimate.from;
+        order.estimated_delivery_to = estimate.to;
+      }
+    }
+
+    if (!params.noticeOpen) continue;
+    if (order.late_notice_at) continue;
+    const attempts = Number(order.late_notice_attempts ?? 0);
+    if (attempts >= MAX_LATE_NOTICE_ATTEMPTS) continue;
+
+    try {
+      const lang = await buyerLang(params.admin, order.customer_id);
+      const window = formatEstimateWindow(estimate.from, estimate.to, lang);
+      const url = orderTrackingUrl(order.order_ref);
+      const text = lateNoticeText({
+        lang,
+        orderRef: order.order_ref,
+        shopName,
+        window,
+        url,
+        offersCancel: params.offersCancel,
+      });
+      const sent = await params.sendLateNotice({
+        admin: params.admin,
+        businessId: params.shop.id,
+        order,
+        shopName,
+        lang,
+        text,
+        window,
+        url,
+      });
+      if (sent.ok) {
+        const { error } = await params.admin
+          .from("orders")
+          .update({ late_notice_at: params.now.toISOString() })
+          .eq("id", order.id)
+          .eq("business_id", params.shop.id)
+          .is("late_notice_at", null);
+        if (error) {
+          params.counts.lateNoticeFailures += 1;
+          console.warn("[pack-reminders] could not stamp late notice", {
+            orderId: order.id,
+            error: error.message,
+          });
+        } else {
+          params.counts.lateNoticesSent += 1;
+        }
+      } else {
+        params.counts.lateNoticeFailures += 1;
+        await bumpLateNoticeAttempts(params.admin, order.id, attempts);
+      }
+    } catch (err) {
+      params.counts.lateNoticeFailures += 1;
+      await bumpLateNoticeAttempts(params.admin, order.id, attempts);
+      console.error("[pack-reminders] late notice failed", {
+        orderId: order.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+}
+
+async function buyerLang(
+  admin: SupabaseClient,
+  customerId: string | null,
+): Promise<"en" | "fr"> {
+  if (!customerId) return "en";
+  const { data } = await admin
+    .from("customers")
+    .select("preferred_language")
+    .eq("id", customerId)
+    .maybeSingle();
+  return resolveLang(
+    typeof data?.preferred_language === "string"
+      ? data.preferred_language
+      : null,
+  );
+}
+
+async function bumpLateNoticeAttempts(
+  admin: SupabaseClient,
+  orderId: string,
+  prior: number,
+): Promise<void> {
+  const { error } = await admin
+    .from("orders")
+    .update({ late_notice_attempts: prior + 1 })
+    .eq("id", orderId);
+  if (error) {
+    console.warn("[pack-reminders] could not bump late notice attempts", {
+      orderId,
+      error: error.message,
+    });
+  }
+}
+
+function ymdOrNull(value: string | null | undefined): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  return value.slice(0, 10);
+}
+
 async function sendShopReminder(params: {
   admin: SupabaseClient;
   shop: ShopRow;
@@ -216,7 +533,6 @@ async function sendShopReminder(params: {
   orders: OrderRow[];
   now: Date;
   notify: typeof notifySellerOfPackReminder;
-  autoBuyNudge: boolean;
   counts: PackRemindersResult;
 }): Promise<void> {
   if (!params.orders.length) return;
@@ -229,7 +545,6 @@ async function sendShopReminder(params: {
     orderCount: params.orders.length,
     cutoffHour: schedule.cutoffHour,
     url,
-    autoBuyNudge: params.autoBuyNudge,
   });
 
   let notified: SellerNotifyResult;

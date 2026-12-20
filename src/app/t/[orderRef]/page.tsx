@@ -31,8 +31,13 @@ import {
 } from "@/lib/tracking/public-order";
 import {
   expectedDeliveryLine,
+  londonClock,
   trackingShowsExpectedDelivery,
 } from "@/lib/orders/delivery-estimate";
+import {
+  isLateUndispatched,
+  runningLateLine,
+} from "@/lib/orders/late-notice";
 import { deliveryServiceLabel } from "@/lib/orders/delivery-options";
 
 import { RequestReturnForm } from "./request-return-form";
@@ -255,7 +260,28 @@ function TrackingView({
               })}
             </p>
           ) : null}
-          {trackingShowsExpectedDelivery({
+          {isLateUndispatched(
+            {
+              status: order.status,
+              delivery_method: order.deliveryMethod,
+              deleted_at: null,
+              dispatch_by: order.dispatchBy,
+            },
+            londonClock(new Date()).ymd,
+          ) &&
+          order.estimatedDeliveryFrom &&
+          order.estimatedDeliveryTo ? (
+            <p
+              className="mt-2 text-sm text-[var(--tf-text-secondary)]"
+              data-tf-running-late
+            >
+              {runningLateLine(
+                order.estimatedDeliveryFrom,
+                order.estimatedDeliveryTo,
+                lang,
+              )}
+            </p>
+          ) : trackingShowsExpectedDelivery({
             deliveryMethod: order.deliveryMethod,
             status: order.status,
             estimatedFrom: order.estimatedDeliveryFrom,

@@ -646,51 +646,15 @@ async function main() {
         JSON.stringify({ lateAfter, r2, r2Told }),
       );
 
-      await admin
-        .from("orders")
-        .update({ pack_reminder_2_at: null })
-        .eq("id", late.id);
-      await admin
-        .from("businesses")
-        .update({ auto_labels_enabled: true })
-        .eq("id", shopB.businessId);
-      const r2Flag = await runPackReminders(admin, {
-        now: r2Next,
-        businessIds: [shopB.businessId],
-        autoBuyUnpackedAfterReminder: true,
-      });
-      const r2FlagTold = await sellerTexts(shopB);
       check(
-        "R2 with injected auto-buy flag and auto_labels_enabled true includes the sentence",
-        r2Flag.reminder2Sent === 1 &&
-          /buy the labels automatically at 15:00/.test(r2FlagTold[1] ?? ""),
-        JSON.stringify({ r2Flag, text: r2FlagTold[1] }),
+        "R2 text no longer contains any auto-buy wording",
+        r2Told.length === 1 &&
+          /orders are late/.test(r2Told[0] ?? "") &&
+          !/buy the labels automatically|auto-buy|turn off automatic labels/i.test(
+            r2Told[0] ?? "",
+          ),
+        r2Told[0] ?? "",
       );
-
-      await admin
-        .from("orders")
-        .update({ pack_reminder_2_at: null })
-        .eq("id", late.id);
-      await admin
-        .from("businesses")
-        .update({ auto_labels_enabled: false })
-        .eq("id", shopB.businessId);
-      const r2Off = await runPackReminders(admin, {
-        now: r2Hour,
-        businessIds: [shopB.businessId],
-        autoBuyUnpackedAfterReminder: true,
-      });
-      const r2OffTold = await sellerTexts(shopB);
-      check(
-        "R2 with auto_labels_enabled false omits the auto-buy sentence",
-        r2Off.reminder2Sent === 1 &&
-          !/buy the labels automatically/.test(r2OffTold[2] ?? ""),
-        JSON.stringify({ r2Off, text: r2OffTold[2] }),
-      );
-      await admin
-        .from("businesses")
-        .update({ auto_labels_enabled: true })
-        .eq("id", shopB.businessId);
 
       const failOrder = await createOrder(shopD.businessId, customerD, {
         dispatchBy: todayA,
@@ -851,7 +815,6 @@ async function main() {
         orderCount: 2,
         cutoffHour: 14,
         url: "https://jelillow.com/dashboard/orders?status=to_pack",
-        autoBuyNudge: false,
       });
       check(
         "EN text correct, includes the real cut-off hour, contains no ids or costs",

@@ -16,6 +16,7 @@ export type TemplateKey =
   | "return_approved"
   | "return_declined"
   | "order_confirmation_needed"
+  | "order_delayed"
   | "seller_new_order"
   | "seller_refund_failed"
   | "seller_low_stock"
@@ -146,6 +147,23 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "Here is your draft order: {{1}}. Total: {{2}}. Reply YES to confirm and pay, or tell us what to change.",
       fr: "Voici le brouillon de votre commande : {{1}}. Total : {{2}}. Répondez OUI pour confirmer et payer, ou dites-nous ce qu'il faut modifier.",
+    },
+  },
+  {
+    key: "order_delayed",
+    category: "utility",
+    variables: [
+      { name: "orderRef", sample: "TF-ABC123" },
+      { name: "shopName", sample: "Example Shop" },
+      { name: "window", sample: "Wed 23 – Thu 24 Dec" },
+      {
+        name: "url",
+        sample: "https://jelillow.com/t/TF-ABC123",
+      },
+    ],
+    bodies: {
+      en: "Sorry, your order {{1}} from {{2}} has not been sent yet. It is now expected to arrive {{3}}. You can follow it at {{4}}. Thank you.",
+      fr: "Désolé, votre commande {{1}} de {{2}} n'a pas encore été envoyée. Elle devrait maintenant arriver {{3}}. Vous pouvez la suivre sur {{4}}. Merci.",
     },
   },
   {

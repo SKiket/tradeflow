@@ -58,6 +58,8 @@ export type PublicTrackingOrder = {
   deliveryService: string | null;
   estimatedDeliveryFrom: string | null;
   estimatedDeliveryTo: string | null;
+  /** Seller dispatch deadline YYYY-MM-DD. Used for live late copy. */
+  dispatchBy: string | null;
   /** Carrier tracking_status when known (null/UNKNOWN omitted). */
   carrierTrackingStatus: CarrierTrackingStatus | null;
   carrierTrackingUpdatedAt: string | null;
@@ -87,9 +89,9 @@ export const fetchPublicTrackingOrder = cache(
 
     const supabase = createAdminClient();
     const trackingSelectWithEstimate =
-      "id, order_ref, status, created_at, total_pence, delivery_fee_pence, refunded_amount_pence, delivery_method, delivery_service, estimated_delivery_from, estimated_delivery_to, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)";
+      "id, order_ref, status, created_at, total_pence, delivery_fee_pence, refunded_amount_pence, delivery_method, delivery_service, estimated_delivery_from, estimated_delivery_to, dispatch_by, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)";
     const trackingSelectWithEstimateNoService =
-      "id, order_ref, status, created_at, total_pence, delivery_fee_pence, refunded_amount_pence, delivery_method, estimated_delivery_from, estimated_delivery_to, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)";
+      "id, order_ref, status, created_at, total_pence, delivery_fee_pence, refunded_amount_pence, delivery_method, estimated_delivery_from, estimated_delivery_to, dispatch_by, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)";
     const trackingSelectNoEstimate =
       "id, order_ref, status, created_at, total_pence, delivery_fee_pence, refunded_amount_pence, delivery_method, dispatch_carrier, dispatch_tracking_number, dispatch_label_url, tracking_status, tracking_updated_at, businesses(name, slug, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164)";
     let { data: order, error: orderError } = await supabase
@@ -284,6 +286,10 @@ export const fetchPublicTrackingOrder = cache(
           ? String(
               (order as { estimated_delivery_to: string }).estimated_delivery_to,
             ).slice(0, 10)
+          : null,
+      dispatchBy:
+        typeof (order as { dispatch_by?: unknown }).dispatch_by === "string"
+          ? String((order as { dispatch_by: string }).dispatch_by).slice(0, 10)
           : null,
       carrierTrackingStatus:
         deliveryMethod === "collect" ? null : carrierTrackingStatus,

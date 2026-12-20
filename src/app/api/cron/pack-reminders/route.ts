@@ -8,7 +8,8 @@ export const runtime = "nodejs";
 
 /**
  * Remind sellers to pack paid delivery orders before cut-off, and again
- * the next dispatch morning if they are still late.
+ * the next dispatch morning if they are still late. Also tell the buyer
+ * when a paid delivery order is late, and refresh the buyer estimate.
  * Authenticated by CRON_SHARED_SECRET. pg_cron: hourly at minute 10.
  */
 export async function POST(request: NextRequest) {
@@ -20,6 +21,9 @@ export async function POST(request: NextRequest) {
       reminder2Sent: result.reminder2Sent,
       ordersCovered: result.ordersCovered,
       notifyFailures: result.notifyFailures,
+      lateNoticesSent: result.lateNoticesSent,
+      lateNoticeFailures: result.lateNoticeFailures,
+      estimatesRefreshed: result.estimatesRefreshed,
     });
     return result;
   });

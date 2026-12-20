@@ -20,12 +20,6 @@ export const REMINDER_2_FIRST_HOUR = 9;
 /** Last London hour when reminder 2 may send. */
 export const REMINDER_2_LAST_HOUR = 11;
 
-/**
- * Turned on in 34b-3b when the system really buys labels for orders still
- * unpacked after reminder 2. Until then the reminder must NOT promise it.
- */
-export const AUTO_BUY_UNPACKED_AFTER_REMINDER = false;
-
 export type PackReminderSchedule =
   | DispatchSchedule
   | {

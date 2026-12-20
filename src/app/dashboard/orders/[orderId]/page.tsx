@@ -9,7 +9,10 @@ import {
   deliveryMethodLabel,
   deliveryServiceLabel,
 } from "@/lib/orders/delivery-options";
-import { formatDispatchByDate } from "@/lib/orders/delivery-estimate";
+import {
+  formatDispatchByDate,
+  londonClock,
+} from "@/lib/orders/delivery-estimate";
 import {
   formatParcelBreakdown,
   parseStoredParcels,
@@ -57,6 +60,8 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   const { supabase, businessId } = await requireSeller();
 
   const orderSelectWithPacked =
+    "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_service, delivery_fee_pence, delivery_courier_cost_pence, delivery_parcels, packed_at, packed_parcels, dispatch_by, estimated_delivery_from, estimated_delivery_to, late_notice_at, refunded_amount_pence, application_fee_pence, seller_transfer_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)";
+  const orderSelectWithPackedNoLate =
     "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_service, delivery_fee_pence, delivery_courier_cost_pence, delivery_parcels, packed_at, packed_parcels, dispatch_by, estimated_delivery_from, estimated_delivery_to, refunded_amount_pence, application_fee_pence, seller_transfer_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)";
   const orderSelectWithParcels =
     "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_service, delivery_fee_pence, delivery_courier_cost_pence, delivery_parcels, dispatch_by, estimated_delivery_from, estimated_delivery_to, refunded_amount_pence, application_fee_pence, seller_transfer_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)";
@@ -74,6 +79,15 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
     .eq("business_id", businessId)
     .maybeSingle();
   if (orderError) {
+    const noLateRetry = await supabase
+      .from("orders")
+      .select(orderSelectWithPackedNoLate)
+      .eq("id", orderId)
+      .eq("business_id", businessId)
+      .maybeSingle();
+    if (!noLateRetry.error) {
+      order = noLateRetry.data as typeof order;
+    } else {
     const packedRetry = await supabase
       .from("orders")
       .select(orderSelectWithParcels)
@@ -110,6 +124,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
           order = retry.data as typeof order;
         }
       }
+    }
     }
   }
 
@@ -289,6 +304,23 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                   0,
                   10,
                 ),
+                returnsLang,
+              )}
+            </p>
+          ) : null}
+          {typeof (order as { late_notice_at?: unknown }).late_notice_at ===
+            "string" &&
+          String((order as { late_notice_at: string }).late_notice_at).trim() ? (
+            <p className="w-full text-sm text-[var(--tf-text-secondary)]">
+              Buyer was told about the delay on{" "}
+              {formatDispatchByDate(
+                londonClock(
+                  new Date(
+                    String(
+                      (order as { late_notice_at: string }).late_notice_at,
+                    ),
+                  ),
+                ).ymd,
                 returnsLang,
               )}
             </p>

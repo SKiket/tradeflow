@@ -434,6 +434,10 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Expected delivery: {window} (estimate)",
     fr: "Livraison prévue : {window} (estimation)",
   },
+  "tracking.running_late": {
+    en: "Running late — we are sorry. Your order has not been sent yet. New estimated delivery: {window} (estimate).",
+    fr: "En retard — nous sommes désolés. Votre commande n'a pas encore été envoyée. Nouvelle livraison estimée : {window} (estimation).",
+  },
   "tracking.delivery_service": {
     en: "Delivery: {service}",
     fr: "Livraison : {service}",
