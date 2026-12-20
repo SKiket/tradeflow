@@ -22,6 +22,8 @@ export type TemplateKey =
   | "seller_needs_attention"
   | "seller_labels_bought"
   | "seller_labels_attention"
+  | "seller_pack_reminder"
+  | "seller_pack_overdue"
   | "seller_delivery_issue"
   | "seller_dispute_opened"
   | "seller_dispute_closed"
@@ -221,6 +223,38 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "Automatic label buying needs your attention on {{1}} orders. Open your Jelillow dashboard at {{2}} to review them.",
       fr: "L'achat automatique d'étiquettes demande votre attention pour {{1}} commandes. Ouvrez votre tableau de bord Jelillow sur {{2}} pour les vérifier.",
+    },
+  },
+  {
+    key: "seller_pack_reminder",
+    category: "utility",
+    variables: [
+      { name: "orderCount", sample: "3" },
+      { name: "cutoff", sample: "15:00" },
+      {
+        name: "url",
+        sample: "https://jelillow.com/dashboard/orders?status=to_pack",
+      },
+    ],
+    bodies: {
+      en: "Please pack {{1}} orders before your {{2}} cut-off. The To pack list is at {{3}}. Thank you.",
+      fr: "Veuillez emballer {{1}} commandes avant votre heure limite de {{2}}. La liste À emballer est sur {{3}}. Merci.",
+    },
+  },
+  {
+    key: "seller_pack_overdue",
+    category: "utility",
+    variables: [
+      { name: "orderCount", sample: "2" },
+      { name: "cutoff", sample: "15:00" },
+      {
+        name: "url",
+        sample: "https://jelillow.com/dashboard/orders?status=to_pack",
+      },
+    ],
+    bodies: {
+      en: "Please pack {{1}} late orders today before the {{2}} cut-off. Open your dashboard at {{3}} to pack them.",
+      fr: "Veuillez emballer {{1}} commandes en retard aujourd'hui avant l'heure limite de {{2}}. Ouvrez votre tableau de bord sur {{3}} pour les emballer.",
     },
   },
   {

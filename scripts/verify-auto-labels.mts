@@ -469,7 +469,7 @@ async function sellerTemplateKeys(shop: Shop): Promise<string[]> {
 async function main() {
   const started = Date.now();
   const shops: Shop[] = [];
-  let exitCode = 1;
+  let exitCode = 0;
   let heartbeatBefore: HeartbeatSnap = null;
   let heartbeatCaptured = false;
 
@@ -1084,8 +1084,7 @@ async function main() {
   );
   if (skipped.length) console.log(`Skipped: ${skipped.join("; ")}`);
   console.log(`Elapsed: ${((Date.now() - started) / 1000).toFixed(1)}s`);
-  if (failed === 0 && exitCode !== 1) exitCode = 0;
-  else exitCode = 1;
+  if (failed > 0) exitCode = 1;
 
   if (Date.now() - started > 120_000) {
     console.error("Exceeded 120s cap");

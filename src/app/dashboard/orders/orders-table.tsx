@@ -217,6 +217,16 @@ export function OrdersTable({
 
       {showingToPack ? (
         <div className="space-y-6" data-tf-to-pack>
+          {filteredToPack.some((order) => order.overdue) ? (
+            <p
+              className="text-sm text-[var(--tf-text-primary)]"
+              data-tf-overdue-pack
+            >
+              {copy.overdueToPack(
+                filteredToPack.filter((order) => order.overdue).length,
+              )}
+            </p>
+          ) : null}
           {filteredReady.length === 0 && filteredToPack.length === 0 ? (
             <p className="rounded-xl border bg-muted/30 px-4 py-8 text-center text-sm text-muted-foreground">
               {copy.emptyToPack}

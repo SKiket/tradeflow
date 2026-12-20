@@ -26,6 +26,8 @@ const COPY = {
     dispatchBy: "Dispatch by",
     biggerNote: "This is bigger or heavier than the buyer was quoted for.",
     emptyToPack: "No delivery orders waiting to be packed.",
+    overdueToPack: (n: number) =>
+      `${n} orders are past their dispatch date. Pack them to keep your delivery promise.`,
     letter: "Letter",
     small: "Small",
     medium: "Medium",
@@ -53,6 +55,8 @@ const COPY = {
     biggerNote:
       "Ce colis est plus grand ou plus lourd que le devis envoyé à l'acheteur.",
     emptyToPack: "Aucune commande en livraison à emballer.",
+    overdueToPack: (n: number) =>
+      `${n} commandes ont dépassé leur date d'envoi. Emballez-les pour tenir votre promesse de livraison.`,
     letter: "Lettre",
     small: "Petit",
     medium: "Moyen",

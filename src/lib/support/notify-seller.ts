@@ -450,6 +450,103 @@ export async function notifySellerOfAutoLabels(params: {
 }
 
 /**
+ * WhatsApp the seller a grouped pack reminder.
+ * Inside the 24h window: free-form EN/FR. Outside the window: only the
+ * dedicated pack-reminder templates, and only once they are approved. Never
+ * uses seller_needs_attention.
+ */
+export async function notifySellerOfPackReminder(params: {
+  businessId: string;
+  lang: "en" | "fr";
+  kind: "reminder" | "overdue";
+  orderCount: number;
+  cutoffHour: number;
+  text: string;
+  dashboardUrl: string;
+  supabase: SupabaseClient;
+}): Promise<SellerNotifyResult> {
+  const text = params.text;
+  const { data: business, error } = await params.supabase
+    .from("businesses")
+    .select("seller_whatsapp_phone_e164")
+    .eq("id", params.businessId)
+    .maybeSingle();
+  if (error) {
+    return {
+      attempted: true,
+      ok: false,
+      error: error.message,
+      reason: "outside_window_or_failed",
+      text,
+    };
+  }
+  const sellerPhone = business?.seller_whatsapp_phone_e164?.trim();
+  if (!sellerPhone) {
+    return {
+      attempted: false,
+      ok: false,
+      error: "no_seller_whatsapp_phone_e164",
+      reason: "outside_window_or_failed",
+      text,
+    };
+  }
+
+  const { data: customer } = await params.supabase
+    .from("customers")
+    .select("last_customer_message_at")
+    .eq("business_id", params.businessId)
+    .eq("phone_e164", sellerPhone)
+    .maybeSingle();
+  const inWindow = isInServiceWindow({
+    last_customer_message_at:
+      (customer?.last_customer_message_at as string | null) ?? null,
+  });
+
+  if (inWindow) {
+    const sent = await notifySeller({
+      businessId: params.businessId,
+      text,
+      supabase: params.supabase,
+      label: "seller pack reminder",
+    });
+    if (sent.ok) return sent;
+    return { ...sent, ok: false, reason: "outside_window_or_failed" };
+  }
+
+  if (!isTemplatesEnabled()) {
+    return { ...AUTO_LABEL_NOTIFY_FAIL, text };
+  }
+
+  const key: TemplateKey =
+    params.kind === "overdue" ? "seller_pack_overdue" : "seller_pack_reminder";
+  const approved = await lookupApprovedTemplate({
+    supabase: params.supabase,
+    key,
+    language: params.lang,
+    businessId: params.businessId,
+  });
+  if (!approved) return { ...AUTO_LABEL_NOTIFY_FAIL, text };
+
+  const cutoff = `${String(params.cutoffHour).padStart(2, "0")}:00`;
+  const sent = await notifySeller({
+    businessId: params.businessId,
+    text,
+    supabase: params.supabase,
+    label: "seller pack reminder",
+    template: {
+      key,
+      variables: {
+        orderCount: String(params.orderCount),
+        cutoff,
+        url: params.dashboardUrl,
+      },
+    },
+  });
+  if (sent.ok) return sent;
+  return { ...sent, ok: false, reason: "outside_window_or_failed" };
+}
+
+/**
  * WhatsApp the seller when a buyer requests a return.
  */
 export async function notifySellerOfReturnRequest(params: {
