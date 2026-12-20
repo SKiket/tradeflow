@@ -31,6 +31,14 @@ export type PublicTrackingShipment = {
   labelStatus: "issued" | null;
 };
 
+/** Buyer-safe per-parcel row. Present only when the order has more than one shipment. */
+export type PublicTrackingParcel = {
+  index: number;
+  carrier: string;
+  trackingNumber: string;
+  status: string | null;
+};
+
 export type PublicTrackingOrder = {
   orderRef: string;
   status: OrderStatus;
@@ -55,6 +63,8 @@ export type PublicTrackingOrder = {
   carrierTrackingUpdatedAt: string | null;
   items: PublicTrackingItem[];
   shipment: PublicTrackingShipment | null;
+  /** Set only for multi-parcel auto-labelled orders. */
+  parcels?: PublicTrackingParcel[];
   history: PublicTrackingEvent[];
 };
 
@@ -153,6 +163,37 @@ export const fetchPublicTrackingOrder = cache(
       at: row.changed_at as string,
     }));
 
+    const deliveryMethodEarly =
+      typeof order.delivery_method === "string"
+        ? order.delivery_method.trim() || null
+        : null;
+    let parcels: PublicTrackingParcel[] | undefined;
+    if (deliveryMethodEarly !== "collect") {
+      const { data: shipmentRows, error: shipmentError } = await supabase
+        .from("order_shipments")
+        .select("parcel_index, carrier, tracking_number, tracking_status")
+        .eq("order_id", orderId)
+        .order("parcel_index", { ascending: true });
+      if (shipmentError) {
+        console.warn("[tracking] shipment list skipped", {
+          message: shipmentError.message,
+        });
+      } else if ((shipmentRows ?? []).length > 1) {
+        parcels = (shipmentRows ?? []).map((row) => ({
+          index: Number(row.parcel_index ?? 0) + 1,
+          carrier: typeof row.carrier === "string" ? row.carrier.trim() : "",
+          trackingNumber:
+            typeof row.tracking_number === "string"
+              ? row.tracking_number.trim()
+              : "",
+          status:
+            typeof row.tracking_status === "string"
+              ? row.tracking_status
+              : null,
+        }));
+      }
+    }
+
     const carrier = (order.dispatch_carrier as string | null)?.trim() || null;
     const trackingNumber =
       (order.dispatch_tracking_number as string | null)?.trim() || null;
@@ -250,6 +291,7 @@ export const fetchPublicTrackingOrder = cache(
         deliveryMethod === "collect" ? null : carrierTrackingUpdatedAt,
       items,
       shipment: deliveryMethod === "collect" ? null : shipment,
+      ...(deliveryMethod !== "collect" && parcels ? { parcels } : {}),
       history,
     };
   },

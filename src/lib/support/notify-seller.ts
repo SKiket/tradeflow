@@ -241,6 +241,8 @@ export async function notifySellerOfDeliveryIssue(params: {
   orderRef: string;
   issue: SellerDeliveryIssueKind;
   supabase: SupabaseClient;
+  /** e.g. "parcel 2 of 2" — included when the order has shipment rows. */
+  parcelLabel?: string;
 }): Promise<SellerNotifyResult> {
   const rawLang = await getBusinessSellerLanguage(
     params.supabase,
@@ -248,10 +250,16 @@ export async function notifySellerOfDeliveryIssue(params: {
   );
   const sellerLang = rawLang === "fr" ? "fr" : "en";
   const phrase = deliveryIssuePhrase(params.issue, sellerLang);
+  const parcel = params.parcelLabel?.trim();
+  const issueVar = parcel ? `${phrase} (${parcel})` : phrase;
   const text =
     sellerLang === "fr"
-      ? `Il y a un problème de livraison pour la commande ${params.orderRef} : le transporteur signale ${phrase}. Ouvrez votre tableau de bord Jelillow pour plus de détails.`
-      : `There is a delivery problem with order ${params.orderRef}: the carrier reports ${phrase}. Open your Jelillow dashboard for details.`;
+      ? parcel
+        ? `Il y a un problème de livraison pour la commande ${params.orderRef} (${parcel}) : le transporteur signale ${phrase}. Ouvrez votre tableau de bord Jelillow pour plus de détails.`
+        : `Il y a un problème de livraison pour la commande ${params.orderRef} : le transporteur signale ${phrase}. Ouvrez votre tableau de bord Jelillow pour plus de détails.`
+      : parcel
+        ? `There is a delivery problem with order ${params.orderRef} (${parcel}): the carrier reports ${phrase}. Open your Jelillow dashboard for details.`
+        : `There is a delivery problem with order ${params.orderRef}: the carrier reports ${phrase}. Open your Jelillow dashboard for details.`;
 
   return notifySeller({
     businessId: params.businessId,
@@ -262,7 +270,7 @@ export async function notifySellerOfDeliveryIssue(params: {
       key: "seller_delivery_issue",
       variables: {
         orderRef: params.orderRef,
-        issue: phrase,
+        issue: issueVar,
       },
     },
   });

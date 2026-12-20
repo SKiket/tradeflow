@@ -3,6 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { notifySellerOfDeliveryIssue } from "@/lib/support/notify-seller";
 import { deliverOrder } from "@/lib/orders/dispatch-order";
 import { ORDER_STATUS } from "@/lib/orders/status";
+import {
+  aggregateTrackingStatus,
+  latestDeliveredAt,
+  parcelIssueLabel,
+} from "@/lib/shipping/aggregate-tracking";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export interface ShippoHandlerResult {
@@ -234,6 +239,17 @@ export async function handleShippoEvent(
   const admin = createAdminClient();
   const carrierKey = normalizeCarrierKey(carrierRaw);
 
+  const shipmentApplied = await tryApplyShipmentTracking({
+    admin,
+    trackingNumber,
+    carrierKey,
+    mapped,
+    deliveredAt,
+  });
+  if (shipmentApplied) {
+    return shipmentApplied;
+  }
+
   // 1) Open orders first — so a shared test tracking number cannot bury the live one.
   const { data: openCandidates, error: openError } = await admin
     .from("orders")
@@ -393,6 +409,8 @@ export async function applyShippoTrackingStatus(params: {
   order: ApplyShippoTrackingOrder;
   mapped: ShippoTrackingStatus;
   deliveredAt?: Date;
+  /** Shipment path alerts per parcel; skip the order-level seller alert. */
+  skipIssueAlert?: boolean;
 }): Promise<ApplyShippoTrackingResult> {
   const { admin, order, mapped } = params;
   const previousTracking = order.tracking_status;
@@ -490,7 +508,11 @@ export async function applyShippoTrackingStatus(params: {
     const alreadyAlerted =
       previousTracking === "RETURNED" || previousTracking === "FAILURE";
 
-    if (!alreadyAlerted && !TERMINAL_STATUSES.has(orderStatus)) {
+    if (
+      !params.skipIssueAlert &&
+      !alreadyAlerted &&
+      !TERMINAL_STATUSES.has(orderStatus)
+    ) {
       await notifySellerOfDeliveryIssue({
         businessId: order.business_id,
         orderRef: order.order_ref,
@@ -511,5 +533,313 @@ export async function applyShippoTrackingStatus(params: {
     handled: true,
     action: "noop",
     orderId: order.id,
+  };
+}
+
+type ShipmentTrackingRow = {
+  id: string;
+  order_id: string;
+  business_id: string;
+  parcel_index: number;
+  carrier: string;
+  tracking_number: string;
+  tracking_status: string | null;
+};
+
+function asShipmentRows(rows: unknown[] | null | undefined): ShipmentTrackingRow[] {
+  return (rows ?? []).map((raw) => {
+    const row = raw as Record<string, unknown>;
+    return {
+      id: String(row.id ?? ""),
+      order_id: String(row.order_id ?? ""),
+      business_id: String(row.business_id ?? ""),
+      parcel_index: Number(row.parcel_index ?? 0),
+      carrier: typeof row.carrier === "string" ? row.carrier : "",
+      tracking_number:
+        typeof row.tracking_number === "string" ? row.tracking_number : "",
+      tracking_status:
+        typeof row.tracking_status === "string" ? row.tracking_status : null,
+    };
+  });
+}
+
+async function loadDispatchTimes(
+  admin: SupabaseClient,
+  orderIds: string[],
+): Promise<Map<string, number>> {
+  const dispatchTimes = new Map<string, number>();
+  if (!orderIds.length) return dispatchTimes;
+  const { data: dispatchHistory, error: historyError } = await admin
+    .from("order_status_history")
+    .select("order_id, changed_at")
+    .in("order_id", orderIds)
+    .eq("to_status", ORDER_STATUS.DISPATCHED);
+  if (historyError) {
+    console.warn("[shippo-webhook] dispatch history lookup failed", {
+      message: historyError.message,
+    });
+  }
+  for (const row of dispatchHistory ?? []) {
+    const orderId = row.order_id as string;
+    const at = new Date(row.changed_at as string).getTime();
+    if (!Number.isFinite(at)) continue;
+    const prev = dispatchTimes.get(orderId) ?? 0;
+    if (at >= prev) dispatchTimes.set(orderId, at);
+  }
+  return dispatchTimes;
+}
+
+function enrichOrderCandidates(
+  matches: ShippoOrderRow[],
+  dispatchTimes: Map<string, number>,
+): Array<ShippoOrderRow & ShippoOrderCandidate> {
+  return matches.map((row) => {
+    const historyAt = dispatchTimes.get(row.id);
+    const createdAt = row.created_at ? new Date(row.created_at).getTime() : 0;
+    const hasDispatchHistory = historyAt != null;
+    return {
+      ...row,
+      hasDispatchHistory,
+      dispatchedAtMs: hasDispatchHistory ? historyAt : createdAt,
+    };
+  });
+}
+
+/**
+ * Update matching shipment rows, aggregate, then apply the order-level status.
+ * Shared by the track_updated webhook and the Shippo backup poll cron.
+ */
+export async function applyOrderShipmentsTracking(params: {
+  admin: SupabaseClient;
+  order: ApplyShippoTrackingOrder;
+  matchingShipments: Array<{
+    id: string;
+    parcel_index: number;
+    tracking_status: string | null;
+  }>;
+  mapped: ShippoTrackingStatus;
+  deliveredAt: Date;
+}): Promise<ApplyShippoTrackingResult> {
+  const { admin, mapped, deliveredAt } = params;
+  const nowIso = new Date().toISOString();
+  const deliveredIso = deliveredAt.toISOString();
+
+  if (params.matchingShipments.length) {
+    const patch: Record<string, unknown> = {
+      tracking_status: mapped,
+      tracking_updated_at: nowIso,
+    };
+    if (mapped === "DELIVERED") {
+      patch.delivered_at = deliveredIso;
+    }
+    const { error: shipmentUpdateError } = await admin
+      .from("order_shipments")
+      .update(patch)
+      .in(
+        "id",
+        params.matchingShipments.map((row) => row.id),
+      )
+      .eq("order_id", params.order.id);
+    if (shipmentUpdateError) {
+      console.error("[shippo-tracking] shipment update failed", {
+        orderId: params.order.id,
+        message: shipmentUpdateError.message,
+      });
+      return {
+        handled: false,
+        action: "tracking_update_failed",
+        reason: "tracking_update_failed",
+        orderId: params.order.id,
+      };
+    }
+  }
+
+  const { data: allRows, error: allError } = await admin
+    .from("order_shipments")
+    .select("id, parcel_index, tracking_status, delivered_at")
+    .eq("order_id", params.order.id)
+    .order("parcel_index", { ascending: true });
+  if (allError) {
+    console.error("[shippo-tracking] shipment reload failed", {
+      orderId: params.order.id,
+      message: allError.message,
+    });
+    return {
+      handled: false,
+      action: "tracking_update_failed",
+      reason: "tracking_update_failed",
+      orderId: params.order.id,
+    };
+  }
+
+  const shipments = allRows ?? [];
+  const statuses = shipments.map((row) =>
+    mapShippoStatus(row.tracking_status),
+  );
+  const aggregate = aggregateTrackingStatus(statuses);
+  const latest = latestDeliveredAt(
+    shipments.map((row) =>
+      typeof row.delivered_at === "string" ? row.delivered_at : null,
+    ),
+  );
+
+  const issue = deliveryIssueKind(mapped);
+  if (issue && !TERMINAL_STATUSES.has(params.order.status)) {
+    const total = Math.max(shipments.length, 1);
+    for (const shipment of params.matchingShipments) {
+      const previous = shipment.tracking_status;
+      const alreadyAlerted =
+        previous === "RETURNED" || previous === "FAILURE";
+      if (alreadyAlerted) continue;
+      await notifySellerOfDeliveryIssue({
+        businessId: params.order.business_id,
+        orderRef: params.order.order_ref,
+        issue,
+        supabase: admin,
+        parcelLabel: parcelIssueLabel(shipment.parcel_index, total),
+      });
+    }
+  }
+
+  const { data: fresh } = await admin
+    .from("orders")
+    .select("id, order_ref, business_id, status, tracking_status")
+    .eq("id", params.order.id)
+    .maybeSingle();
+
+  return applyShippoTrackingStatus({
+    admin,
+    order: {
+      id: params.order.id,
+      order_ref: (fresh?.order_ref as string | undefined) ?? params.order.order_ref,
+      business_id:
+        (fresh?.business_id as string | undefined) ?? params.order.business_id,
+      status: (fresh?.status as string | undefined) ?? params.order.status,
+      tracking_status:
+        typeof fresh?.tracking_status === "string"
+          ? fresh.tracking_status
+          : params.order.tracking_status,
+    },
+    mapped: aggregate,
+    deliveredAt: latest ?? deliveredAt,
+    skipIssueAlert: true,
+  });
+}
+
+/**
+ * Shipment-first lookup. Returns null when no shipment row matches, so the
+ * existing order-level lookup can run for manual / older orders.
+ */
+async function tryApplyShipmentTracking(params: {
+  admin: SupabaseClient;
+  trackingNumber: string;
+  carrierKey: string;
+  mapped: ShippoTrackingStatus;
+  deliveredAt: Date;
+}): Promise<ShippoHandlerResult | null> {
+  const { admin, trackingNumber, carrierKey, mapped, deliveredAt } = params;
+
+  const { data: shipmentRows, error: shipmentError } = await admin
+    .from("order_shipments")
+    .select(
+      "id, order_id, business_id, parcel_index, carrier, tracking_number, tracking_status",
+    )
+    .eq("tracking_number", trackingNumber)
+    .limit(40);
+
+  if (shipmentError) {
+    console.warn("[shippo-webhook] shipment lookup skipped", {
+      message: shipmentError.message,
+    });
+    return null;
+  }
+
+  const carrierShipments = asShipmentRows(shipmentRows).filter((row) => {
+    if (!row.id || !row.order_id) return false;
+    const stored = row.carrier.trim();
+    if (!stored) return false;
+    return normalizeCarrierKey(stored) === carrierKey;
+  });
+  if (carrierShipments.length === 0) return null;
+
+  const orderIds = [...new Set(carrierShipments.map((row) => row.order_id))];
+  const { data: orderRows, error: orderError } = await admin
+    .from("orders")
+    .select(ORDER_LOOKUP_SELECT)
+    .in("id", orderIds)
+    .is("deleted_at", null);
+  if (orderError) {
+    console.error("[shippo-webhook] shipment order lookup failed", {
+      message: orderError.message,
+    });
+    return {
+      status: 200,
+      body: { ok: true, handled: false, reason: "lookup_error" },
+    };
+  }
+
+  const orders = asOrderRows(orderRows);
+  const orderById = new Map(orders.map((row) => [row.id, row]));
+  const matchedOrders = orders.filter((order) =>
+    carrierShipments.some((ship) => ship.order_id === order.id),
+  );
+  const openMatches = matchedOrders.filter(
+    (row) => row.status === ORDER_STATUS.DISPATCHED,
+  );
+  const pool = selectShippoCandidatePool(openMatches, matchedOrders);
+  if (pool.length === 0) {
+    return {
+      status: 200,
+      body: { ok: true, handled: false, reason: "order_not_found" },
+    };
+  }
+
+  if (pool.length > 1) {
+    console.warn("[shippo-webhook] multiple shipment orders matched tracking+carrier", {
+      count: pool.length,
+    });
+  }
+
+  const dispatchTimes = await loadDispatchTimes(
+    admin,
+    pool.map((row) => row.id),
+  );
+  const order = pickShippoTrackingMatch(
+    enrichOrderCandidates(pool, dispatchTimes),
+  );
+  if (!order || !orderById.has(order.id)) {
+    return {
+      status: 200,
+      body: { ok: true, handled: false, reason: "order_not_found" },
+    };
+  }
+
+  const matchingShipments = carrierShipments.filter(
+    (row) => row.order_id === order.id,
+  );
+  const applied = await applyOrderShipmentsTracking({
+    admin,
+    order: {
+      id: order.id,
+      order_ref: order.order_ref,
+      business_id: order.business_id,
+      status: order.status,
+      tracking_status: order.tracking_status,
+    },
+    matchingShipments,
+    mapped,
+    deliveredAt,
+  });
+
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      handled: applied.handled,
+      action: applied.action,
+      ...(applied.status ? { status: applied.status } : {}),
+      ...(applied.reason ? { reason: applied.reason } : {}),
+      orderId: applied.orderId,
+    },
   };
 }

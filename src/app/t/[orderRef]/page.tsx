@@ -18,10 +18,12 @@ import { resolveOgImageUrl, shareMetadata } from "@/lib/seo/open-graph";
 import { orderTrackingUrl } from "@/lib/storefront/url";
 import { waMeOrderHelpUrl } from "@/lib/storefront/whatsapp-order";
 import { cn } from "@/lib/utils";
+import { carrierTrackingUrl } from "@/lib/tracking/carrier";
 import {
   carrierTrackingLabel,
   carrierTrackingToneClass,
   carrierTrackingUpdatedLabel,
+  parseCarrierTrackingStatus,
 } from "@/lib/tracking/carrier-status-copy";
 import {
   fetchPublicTrackingOrder,
@@ -292,6 +294,46 @@ function TrackingView({
                 </p>
               ) : null}
             </div>
+          ) : null}
+          {!isCollect && order.parcels && order.parcels.length > 1 ? (
+            <ul
+              className="mt-2 space-y-1 text-sm text-[var(--tf-text-secondary)]"
+              data-tf-parcel-list
+            >
+              {order.parcels.map((parcel) => {
+                const parcelStatus = parseCarrierTrackingStatus(parcel.status);
+                const statusText = parcelStatus
+                  ? carrierTrackingLabel(parcelStatus, lang)
+                  : t("tracking.parcel_status_unknown", lang);
+                const line = t("tracking.parcel_line", lang, {
+                  index: parcel.index,
+                  total: order.parcels!.length,
+                  carrier: parcel.carrier,
+                  tracking: parcel.trackingNumber,
+                  status: statusText,
+                });
+                const trackingUrl = carrierTrackingUrl(
+                  parcel.carrier,
+                  parcel.trackingNumber,
+                );
+                return (
+                  <li key={`${parcel.index}-${parcel.trackingNumber}`}>
+                    {trackingUrl ? (
+                      <a
+                        href={trackingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--tf-bg-page)]"
+                      >
+                        {line}
+                      </a>
+                    ) : (
+                      line
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           ) : null}
         </div>
       </header>

@@ -39,6 +39,84 @@ function truncate(text: string, max: number): string {
   return `${text.slice(0, max - 20)}\n…[truncated]`;
 }
 
+export type DisputeShipmentEvidence = {
+  parcel_index: number;
+  carrier: string;
+  tracking_number: string;
+  delivered_at: string | null;
+};
+
+/**
+ * Delivery lines for dispute evidence. Orders without shipment rows stay
+ * on the single tracking number / order delivered_at.
+ */
+export function formatDisputeDeliverySection(params: {
+  deliveredAt: string | null;
+  trackingStatus: string | null;
+  dispatchTrackingNumber: string | null;
+  shipments: DisputeShipmentEvidence[];
+}): {
+  deliveredAt: string | null;
+  timelineLine: string;
+  confirmation: string | null;
+  trackingNumbers: string[];
+} {
+  const shipments = [...params.shipments].sort(
+    (a, b) => a.parcel_index - b.parcel_index,
+  );
+  if (shipments.length === 0) {
+    return {
+      deliveredAt: params.deliveredAt,
+      timelineLine: params.deliveredAt
+        ? `- Delivered at ${formatIso(params.deliveredAt)} (tracking: ${params.trackingStatus ?? "n/a"})`
+        : `- Delivery: not confirmed (tracking: ${params.trackingStatus ?? "n/a"})`,
+      confirmation:
+        params.deliveredAt && params.dispatchTrackingNumber
+          ? `Delivery confirmation: delivered_at=${formatIso(params.deliveredAt)}; tracking_status=${params.trackingStatus ?? "n/a"}; tracking=${params.dispatchTrackingNumber}.`
+          : null,
+      trackingNumbers: params.dispatchTrackingNumber
+        ? [params.dispatchTrackingNumber]
+        : [],
+    };
+  }
+
+  const parcelTimes = shipments
+    .map((row) => row.delivered_at)
+    .filter((value): value is string => Boolean(value));
+  let latest: string | null = null;
+  for (const iso of parcelTimes) {
+    if (!latest || new Date(iso).getTime() > new Date(latest).getTime()) {
+      latest = iso;
+    }
+  }
+  if (!latest) latest = params.deliveredAt;
+
+  const parcelLines = shipments.map((row) => {
+    const n = row.parcel_index + 1;
+    const delivered = row.delivered_at
+      ? `delivered_at=${formatIso(row.delivered_at)}`
+      : "delivered_at=n/a";
+    return `  Parcel ${n} of ${shipments.length}: ${row.carrier} ${row.tracking_number} (${delivered})`;
+  });
+  const trackingNumbers = shipments.map((row) => row.tracking_number);
+  const timelineLine = [
+    latest
+      ? `- Delivered at ${formatIso(latest)} (tracking: ${params.trackingStatus ?? "n/a"})`
+      : `- Delivery: not confirmed (tracking: ${params.trackingStatus ?? "n/a"})`,
+    ...parcelLines,
+  ].join("\n");
+  const confirmation = latest
+    ? `Delivery confirmation: delivered_at=${formatIso(latest)}; tracking_status=${params.trackingStatus ?? "n/a"}; tracking=${trackingNumbers.join(", ")}.\n${parcelLines.join("\n")}`
+    : `Delivery: not confirmed (tracking: ${params.trackingStatus ?? "n/a"}).\n${parcelLines.join("\n")}`;
+
+  return {
+    deliveredAt: latest,
+    timelineLine,
+    confirmation,
+    trackingNumbers,
+  };
+}
+
 /**
  * Assemble evidence for ONE order, stage on Stripe with submit:false (or
  * submit:true when finalising). Never includes unrelated customers.
@@ -90,6 +168,30 @@ export async function buildDisputeEvidence(
 
   if (orderError) throw new Error(orderError.message);
   if (!order) throw new Error("ORDER_NOT_FOUND");
+
+  const { data: shipmentRows } = await supabase
+    .from("order_shipments")
+    .select("parcel_index, carrier, tracking_number, delivered_at")
+    .eq("order_id", order.id as string)
+    .eq("business_id", dispute.business_id as string)
+    .order("parcel_index", { ascending: true });
+  const shipments: DisputeShipmentEvidence[] = (shipmentRows ?? []).map(
+    (row) => ({
+      parcel_index: Number(row.parcel_index ?? 0),
+      carrier: typeof row.carrier === "string" ? row.carrier : "",
+      tracking_number:
+        typeof row.tracking_number === "string" ? row.tracking_number : "",
+      delivered_at:
+        typeof row.delivered_at === "string" ? row.delivered_at : null,
+    }),
+  );
+  const delivery = formatDisputeDeliverySection({
+    deliveredAt: (order.delivered_at as string | null) ?? null,
+    trackingStatus: (order.tracking_status as string | null) ?? null,
+    dispatchTrackingNumber:
+      (order.dispatch_tracking_number as string | null) ?? null,
+    shipments,
+  });
 
   const [{ data: customer }, { data: items }, { data: history }, { data: business }] =
     await Promise.all([
@@ -165,9 +267,7 @@ export async function buildDisputeEvidence(
     dispatchedAt
       ? `- Dispatched at ${formatIso(dispatchedAt as string)}`
       : "- Not yet dispatched (or dispatch time not recorded)",
-    order.delivered_at
-      ? `- Delivered at ${formatIso(order.delivered_at as string)} (tracking: ${order.tracking_status ?? "n/a"})`
-      : `- Delivery: not confirmed (tracking: ${order.tracking_status ?? "n/a"})`,
+    delivery.timelineLine,
     dispute.seller_notes
       ? `- Seller notes: ${String(dispute.seller_notes).slice(0, 4000)}`
       : null,
@@ -249,9 +349,16 @@ export async function buildDisputeEvidence(
     billing_address: shippingAddress ?? undefined,
     shipping_address: shippingAddress ?? undefined,
     product_description: productDescription,
-    shipping_carrier: (order.dispatch_carrier as string | null) ?? undefined,
+    shipping_carrier:
+      shipments.length > 0
+        ? [...new Set(shipments.map((row) => row.carrier).filter(Boolean))].join(
+            ", ",
+          ) || undefined
+        : ((order.dispatch_carrier as string | null) ?? undefined),
     shipping_tracking_number:
-      (order.dispatch_tracking_number as string | null) ?? undefined,
+      delivery.trackingNumbers.length > 0
+        ? delivery.trackingNumbers.join(", ")
+        : ((order.dispatch_tracking_number as string | null) ?? undefined),
     shipping_date: dispatchedAt
       ? new Date(dispatchedAt as string).toISOString().slice(0, 10)
       : undefined,
@@ -268,9 +375,9 @@ export async function buildDisputeEvidence(
   };
 
   // Optional shipping documentation placeholder via uncategorized if delivered.
-  if (order.delivered_at && order.dispatch_tracking_number) {
+  if (delivery.confirmation) {
     evidence.uncategorized_text = truncate(
-      `${timeline}\n\nDelivery confirmation: delivered_at=${formatIso(order.delivered_at as string)}; tracking_status=${order.tracking_status ?? "n/a"}; tracking=${order.dispatch_tracking_number}.`,
+      `${timeline}\n\n${delivery.confirmation}`,
       20000,
     );
   }

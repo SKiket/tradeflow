@@ -438,6 +438,14 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Delivery: {service}",
     fr: "Livraison : {service}",
   },
+  "tracking.parcel_line": {
+    en: "Parcel {index} of {total} · {carrier} · {tracking} · {status}",
+    fr: "Colis {index} sur {total} · {carrier} · {tracking} · {status}",
+  },
+  "tracking.parcel_status_unknown": {
+    en: "Waiting for an update",
+    fr: "En attente d'une mise à jour",
+  },
   "delivery.service_standard": {
     en: "Standard",
     fr: "Standard",

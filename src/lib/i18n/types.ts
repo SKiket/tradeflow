@@ -110,6 +110,8 @@ export type MessageId =
   | "tracking.collected"
   | "tracking.expected_delivery"
   | "tracking.delivery_service"
+  | "tracking.parcel_line"
+  | "tracking.parcel_status_unknown"
   | "delivery.service_standard"
   | "delivery.service_next_day";
 
