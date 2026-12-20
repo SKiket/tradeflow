@@ -165,6 +165,10 @@ async function createShop(): Promise<Shop> {
   });
   if (uErr) throw uErr;
   const userId = created.user.id;
+  // Same fake Ofcom drama range other throwaway scripts use: 07700 900xxx.
+  const phone = `+4477009${String(
+    Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) % 100000,
+  ).padStart(5, "0")}`;
   const { data: business, error: bErr } = await admin
     .from("businesses")
     .insert({
@@ -172,6 +176,7 @@ async function createShop(): Promise<Shop> {
       name: NAME,
       slug,
       stripe_subscription_status: "active",
+      whatsapp_phone_e164: phone,
       delivery_collect_enabled: true,
       delivery_standard_enabled: true,
       delivery_free_threshold_pence: 5000,
