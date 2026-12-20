@@ -45,7 +45,7 @@ function assertUkPostcode(value: string, kind: "delivery" | "dispatch") {
   }
 }
 
-function asAddress(value: unknown): OrderShippingAddress | null {
+export function asAddress(value: unknown): OrderShippingAddress | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
   const line1 = typeof row.line1 === "string" ? row.line1.trim() : "";
@@ -65,7 +65,7 @@ function asAddress(value: unknown): OrderShippingAddress | null {
   };
 }
 
-function toShippoAddress(
+export function toShippoAddress(
   name: string,
   address: {
     street1: string;
@@ -109,27 +109,14 @@ function mapRate(rate: ShippoRate): QuotedShippingRate {
   };
 }
 
-export async function quoteShippingRates(
+export async function loadValidatedShipAddresses(
   supabase: SupabaseClient,
-  orderId: string,
-): Promise<ShippingRatesResult> {
-  const { data: order, error } = await supabase
-    .from("orders")
-    .select(
-      "id, status, business_id, shipping_address, customer_id, customers(name)",
-    )
-    .eq("id", orderId)
-    .is("deleted_at", null)
-    .maybeSingle();
-
-  if (error) throw new Error(error.message);
-  if (!order) throw new DispatchPrepError("Order not found");
-  if (order.status !== ORDER_STATUS.PAID) {
-    throw new DispatchPrepError(
-      `Cannot get shipping rates for an order in status ${order.status}`,
-    );
-  }
-
+  order: {
+    business_id: string;
+    shipping_address: unknown;
+    customers?: unknown;
+  },
+): Promise<{ addressFrom: ShippoAddress; addressTo: ShippoAddress }> {
   const shipping = asAddress(order.shipping_address);
   if (!shipping?.city || !shipping.postcode) {
     throw new DispatchPrepError(
@@ -156,6 +143,57 @@ export async function quoteShippingRates(
   }
   assertUkPostcode(business.dispatch_postcode.trim(), "dispatch");
 
+  const customerRaw = order.customers;
+  const customer = Array.isArray(customerRaw) ? customerRaw[0] : customerRaw;
+  const toName =
+    (customer && typeof customer === "object" && "name" in customer
+      ? String((customer as { name?: string | null }).name ?? "").trim()
+      : "") || "Customer";
+
+  return {
+    addressFrom: toShippoAddress(business.name as string, {
+      street1: business.dispatch_address_line1.trim(),
+      city: business.dispatch_city.trim(),
+      zip: business.dispatch_postcode.trim(),
+      country: "GB",
+    }),
+    addressTo: toShippoAddress(toName, {
+      street1: shipping.line1,
+      street2: shipping.line2,
+      city: shipping.city,
+      zip: shipping.postcode,
+      country: (shipping.country || "GB").toUpperCase(),
+    }),
+  };
+}
+
+export async function quoteShippingRates(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<ShippingRatesResult> {
+  const { data: order, error } = await supabase
+    .from("orders")
+    .select(
+      "id, status, business_id, shipping_address, customer_id, customers(name)",
+    )
+    .eq("id", orderId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (error) throw new Error(error.message);
+  if (!order) throw new DispatchPrepError("Order not found");
+  if (order.status !== ORDER_STATUS.PAID) {
+    throw new DispatchPrepError(
+      `Cannot get shipping rates for an order in status ${order.status}`,
+    );
+  }
+
+  const addresses = await loadValidatedShipAddresses(supabase, {
+    business_id: order.business_id as string,
+    shipping_address: order.shipping_address,
+    customers: (order as { customers?: unknown }).customers,
+  });
+
   const { data: items, error: itemError } = await supabase
     .from("order_items")
     .select("quantity, product_variants(weight_grams)")
@@ -175,27 +213,9 @@ export async function quoteShippingRates(
     weightGrams += Math.max(1, unit) * (item.quantity as number);
   }
 
-  const customerRaw = (order as { customers?: unknown }).customers;
-  const customer = Array.isArray(customerRaw) ? customerRaw[0] : customerRaw;
-  const toName =
-    (customer && typeof customer === "object" && "name" in customer
-      ? String((customer as { name?: string | null }).name ?? "").trim()
-      : "") || "Customer";
-
   const shipment = await createShipment({
-    addressFrom: toShippoAddress(business.name as string, {
-      street1: business.dispatch_address_line1.trim(),
-      city: business.dispatch_city.trim(),
-      zip: business.dispatch_postcode.trim(),
-      country: "GB",
-    }),
-    addressTo: toShippoAddress(toName, {
-      street1: shipping.line1,
-      street2: shipping.line2,
-      city: shipping.city,
-      zip: shipping.postcode,
-      country: (shipping.country || "GB").toUpperCase(),
-    }),
+    addressFrom: addresses.addressFrom,
+    addressTo: addresses.addressTo,
     weightGrams,
   });
 

@@ -222,6 +222,10 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Tracking: {trackingNumber}",
     fr: "Suivi : {trackingNumber}",
   },
+  "dispatch.parcel_tracking": {
+    en: "Parcel {index} of {total}: {carrier} – {trackingNumber}",
+    fr: "Colis {index} sur {total} : {carrier} – {trackingNumber}",
+  },
   "dispatch.track_order": {
     en: "Track your order: {url}",
     fr: "Suivez votre commande : {url}",

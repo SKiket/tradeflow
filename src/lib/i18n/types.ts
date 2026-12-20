@@ -56,6 +56,7 @@ export type MessageId =
   | "dispatch.dispatched"
   | "dispatch.carrier"
   | "dispatch.tracking"
+  | "dispatch.parcel_tracking"
   | "dispatch.track_order"
   | "dispatch.on_its_way"
   | "deliver.delivered"

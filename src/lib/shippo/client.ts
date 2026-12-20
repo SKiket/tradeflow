@@ -82,6 +82,7 @@ export interface ShippoTransaction {
   rate?: string | ShippoRate;
   messages?: Array<{ text?: string }>;
   test?: boolean;
+  qr_code_url?: string | null;
 }
 
 function apiKey(): string {
@@ -140,8 +141,10 @@ export async function createShipment(params: {
   addressFrom: ShippoAddress;
   addressTo: ShippoAddress;
   weightGrams: number;
+  dimensions?: { length: string; width: string; height: string };
 }): Promise<ShippoShipment> {
   const weight = Math.max(1, Math.round(params.weightGrams));
+  const size = params.dimensions ?? DEFAULT_PARCEL_CM;
   return shippoFetch<ShippoShipment>("/shipments/", {
     method: "POST",
     body: JSON.stringify({
@@ -149,9 +152,9 @@ export async function createShipment(params: {
       address_to: params.addressTo,
       parcels: [
         {
-          length: DEFAULT_PARCEL_CM.length,
-          width: DEFAULT_PARCEL_CM.width,
-          height: DEFAULT_PARCEL_CM.height,
+          length: size.length,
+          width: size.width,
+          height: size.height,
           distance_unit: "cm",
           weight: String(weight),
           mass_unit: "g",
@@ -166,13 +169,17 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function purchaseLabel(rateObjectId: string): Promise<ShippoTransaction> {
+export async function purchaseLabel(
+  rateObjectId: string,
+  options?: { qrCodeRequested?: boolean },
+): Promise<ShippoTransaction> {
   let transaction = await shippoFetch<ShippoTransaction>("/transactions/", {
     method: "POST",
     body: JSON.stringify({
       rate: rateObjectId,
       label_file_type: "PDF",
       async: false,
+      ...(options?.qrCodeRequested ? { qr_code_requested: true } : {}),
     }),
   });
 

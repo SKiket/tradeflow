@@ -1,0 +1,423 @@
+/**
+ * Step 34b-2a — buy one Shippo label per packed parcel, then dispatch.
+ * Fail closed: a later parcel error keeps earlier labels and leaves the order PAID.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import {
+  DELIVERY_RATES,
+  NEXT_DAY_RATES,
+  parseDeliveryService,
+  parseSizeClass,
+  type DeliveryService,
+  type SizeClass,
+} from "@/lib/orders/delivery-rates";
+import { dispatchOrder } from "@/lib/orders/dispatch-order";
+import { validateSellerParcels, type PackedParcelRecord } from "@/lib/orders/pack-order";
+import { parseStoredParcels } from "@/lib/orders/parcel-packing";
+import {
+  DispatchPrepError,
+  loadValidatedShipAddresses,
+} from "@/lib/orders/shipping-rates";
+import { ORDER_STATUS } from "@/lib/orders/status";
+import {
+  chooseRate,
+  poundsToPence,
+  type CourierRateInput,
+} from "@/lib/shipping/courier-rule";
+import { SIZE_CLASS_CM } from "@/lib/shipping/parcel-dimensions";
+import {
+  ShippoClientError,
+  createShipment,
+  purchaseLabel,
+  type ShippoRate,
+  type ShippoShipment,
+  type ShippoTransaction,
+} from "@/lib/shippo/client";
+
+export type OrderShipmentRow = {
+  id: string;
+  parcel_index: number;
+  size_class: string;
+  weight_grams: number;
+  carrier: string;
+  service: string;
+  label_cost_pence: number;
+  tracking_number: string;
+  label_url: string | null;
+  qr_code_url: string | null;
+  shippo_shipment_id: string | null;
+  shippo_transaction_id: string | null;
+};
+
+export type BuyOrderLabelsResult =
+  | { ok: true; shipments: OrderShipmentRow[]; dispatched: true }
+  | {
+      ok: false;
+      bought: number;
+      total: number;
+      failedIndex: number;
+      reason: string;
+    };
+
+export type BuyOrderLabelsDeps = {
+  createShipment?: typeof createShipment;
+  purchaseLabel?: typeof purchaseLabel;
+  chooseRate?: typeof chooseRate;
+};
+
+const SHIPMENT_SELECT =
+  "id, parcel_index, size_class, weight_grams, carrier, service, label_cost_pence, tracking_number, label_url, qr_code_url, shippo_shipment_id, shippo_transaction_id";
+
+function rateTable(service: DeliveryService) {
+  return service === "next_day" ? NEXT_DAY_RATES : DELIVERY_RATES;
+}
+
+function quotedSizeAt(raw: unknown, index: number): SizeClass | null {
+  if (!Array.isArray(raw) || !raw[index] || typeof raw[index] !== "object") {
+    return null;
+  }
+  const size = (raw[index] as { size?: unknown }).size;
+  if (
+    size === "letter" ||
+    size === "small" ||
+    size === "medium" ||
+    size === "large"
+  ) {
+    return size;
+  }
+  return null;
+}
+
+/**
+ * Per-parcel quoted courier cost.
+ * Prefer stored delivery_parcels sizes + 33a/34a-2 rate tables.
+ * Fallback: split delivery_courier_cost_pence by those same size rates.
+ */
+export function quotedCourierCostsForParcels(params: {
+  packedParcels: PackedParcelRecord[];
+  quotedParcels: unknown;
+  service: DeliveryService;
+  orderCourierCostPence: number;
+}): number[] {
+  const table = rateTable(params.service);
+  const quoted = parseStoredParcels(params.quotedParcels);
+  const derived = params.packedParcels.map((parcel, index) => {
+    const quotedSize = quotedSizeAt(params.quotedParcels, index);
+    if (quotedSize) return table[quotedSize].courierCostPence;
+    if (quoted?.[index]) return table[quoted[index]!.size].courierCostPence;
+    return null;
+  });
+  if (derived.every((cost) => typeof cost === "number")) {
+    return derived as number[];
+  }
+
+  const weights = params.packedParcels.map(
+    (parcel) => table[parseSizeClass(parcel.size)].courierCostPence,
+  );
+  const weightSum = weights.reduce((sum, value) => sum + value, 0);
+  const total = Math.max(0, Math.floor(params.orderCourierCostPence));
+  if (weightSum <= 0 || total <= 0) {
+    return params.packedParcels.map(
+      (parcel, index) => derived[index] ?? table[parcel.size].courierCostPence,
+    );
+  }
+  const costs = weights.map((weight) => Math.floor((total * weight) / weightSum));
+  const used = costs.reduce((sum, value) => sum + value, 0);
+  costs[costs.length - 1] = (costs[costs.length - 1] ?? 0) + (total - used);
+  return costs;
+}
+
+function mapShippoRate(rate: ShippoRate): CourierRateInput & { objectId: string } {
+  return {
+    objectId: rate.object_id,
+    carrier: rate.provider || "Carrier",
+    service: rate.servicelevel?.name?.trim() || "Service",
+    amount: rate.amount,
+    estimatedDays:
+      typeof rate.estimated_days === "number" ? rate.estimated_days : null,
+    currency: rate.currency,
+  };
+}
+
+function fail(
+  bought: number,
+  total: number,
+  failedIndex: number,
+  reason: string,
+): BuyOrderLabelsResult {
+  return { ok: false, bought, total, failedIndex, reason };
+}
+
+async function loadShipments(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<
+  | { ok: true; rows: OrderShipmentRow[] }
+  | { ok: false; reason: string }
+> {
+  const { data, error } = await supabase
+    .from("order_shipments")
+    .select(SHIPMENT_SELECT)
+    .eq("order_id", orderId)
+    .order("parcel_index", { ascending: true });
+  if (error) {
+    if (/order_shipments/i.test(error.message)) {
+      return { ok: false, reason: "Parcel shipments are not available yet." };
+    }
+    return { ok: false, reason: error.message };
+  }
+  return { ok: true, rows: (data ?? []) as OrderShipmentRow[] };
+}
+
+export async function buyOrderLabels(params: {
+  supabase: SupabaseClient;
+  orderId: string;
+  deps?: BuyOrderLabelsDeps;
+}): Promise<BuyOrderLabelsResult> {
+  const create = params.deps?.createShipment ?? createShipment;
+  const purchase = params.deps?.purchaseLabel ?? purchaseLabel;
+  const pickRate = params.deps?.chooseRate ?? chooseRate;
+
+  const { data: order, error } = await params.supabase
+    .from("orders")
+    .select(
+      "id, order_ref, business_id, status, delivery_method, delivery_service, delivery_parcels, delivery_courier_cost_pence, packed_at, packed_parcels, shipping_address, customers(name)",
+    )
+    .eq("id", params.orderId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error) return fail(0, 0, 0, error.message);
+  if (!order) return fail(0, 0, 0, "Order not found.");
+
+  const packedCheck = validateSellerParcels(order.packed_parcels);
+  const total = packedCheck.ok ? packedCheck.parcels.length : 0;
+
+  if (order.status === ORDER_STATUS.DISPATCHED || order.status === ORDER_STATUS.DELIVERED) {
+    const existing = await loadShipments(params.supabase, params.orderId);
+    if (!existing.ok) return fail(0, total, 0, existing.reason);
+    return { ok: true, shipments: existing.rows, dispatched: true };
+  }
+  if (order.delivery_method === "collect") {
+    return fail(0, total, 0, "Collect orders do not need shipping labels.");
+  }
+  if (order.delivery_method !== "delivery") {
+    return fail(0, total, 0, "Only delivery orders can buy shipping labels.");
+  }
+  if (order.status !== ORDER_STATUS.PAID) {
+    return fail(
+      0,
+      total,
+      0,
+      `Cannot buy labels for an order in status ${String(order.status ?? "unknown")}.`,
+    );
+  }
+  if (!(typeof order.packed_at === "string" && order.packed_at.trim())) {
+    return fail(0, total, 0, "This order has not been packed.");
+  }
+  if (!packedCheck.ok) {
+    return fail(0, 0, 0, packedCheck.error);
+  }
+
+  const packedParcels = packedCheck.parcels;
+  let addresses: Awaited<ReturnType<typeof loadValidatedShipAddresses>>;
+  try {
+    addresses = await loadValidatedShipAddresses(params.supabase, {
+      business_id: order.business_id as string,
+      shipping_address: order.shipping_address,
+      customers: (order as { customers?: unknown }).customers,
+    });
+  } catch (err) {
+    const reason =
+      err instanceof DispatchPrepError || err instanceof Error
+        ? err.message
+        : String(err);
+    return fail(0, packedParcels.length, 0, reason);
+  }
+
+  const existing = await loadShipments(params.supabase, params.orderId);
+  if (!existing.ok) return fail(0, packedParcels.length, 0, existing.reason);
+  const byIndex = new Map(
+    existing.rows.map((row) => [row.parcel_index, row] as const),
+  );
+
+  const service = parseDeliveryService(order.delivery_service);
+  const quotedCosts = quotedCourierCostsForParcels({
+    packedParcels,
+    quotedParcels: order.delivery_parcels,
+    service,
+    orderCourierCostPence:
+      typeof order.delivery_courier_cost_pence === "number"
+        ? order.delivery_courier_cost_pence
+        : 0,
+  });
+
+  for (let index = 0; index < packedParcels.length; index += 1) {
+    if (byIndex.has(index)) continue;
+    const parcel = packedParcels[index]!;
+    let shipment: ShippoShipment;
+    try {
+      shipment = await create({
+        addressFrom: addresses.addressFrom,
+        addressTo: addresses.addressTo,
+        weightGrams: parcel.weightGrams,
+        dimensions: SIZE_CLASS_CM[parcel.size],
+      });
+    } catch (err) {
+      const reason =
+        err instanceof ShippoClientError || err instanceof Error
+          ? err.message
+          : String(err);
+      return fail(byIndex.size, packedParcels.length, index, reason);
+    }
+
+    const chosen = pickRate({
+      rates: (shipment.rates ?? []).map(mapShippoRate),
+      service,
+      quotedCourierCostPence: quotedCosts[index] ?? 0,
+    });
+    if (!chosen.ok) {
+      return fail(byIndex.size, packedParcels.length, index, chosen.reason);
+    }
+    const rateId = chosen.rate.objectId?.trim();
+    if (!rateId) {
+      return fail(
+        byIndex.size,
+        packedParcels.length,
+        index,
+        "Shippo did not return a rate to purchase.",
+      );
+    }
+
+    let transaction: ShippoTransaction;
+    try {
+      transaction = await purchase(rateId, {
+        qrCodeRequested: true,
+      });
+    } catch (err) {
+      const reason =
+        err instanceof ShippoClientError || err instanceof Error
+          ? err.message
+          : String(err);
+      return fail(byIndex.size, packedParcels.length, index, reason);
+    }
+
+    const trackingNumber = transaction.tracking_number?.trim() ?? "";
+    const labelUrl = transaction.label_url?.trim() || null;
+    if (transaction.status && transaction.status !== "SUCCESS") {
+      const hint = (transaction.messages ?? [])
+        .map((entry) => entry.text)
+        .filter(Boolean)
+        .join(" ");
+      return fail(
+        byIndex.size,
+        packedParcels.length,
+        index,
+        hint || `Shippo could not purchase that label (${transaction.status}).`,
+      );
+    }
+    if (!trackingNumber) {
+      return fail(
+        byIndex.size,
+        packedParcels.length,
+        index,
+        "Shippo did not return a tracking number. The order was not dispatched.",
+      );
+    }
+
+    const cost = poundsToPence(chosen.rate.amount);
+    if (cost == null) {
+      return fail(
+        byIndex.size,
+        packedParcels.length,
+        index,
+        "Shippo returned an unreadable label cost.",
+      );
+    }
+
+    const qr =
+      typeof transaction.qr_code_url === "string" && transaction.qr_code_url.trim()
+        ? transaction.qr_code_url.trim()
+        : null;
+
+    const { data: inserted, error: insertError } = await params.supabase
+      .from("order_shipments")
+      .insert({
+        order_id: params.orderId,
+        business_id: order.business_id,
+        parcel_index: index,
+        size_class: parcel.size,
+        weight_grams: parcel.weightGrams,
+        carrier: chosen.rate.carrier,
+        service: chosen.rate.service || "Service",
+        label_cost_pence: cost,
+        tracking_number: trackingNumber,
+        label_url: labelUrl,
+        qr_code_url: qr,
+        shippo_shipment_id: shipment.object_id ?? null,
+        shippo_transaction_id: transaction.object_id ?? null,
+      })
+      .select(SHIPMENT_SELECT)
+      .maybeSingle();
+    if (insertError) {
+      if (/duplicate|unique/i.test(insertError.message)) {
+        const again = await loadShipments(params.supabase, params.orderId);
+        if (again.ok) {
+          for (const row of again.rows) byIndex.set(row.parcel_index, row);
+          if (byIndex.has(index)) continue;
+        }
+      }
+      return fail(byIndex.size, packedParcels.length, index, insertError.message);
+    }
+    if (!inserted) {
+      return fail(
+        byIndex.size,
+        packedParcels.length,
+        index,
+        "Could not store the parcel shipment.",
+      );
+    }
+    byIndex.set(index, inserted as OrderShipmentRow);
+  }
+
+  const shipments = packedParcels.map((_, index) => byIndex.get(index)).filter(
+    (row): row is OrderShipmentRow => Boolean(row),
+  );
+  if (shipments.length !== packedParcels.length) {
+    return fail(
+      shipments.length,
+      packedParcels.length,
+      shipments.length,
+      "Not every parcel has a shipment.",
+    );
+  }
+
+  const first = shipments[0]!;
+  try {
+    const outcome = await dispatchOrder(params.supabase, params.orderId, {
+      trackingNumber: first.tracking_number,
+      carrier: first.carrier,
+      labelUrl: first.label_url,
+      shippoShipmentId: first.shippo_shipment_id,
+      shippoTransactionId: first.shippo_transaction_id,
+    });
+    if (outcome.action === "invalid_status") {
+      return fail(
+        shipments.length,
+        packedParcels.length,
+        packedParcels.length - 1,
+        `Cannot dispatch order in status ${outcome.status}.`,
+      );
+    }
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return fail(
+      shipments.length,
+      packedParcels.length,
+      packedParcels.length - 1,
+      reason,
+    );
+  }
+
+  return { ok: true, shipments, dispatched: true };
+}

@@ -126,6 +126,7 @@ function buildDispatchMessage(
   trackingNumber?: string,
   carrier?: string,
   lang?: string | null,
+  parcels?: Array<{ carrier: string; trackingNumber: string }>,
 ): string {
   const lines = [
     t("dispatch.dispatched", lang, { orderRef }),
@@ -134,9 +135,22 @@ function buildDispatchMessage(
   ];
 
   lines.push("");
-  if (carrier) lines.push(t("dispatch.carrier", lang, { carrier }));
-  if (trackingNumber) {
-    lines.push(t("dispatch.tracking", lang, { trackingNumber }));
+  if (parcels && parcels.length > 1) {
+    parcels.forEach((parcel, index) => {
+      lines.push(
+        t("dispatch.parcel_tracking", lang, {
+          index: index + 1,
+          total: parcels.length,
+          carrier: parcel.carrier,
+          trackingNumber: parcel.trackingNumber,
+        }),
+      );
+    });
+  } else {
+    if (carrier) lines.push(t("dispatch.carrier", lang, { carrier }));
+    if (trackingNumber) {
+      lines.push(t("dispatch.tracking", lang, { trackingNumber }));
+    }
   }
   lines.push(
     t("dispatch.track_order", lang, { url: orderTrackingUrl(orderRef) }),
@@ -144,6 +158,24 @@ function buildDispatchMessage(
   lines.push("", t("dispatch.on_its_way", lang));
 
   return lines.join("\n");
+}
+
+async function loadDispatchParcels(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<Array<{ carrier: string; trackingNumber: string }>> {
+  const { data, error } = await supabase
+    .from("order_shipments")
+    .select("parcel_index, carrier, tracking_number")
+    .eq("order_id", orderId)
+    .order("parcel_index", { ascending: true });
+  if (error || !data?.length) return [];
+  return data
+    .map((row) => ({
+      carrier: String(row.carrier ?? "").trim() || "Carrier",
+      trackingNumber: String(row.tracking_number ?? "").trim(),
+    }))
+    .filter((row) => row.trackingNumber);
 }
 
 export function buildDeliverMessage(
@@ -267,12 +299,14 @@ export async function dispatchOrder(
 
   const itemLines = await formatItemLines(supabase, orderId);
   const lang = await customerLang(row.customer_id);
+  const parcels = await loadDispatchParcels(supabase, orderId);
   const message = buildDispatchMessage(
     row.order_ref,
     itemLines,
     trackingNumber,
     carrier || undefined,
     lang,
+    parcels,
   );
   let outboundMessageId = "";
   try {
