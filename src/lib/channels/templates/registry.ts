@@ -20,6 +20,8 @@ export type TemplateKey =
   | "seller_refund_failed"
   | "seller_low_stock"
   | "seller_needs_attention"
+  | "seller_labels_bought"
+  | "seller_labels_attention"
   | "seller_delivery_issue"
   | "seller_dispute_opened"
   | "seller_dispute_closed"
@@ -188,6 +190,37 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "A buyer ({{1}}) needs your attention on order {{2}}. Open your Jelillow inbox to reply.",
       fr: "Un acheteur ({{1}}) a besoin de votre attention concernant la commande {{2}}. Ouvrez votre boîte de réception Jelillow pour répondre.",
+    },
+  },
+  {
+    key: "seller_labels_bought",
+    category: "utility",
+    variables: [
+      { name: "orderCount", sample: "2" },
+      { name: "parcelCount", sample: "3" },
+      {
+        name: "url",
+        sample: "https://jelillow.com/dashboard/orders?status=to_pack",
+      },
+    ],
+    bodies: {
+      en: "Shipping labels were bought for {{1}} orders covering {{2}} parcels. Print them from your Jelillow dashboard at {{3}}. Thank you.",
+      fr: "Les étiquettes d'expédition ont été achetées pour {{1}} commandes couvrant {{2}} colis. Imprimez-les depuis votre tableau de bord Jelillow sur {{3}}. Merci.",
+    },
+  },
+  {
+    key: "seller_labels_attention",
+    category: "utility",
+    variables: [
+      { name: "orderCount", sample: "1" },
+      {
+        name: "url",
+        sample: "https://jelillow.com/dashboard/orders?status=to_pack",
+      },
+    ],
+    bodies: {
+      en: "Automatic label buying needs your attention on {{1}} orders. Open your Jelillow dashboard at {{2}} to review them.",
+      fr: "L'achat automatique d'étiquettes demande votre attention pour {{1}} commandes. Ouvrez votre tableau de bord Jelillow sur {{2}} pour les vérifier.",
     },
   },
   {

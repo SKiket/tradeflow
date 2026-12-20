@@ -5,8 +5,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import {
+  autoLabelFailureReason,
+  autoLabelNotifyAttempts,
+  formatAutoLabelFailure,
   autoLabelFailureCode,
   isPermanentAutoLabelFailure,
+  MAX_AUTO_LABEL_NOTIFY_ATTEMPTS,
 } from "@/lib/orders/auto-label-failure";
 import { shouldAutoBuyNow } from "@/lib/orders/auto-label-schedule";
 import {
@@ -47,6 +51,15 @@ type OrderRow = {
 
 function ordersPageUrl(): string {
   return `${publicAppOrigin()}/dashboard/orders?status=to_pack`;
+}
+
+function canRetryNotify(order: OrderRow): boolean {
+  if (order.label_auto_notified_at) return false;
+  if (!autoLabelFailureReason(order.label_auto_failure)) return false;
+  return (
+    autoLabelNotifyAttempts(order.label_auto_failure) <
+    MAX_AUTO_LABEL_NOTIFY_ATTEMPTS
+  );
 }
 
 export async function runAutoLabels(
@@ -117,6 +130,18 @@ export async function runAutoLabels(
 
     for (let index = 0; index < pending.length; index += 1) {
       const order = pending[index]!;
+      const storedReason = autoLabelFailureReason(order.label_auto_failure);
+      if (isPermanentAutoLabelFailure(storedReason)) {
+        if (canRetryNotify(order) && storedReason) {
+          attention.push({
+            orderRef: order.order_ref,
+            orderId: order.id,
+            reason: storedReason,
+          });
+        }
+        continue;
+      }
+
       if (
         Date.now() - started >= timeBudgetMs ||
         counts.ordersTried >= maxOrders
@@ -149,9 +174,14 @@ export async function runAutoLabels(
           bought: result.bought,
           total: result.total || (packed.ok ? packed.parcels.length : 0),
         });
+        const previousReason = autoLabelFailureReason(order.label_auto_failure);
+        const attempts =
+          previousReason === code
+            ? autoLabelNotifyAttempts(order.label_auto_failure)
+            : 0;
         const { error: failError } = await admin
           .from("orders")
-          .update({ label_auto_failure: code })
+          .update({ label_auto_failure: formatAutoLabelFailure(code, attempts) })
           .eq("id", order.id);
         if (failError) {
           console.warn("[auto-labels] could not store failure", {
@@ -161,9 +191,11 @@ export async function runAutoLabels(
         }
         counts.failures += 1;
         const alreadyTold =
-          Boolean(order.label_auto_notified_at) &&
-          order.label_auto_failure === code;
-        if (!alreadyTold) {
+          Boolean(order.label_auto_notified_at) && previousReason === code;
+        if (
+          !alreadyTold &&
+          attempts < MAX_AUTO_LABEL_NOTIFY_ATTEMPTS
+        ) {
           attention.push({
             orderRef: order.order_ref,
             orderId: order.id,
@@ -183,7 +215,7 @@ export async function runAutoLabels(
       try {
         const rawLang = await getBusinessSellerLanguage(admin, shop.id);
         const lang: LabelLang = resolvePackLang(rawLang);
-        await notifySellerOfAutoLabels({
+        const notified = await notifySellerOfAutoLabels({
           businessId: shop.id,
           lang,
           boughtOrders,
@@ -193,24 +225,65 @@ export async function runAutoLabels(
           supabase: admin,
         });
         if (attention.length) {
-          await admin
-            .from("orders")
-            .update({ label_auto_notified_at: new Date().toISOString() })
-            .in(
-              "id",
-              attention.map((row) => row.orderId),
-            );
+          if (notified.ok) {
+            await admin
+              .from("orders")
+              .update({ label_auto_notified_at: new Date().toISOString() })
+              .in(
+                "id",
+                attention.map((row) => row.orderId),
+              );
+          } else {
+            await bumpNotifyAttempts(admin, attention.map((row) => row.orderId));
+          }
         }
       } catch (err) {
         console.error("[auto-labels] seller notify failed", {
           businessId: shop.id,
           error: err instanceof Error ? err.message : String(err),
         });
+        if (attention.length) {
+          await bumpNotifyAttempts(admin, attention.map((row) => row.orderId));
+        }
       }
     }
   }
 
   return counts;
+}
+
+async function bumpNotifyAttempts(
+  admin: SupabaseClient,
+  orderIds: string[],
+): Promise<void> {
+  if (!orderIds.length) return;
+  const { data, error } = await admin
+    .from("orders")
+    .select("id, label_auto_failure")
+    .in("id", orderIds);
+  if (error) {
+    console.warn("[auto-labels] could not read notify attempts", error.message);
+    return;
+  }
+  for (const row of data ?? []) {
+    const stored = (row.label_auto_failure as string | null) ?? null;
+    const reason = autoLabelFailureReason(stored);
+    if (!reason) continue;
+    const next = Math.min(
+      MAX_AUTO_LABEL_NOTIFY_ATTEMPTS,
+      autoLabelNotifyAttempts(stored) + 1,
+    );
+    const { error: updateError } = await admin
+      .from("orders")
+      .update({ label_auto_failure: formatAutoLabelFailure(reason, next) })
+      .eq("id", row.id as string);
+    if (updateError) {
+      console.warn("[auto-labels] could not store notify attempts", {
+        orderId: row.id,
+        error: updateError.message,
+      });
+    }
+  }
 }
 
 async function listPendingOrders(
@@ -231,9 +304,10 @@ async function listPendingOrders(
   if (error) {
     throw new Error(`auto-labels order lookup failed: ${error.message}`);
   }
-  return ((data ?? []) as OrderRow[]).filter(
-    (order) => !isPermanentAutoLabelFailure(order.label_auto_failure),
-  );
+  return ((data ?? []) as OrderRow[]).filter((order) => {
+    if (!isPermanentAutoLabelFailure(order.label_auto_failure)) return true;
+    return canRetryNotify(order);
+  });
 }
 
 export function autoLabelsAttentionLine(
@@ -242,10 +316,11 @@ export function autoLabelsAttentionLine(
   lang: LabelLang,
   dashboardUrl: string,
 ): string {
+  const mappedReason = autoLabelFailureReason(reason) ?? reason;
   const mapped = sellerLabelFailure({
-    reason,
-    bought: reason === "partial" ? 1 : 0,
-    total: reason === "partial" ? 2 : 0,
+    reason: mappedReason,
+    bought: mappedReason === "partial" ? 1 : 0,
+    total: mappedReason === "partial" ? 2 : 0,
     lang,
   });
   return `${orderRef}: ${mapped.message} ${dashboardUrl}`;

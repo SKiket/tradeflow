@@ -187,9 +187,45 @@ async function loadOrder(orderId: string) {
   return data;
 }
 
+async function snapshotHeartbeat(job: string) {
+  const { data, error } = await admin
+    .from("cron_heartbeats")
+    .select("*")
+    .eq("job_name", job)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as Record<string, unknown> | null) ?? null;
+}
+
+async function restoreHeartbeat(
+  job: string,
+  snap: Record<string, unknown> | null,
+) {
+  if (!snap) {
+    await admin.from("cron_heartbeats").delete().eq("job_name", job);
+    return;
+  }
+  const { error } = await admin.from("cron_heartbeats").upsert(
+    {
+      job_name: snap.job_name,
+      last_started_at: snap.last_started_at ?? null,
+      last_success_at: snap.last_success_at ?? null,
+      last_status: snap.last_status ?? null,
+      last_error_summary: snap.last_error_summary ?? null,
+      consecutive_failures: snap.consecutive_failures ?? null,
+      updated_at: snap.updated_at ?? null,
+      last_run_summary: snap.last_run_summary ?? null,
+    },
+    { onConflict: "job_name" },
+  );
+  if (error) throw error;
+}
+
 async function main() {
   const started = Date.now();
   let shop: Shop | null = null;
+  let heartbeatBefore: Record<string, unknown> | null = null;
+  let heartbeatCaptured = false;
   const twilioCalls: Array<Record<string, unknown>> = [];
   setTwilioPosterForTests(async (payload) => {
     twilioCalls.push(payload as Record<string, unknown>);
@@ -198,6 +234,8 @@ async function main() {
   clearLastTwilioRequest();
 
   try {
+    heartbeatBefore = await snapshotHeartbeat("shippo-poll");
+    heartbeatCaptured = true;
     shop = await createShop();
     console.log(`Shop ${shop.business.slug}`);
 
@@ -450,6 +488,16 @@ async function main() {
       }
     }
   } finally {
+    if (heartbeatCaptured) {
+      try {
+        await restoreHeartbeat("shippo-poll", heartbeatBefore);
+      } catch (e) {
+        console.error(
+          "heartbeat restore failed",
+          e instanceof Error ? e.message : e,
+        );
+      }
+    }
     if (shop) {
       await deleteShop(shop);
       console.log(`cleaned up ${shop.business.slug}`);

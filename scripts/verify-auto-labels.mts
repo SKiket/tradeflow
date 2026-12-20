@@ -19,6 +19,7 @@ import { shouldAutoBuyNow } from "../src/lib/orders/auto-label-schedule.ts";
 import { buyOrderLabels } from "../src/lib/orders/buy-order-labels.ts";
 import { packOrder, unpackOrder } from "../src/lib/orders/pack-order.ts";
 import { purchaseLabel } from "../src/lib/shippo/client.ts";
+import { notifySellerOfAutoLabels } from "../src/lib/support/notify-seller.ts";
 import { createAdminClient } from "../src/lib/supabase/admin.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -364,10 +365,113 @@ function check(name: string, ok: boolean, detail = "") {
   else fail(name, detail);
 }
 
+const HEARTBEAT_COLS = [
+  "last_started_at",
+  "last_success_at",
+  "last_status",
+  "last_error_summary",
+  "consecutive_failures",
+  "updated_at",
+  "last_run_summary",
+] as const;
+
+type HeartbeatSnap = Record<string, unknown> | null;
+
+async function snapshotHeartbeat(job: string): Promise<HeartbeatSnap> {
+  const { data, error } = await admin
+    .from("cron_heartbeats")
+    .select("*")
+    .eq("job_name", job)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as Record<string, unknown> | null) ?? null;
+}
+
+async function restoreHeartbeat(job: string, snap: HeartbeatSnap) {
+  if (!snap) {
+    await admin.from("cron_heartbeats").delete().eq("job_name", job);
+    return;
+  }
+  const { error } = await admin.from("cron_heartbeats").upsert(
+    {
+      job_name: snap.job_name,
+      last_started_at: snap.last_started_at ?? null,
+      last_success_at: snap.last_success_at ?? null,
+      last_status: snap.last_status ?? null,
+      last_error_summary: snap.last_error_summary ?? null,
+      consecutive_failures: snap.consecutive_failures ?? null,
+      updated_at: snap.updated_at ?? null,
+      last_run_summary: snap.last_run_summary ?? null,
+    },
+    { onConflict: "job_name" },
+  );
+  if (error) throw error;
+}
+
+function heartbeatMatches(before: HeartbeatSnap, after: HeartbeatSnap): boolean {
+  if (!before && !after) return true;
+  if (!before || !after) return false;
+  return HEARTBEAT_COLS.every(
+    (col) => String(before[col] ?? "") === String(after[col] ?? ""),
+  );
+}
+
+async function openSellerWindow(shop: Shop) {
+  const now = new Date().toISOString();
+  const { data } = await admin
+    .from("customers")
+    .select("id")
+    .eq("business_id", shop.businessId)
+    .eq("phone_e164", shop.sellerPhone)
+    .maybeSingle();
+  if (data?.id) {
+    const { error } = await admin
+      .from("customers")
+      .update({ last_customer_message_at: now })
+      .eq("id", data.id);
+    if (error) throw error;
+    return;
+  }
+  const { error } = await admin.from("customers").insert({
+    business_id: shop.businessId,
+    phone_e164: shop.sellerPhone,
+    name: "Auto Label Seller",
+    preferred_language: "en",
+    last_customer_message_at: now,
+  });
+  if (error) throw error;
+}
+
+async function sellerTemplateKeys(shop: Shop): Promise<string[]> {
+  const { data: customer } = await admin
+    .from("customers")
+    .select("id")
+    .eq("business_id", shop.businessId)
+    .eq("phone_e164", shop.sellerPhone)
+    .maybeSingle();
+  if (!customer) return [];
+  const { data } = await admin
+    .from("messages")
+    .select("template_key, raw_payload, normalised_text")
+    .eq("customer_id", customer.id)
+    .eq("direction", "outbound");
+  return (data ?? []).map((row) => {
+    const payload = row.raw_payload as { template?: { key?: string }; template_key?: string } | null;
+    return [
+      String(row.template_key ?? ""),
+      String(payload?.template_key ?? ""),
+      String(payload?.template?.key ?? ""),
+      String(row.normalised_text ?? ""),
+    ].join("|");
+  });
+}
+
 async function main() {
   const started = Date.now();
   const shops: Shop[] = [];
   let exitCode = 1;
+  let heartbeatBefore: HeartbeatSnap = null;
+  let heartbeatCaptured = false;
 
   try {
     check(
@@ -446,6 +550,9 @@ async function main() {
         }) === false,
     );
 
+    heartbeatBefore = await snapshotHeartbeat("auto-labels");
+    heartbeatCaptured = true;
+
     {
       const missing = await autoLabelsPost(
         new NextRequest("http://localhost/api/cron/auto-labels", {
@@ -475,7 +582,11 @@ async function main() {
       const shopA = await createShop("a");
       const shopB = await createShop("b");
       const shopC = await createShop("c");
-      shops.push(shopA, shopB, shopC);
+      const shopD = await createShop("d");
+      shops.push(shopA, shopB, shopC, shopD);
+      await openSellerWindow(shopA);
+      await openSellerWindow(shopB);
+      await openSellerWindow(shopC);
       const clientA = await signIn(shopA);
       const customerA = await createCustomer(shopA.businessId);
       const customerB = await createCustomer(shopB.businessId);
@@ -699,6 +810,11 @@ async function main() {
           failRun.failures === 1,
         JSON.stringify({ failRow, failTold: failTold.length, failRun }),
       );
+      check(
+        "success sets label_auto_notified_at",
+        Boolean(failRow?.label_auto_notified_at),
+        String(failRow?.label_auto_notified_at),
+      );
       const failAgain = await runAutoLabels(admin, {
         now: nextHour,
         businessIds: [shopC.businessId],
@@ -851,27 +967,125 @@ async function main() {
         JSON.stringify(mixed),
       );
 
+      const customerD = await createCustomer(shopD.businessId);
+      const catalogD = await createCatalog(shopD.businessId);
+      const retryOrder = await createOrder(
+        shopD.businessId,
+        customerD,
+        catalogD.variantId,
+        true,
+      );
+      const retryNow = [
+        windowNow,
+        nextHour,
+        new Date("2026-07-15T17:00:00.000Z"),
+        new Date("2026-07-15T18:00:00.000Z"),
+      ];
+      const retryFails: Array<{
+        notified: string | null;
+        failure: string | null;
+        told: number;
+      }> = [];
+      for (const at of retryNow) {
+        await runAutoLabels(admin, {
+          now: at,
+          businessIds: [shopD.businessId],
+          deps: {
+            chooseRate: () => ({ ok: false, reason: "label_cost_too_high" }),
+          },
+        });
+        const row = await readOrder(retryOrder.id as string);
+        retryFails.push({
+          notified: (row?.label_auto_notified_at as string | null) ?? null,
+          failure: (row?.label_auto_failure as string | null) ?? null,
+          told: (await sellerTexts(shopD)).length,
+        });
+      }
+      check(
+        "notify failure leaves label_auto_notified_at null and retries up to 3 attempts then stops",
+        retryFails[0]?.notified == null &&
+          retryFails[0]?.failure === "label_cost_too_high#1" &&
+          retryFails[1]?.notified == null &&
+          retryFails[1]?.failure === "label_cost_too_high#2" &&
+          retryFails[2]?.notified == null &&
+          retryFails[2]?.failure === "label_cost_too_high#3" &&
+          retryFails[3]?.notified == null &&
+          retryFails[3]?.failure === "label_cost_too_high#3" &&
+          retryFails.every((row) => row.told === 0),
+        JSON.stringify(retryFails),
+      );
+
+      const outsideNotify = await notifySellerOfAutoLabels({
+        businessId: shopD.businessId,
+        lang: "en",
+        boughtOrders: 1,
+        boughtParcels: 1,
+        attention: [],
+        dashboardUrl: "https://jelillow.com/dashboard/orders?status=to_pack",
+        supabase: admin,
+      });
+      const keys = (
+        await Promise.all(shops.map((shop) => sellerTemplateKeys(shop)))
+      ).flat();
+      const usedWrong = keys.some((row) =>
+        row.includes("seller_needs_attention"),
+      );
+      check(
+        "wrong seller_needs_attention template is never used",
+        outsideNotify.ok === false &&
+          outsideNotify.reason === "outside_window_or_failed" &&
+          !usedWrong,
+        JSON.stringify({ outsideNotify, usedWrong, keys }),
+      );
+
       void ids;
     }
-
-    const passed = results.filter((r) => r.ok).length;
-    const failed = results.filter((r) => !r.ok).length;
-    console.log(
-      `\nAssertions: ${passed} passed, ${failed} failed (${results.length} total)`,
-    );
-    if (skipped.length) console.log(`Skipped: ${skipped.join("; ")}`);
-    console.log(`Elapsed: ${((Date.now() - started) / 1000).toFixed(1)}s`);
-    exitCode = failed === 0 ? 0 : 1;
   } catch (err) {
     console.error("verify-auto-labels crashed:", err);
     exitCode = 1;
   } finally {
+    if (heartbeatCaptured) {
+      try {
+        await restoreHeartbeat("auto-labels", heartbeatBefore);
+      } catch (e) {
+        console.error(
+          "heartbeat restore failed",
+          e instanceof Error ? e.message : e,
+        );
+      }
+    }
     for (const shop of shops) {
       await deleteShop(shop).catch((e) =>
         console.error("cleanup failed", e instanceof Error ? e.message : e),
       );
     }
   }
+
+  if (heartbeatCaptured) {
+    try {
+      const heartbeatAfter = await snapshotHeartbeat("auto-labels");
+      check(
+        "heartbeat row restored after the run",
+        heartbeatMatches(heartbeatBefore, heartbeatAfter),
+        JSON.stringify({ before: heartbeatBefore, after: heartbeatAfter }),
+      );
+    } catch (e) {
+      fail(
+        "heartbeat row restored after the run",
+        e instanceof Error ? e.message : String(e),
+      );
+    }
+  }
+
+  const passed = results.filter((r) => r.ok).length;
+  const failed = results.filter((r) => !r.ok).length;
+  console.log(
+    `\nAssertions: ${passed} passed, ${failed} failed (${results.length} total)`,
+  );
+  if (skipped.length) console.log(`Skipped: ${skipped.join("; ")}`);
+  console.log(`Elapsed: ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  if (failed === 0 && exitCode !== 1) exitCode = 0;
+  else exitCode = 1;
 
   if (Date.now() - started > 120_000) {
     console.error("Exceeded 120s cap");

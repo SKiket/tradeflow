@@ -1,7 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
+import { isInServiceWindow } from "@/lib/channels/service-window";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
+import {
+  isTemplatesEnabled,
+  lookupApprovedTemplate,
+} from "@/lib/channels/templates/lookup";
+import type { TemplateKey } from "@/lib/channels/templates/registry";
+import { autoLabelFailureReason } from "@/lib/orders/auto-label-failure";
 import { sellerLabelFailure } from "@/lib/orders/label-copy";
 import { publicAppOrigin } from "@/lib/storefront/url";
 
@@ -11,6 +18,7 @@ export interface SellerNotifyResult {
   messageId?: string;
   error?: string;
   text?: string;
+  reason?: string;
 }
 
 /**
@@ -278,9 +286,17 @@ export async function notifySellerOfDeliveryIssue(params: {
   });
 }
 
+const AUTO_LABEL_NOTIFY_FAIL = {
+  attempted: false,
+  ok: false,
+  reason: "outside_window_or_failed",
+} as const;
+
 /**
  * WhatsApp the seller after automatic label buying.
- * Uses the existing seller_needs_attention template outside the 24h window.
+ * Inside the 24h window: free-form EN/FR. Outside the window: only the
+ * dedicated label templates, and only once they are approved. Never uses
+ * seller_needs_attention.
  */
 export async function notifySellerOfAutoLabels(params: {
   businessId: string;
@@ -301,10 +317,11 @@ export async function notifySellerOfAutoLabels(params: {
   }
   if (params.attention.length) {
     const bits = params.attention.map((row) => {
+      const reason = autoLabelFailureReason(row.reason) ?? row.reason;
       const mapped = sellerLabelFailure({
-        reason: row.reason,
-        bought: row.reason === "partial" ? 1 : 0,
-        total: row.reason === "partial" ? 2 : 0,
+        reason,
+        bought: reason === "partial" ? 1 : 0,
+        total: reason === "partial" ? 2 : 0,
         lang: params.lang,
       });
       const orderUrl = `${publicAppOrigin()}/dashboard/orders/${row.orderId}`;
@@ -317,19 +334,119 @@ export async function notifySellerOfAutoLabels(params: {
     );
   }
   const text = lines.join("\n");
-  return notifySeller({
-    businessId: params.businessId,
-    text,
-    supabase: params.supabase,
-    label: "seller auto labels",
-    template: {
-      key: "seller_needs_attention",
-      variables: {
-        buyer: "labels",
-        ref: "auto-buy",
-      },
-    },
+
+  const { data: business, error } = await params.supabase
+    .from("businesses")
+    .select("seller_whatsapp_phone_e164")
+    .eq("id", params.businessId)
+    .maybeSingle();
+  if (error) {
+    return {
+      attempted: true,
+      ok: false,
+      error: error.message,
+      reason: "outside_window_or_failed",
+      text,
+    };
+  }
+  const sellerPhone = business?.seller_whatsapp_phone_e164?.trim();
+  if (!sellerPhone) {
+    return {
+      attempted: false,
+      ok: false,
+      error: "no_seller_whatsapp_phone_e164",
+      reason: "outside_window_or_failed",
+      text,
+    };
+  }
+
+  const { data: customer } = await params.supabase
+    .from("customers")
+    .select("last_customer_message_at")
+    .eq("business_id", params.businessId)
+    .eq("phone_e164", sellerPhone)
+    .maybeSingle();
+  const inWindow = isInServiceWindow({
+    last_customer_message_at:
+      (customer?.last_customer_message_at as string | null) ?? null,
   });
+
+  if (inWindow) {
+    const sent = await notifySeller({
+      businessId: params.businessId,
+      text,
+      supabase: params.supabase,
+      label: "seller auto labels",
+    });
+    if (sent.ok) return sent;
+    return { ...sent, ok: false, reason: "outside_window_or_failed" };
+  }
+
+  if (!isTemplatesEnabled()) {
+    return { ...AUTO_LABEL_NOTIFY_FAIL, text };
+  }
+
+  const pending: Array<{
+    key: TemplateKey;
+    variables: Record<string, string>;
+    text: string;
+  }> = [];
+  if (params.boughtOrders > 0) {
+    const approved = await lookupApprovedTemplate({
+      supabase: params.supabase,
+      key: "seller_labels_bought",
+      language: params.lang,
+      businessId: params.businessId,
+    });
+    if (!approved) return { ...AUTO_LABEL_NOTIFY_FAIL, text };
+    pending.push({
+      key: "seller_labels_bought",
+      variables: {
+        orderCount: String(params.boughtOrders),
+        parcelCount: String(params.boughtParcels),
+        url: params.dashboardUrl,
+      },
+      text:
+        params.lang === "fr"
+          ? `Les étiquettes d'expédition ont été achetées pour ${params.boughtOrders} commandes couvrant ${params.boughtParcels} colis. Imprimez-les depuis votre tableau de bord Jelillow sur ${params.dashboardUrl}. Merci.`
+          : `Shipping labels were bought for ${params.boughtOrders} orders covering ${params.boughtParcels} parcels. Print them from your Jelillow dashboard at ${params.dashboardUrl}. Thank you.`,
+    });
+  }
+  if (params.attention.length) {
+    const approved = await lookupApprovedTemplate({
+      supabase: params.supabase,
+      key: "seller_labels_attention",
+      language: params.lang,
+      businessId: params.businessId,
+    });
+    if (!approved) return { ...AUTO_LABEL_NOTIFY_FAIL, text };
+    pending.push({
+      key: "seller_labels_attention",
+      variables: {
+        orderCount: String(params.attention.length),
+        url: params.dashboardUrl,
+      },
+      text:
+        params.lang === "fr"
+          ? `L'achat automatique d'étiquettes demande votre attention pour ${params.attention.length} commandes. Ouvrez votre tableau de bord Jelillow sur ${params.dashboardUrl} pour les vérifier.`
+          : `Automatic label buying needs your attention on ${params.attention.length} orders. Open your Jelillow dashboard at ${params.dashboardUrl} to review them.`,
+    });
+  }
+
+  let last: SellerNotifyResult = { ...AUTO_LABEL_NOTIFY_FAIL, text };
+  for (const item of pending) {
+    last = await notifySeller({
+      businessId: params.businessId,
+      text: item.text,
+      supabase: params.supabase,
+      label: "seller auto labels",
+      template: { key: item.key, variables: item.variables },
+    });
+    if (!last.ok) {
+      return { ...last, ok: false, reason: "outside_window_or_failed" };
+    }
+  }
+  return last;
 }
 
 /**

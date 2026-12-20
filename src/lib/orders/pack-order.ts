@@ -4,7 +4,10 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { clearAutoLabelFailure } from "@/lib/orders/auto-label-failure";
+import {
+  autoLabelFailureReason,
+  clearAutoLabelFailure,
+} from "@/lib/orders/auto-label-failure";
 import { londonClock } from "@/lib/orders/delivery-estimate";
 import { SIZE_CLASSES, type SizeClass } from "@/lib/orders/delivery-rates";
 import { parseStoredParcels } from "@/lib/orders/parcel-packing";
@@ -495,7 +498,7 @@ export async function listToPackOrders(
         itemsSummary: summaries.get(row.id as string) ?? "—",
         labelAutoFailure:
           typeof row.label_auto_failure === "string"
-            ? row.label_auto_failure
+            ? autoLabelFailureReason(row.label_auto_failure)
             : null,
       };
     }),

@@ -31,12 +31,39 @@ export function autoLabelFailureCode(params: {
   return "other";
 }
 
+const ATTEMPT_SUFFIX = /#(\d+)$/;
+
+export const MAX_AUTO_LABEL_NOTIFY_ATTEMPTS = 3;
+
+export function autoLabelFailureReason(
+  stored: string | null | undefined,
+): string | null {
+  if (typeof stored !== "string" || !stored.trim()) return null;
+  return stored.replace(ATTEMPT_SUFFIX, "");
+}
+
+export function autoLabelNotifyAttempts(
+  stored: string | null | undefined,
+): number {
+  if (typeof stored !== "string") return 0;
+  const match = stored.match(ATTEMPT_SUFFIX);
+  if (!match) return 0;
+  const n = Number.parseInt(match[1] ?? "0", 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+export function formatAutoLabelFailure(code: string, attempts: number): string {
+  const reason = autoLabelFailureReason(code) ?? code;
+  return attempts > 0 ? `${reason}#${attempts}` : reason;
+}
+
 export function isPermanentAutoLabelFailure(
   code: string | null | undefined,
 ): boolean {
+  const reason = autoLabelFailureReason(code);
   return (
-    typeof code === "string" &&
-    (PERMANENT_AUTO_LABEL_FAILURES as readonly string[]).includes(code)
+    typeof reason === "string" &&
+    (PERMANENT_AUTO_LABEL_FAILURES as readonly string[]).includes(reason)
   );
 }
 
