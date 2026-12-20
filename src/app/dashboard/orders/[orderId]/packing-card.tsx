@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SIZE_CLASSES, type SizeClass } from "@/lib/orders/delivery-rates";
+import { labelCopy } from "@/lib/orders/label-copy";
 import {
   packCopy,
   type PackLang,
@@ -93,6 +94,7 @@ export function PackingCard({
   packedOnLabel: string | null;
 }) {
   const copy = packCopy(lang);
+  const labels = labelCopy(lang);
   const router = useRouter();
   const packed = Boolean(packedAt);
   const [drafts, setDrafts] = useState<DraftParcel[]>(() =>
@@ -100,6 +102,8 @@ export function PackingCard({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(false);
+  const [manualDispatch, setManualDispatch] = useState(false);
 
   const parsed = useMemo(() => parseDraft(drafts), [drafts]);
   const exceeds =
@@ -117,6 +121,40 @@ export function PackingCard({
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function buyLabels() {
+    setBusy(true);
+    setError(null);
+    setRetry(false);
+    setManualDispatch(false);
+    try {
+      const response = await fetch(`/api/orders/${orderId}/labels`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept-Language": lang,
+        },
+        body: JSON.stringify({}),
+      });
+      const json = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        message?: string;
+        reason?: string;
+        retry?: boolean;
+        manualDispatch?: boolean;
+      };
+      if (!response.ok || json.ok === false) {
+        setRetry(Boolean(json.retry));
+        setManualDispatch(Boolean(json.manualDispatch));
+        throw new Error(json.message?.trim() || json.reason?.trim() || labels.genericFail);
+      }
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : labels.genericFail);
     } finally {
       setBusy(false);
     }
@@ -163,14 +201,23 @@ export function PackingCard({
               {copy.biggerNote}
             </p>
           ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void undo()}
-          >
-            {copy.undo}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void buyLabels()}
+            >
+              {labels.buyLabels}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void undo()}
+            >
+              {copy.undo}
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="space-y-3">
@@ -269,7 +316,24 @@ export function PackingCard({
 
       {error ? (
         <p className="text-sm text-tradeflow-status-danger-text" role="alert">
-          {error}
+          {error}{" "}
+          {retry ? (
+            <button
+              type="button"
+              className="font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline"
+              onClick={() => void buyLabels()}
+            >
+              {labels.retry}
+            </button>
+          ) : null}
+          {manualDispatch ? (
+            <a
+              href="#dispatch"
+              className="font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline"
+            >
+              {labels.chooseCourier}
+            </a>
+          ) : null}
         </p>
       ) : null}
     </section>

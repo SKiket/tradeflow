@@ -12,7 +12,7 @@ import { fetchSellerAttention } from "@/lib/dashboard/seller-attention";
 import { resolveAttentionLang } from "@/lib/dashboard/seller-attention-copy";
 import { unwrapRelation } from "@/lib/orders/display";
 import { resolvePackLang } from "@/lib/orders/pack-copy";
-import { listToPackOrders } from "@/lib/orders/pack-order";
+import { listReadyToBuyOrders, listToPackOrders } from "@/lib/orders/pack-order";
 
 import { PerformanceHomeLink } from "../performance-home-link";
 import { ShareHomeLink } from "../share-home-link";
@@ -53,25 +53,30 @@ export default async function OrdersPage({
       .order("created_at", { ascending: false });
   }
 
-  const [attention, sellerLang, paidFacts, toPackResult] = await Promise.all([
-    fetchSellerAttention(supabase, {
-      id: business.id,
-      stripe_connected_account_id:
-        (business.stripe_connected_account_id as string | null) ?? null,
-      stripe_charges_enabled:
-        (business.stripe_charges_enabled as boolean | null) ?? null,
-      stripe_transfers_capability_active:
-        (business.stripe_transfers_capability_active as boolean | null) ?? null,
-    }),
-    getBusinessSellerLanguage(supabase, businessId),
-    fetchPaidOrderFacts(supabase, businessId),
-    listToPackOrders(supabase, businessId),
-  ]);
+  const [attention, sellerLang, paidFacts, toPackResult, readyResult, labelRows] =
+    await Promise.all([
+      fetchSellerAttention(supabase, {
+        id: business.id,
+        stripe_connected_account_id:
+          (business.stripe_connected_account_id as string | null) ?? null,
+        stripe_charges_enabled:
+          (business.stripe_charges_enabled as boolean | null) ?? null,
+        stripe_transfers_capability_active:
+          (business.stripe_transfers_capability_active as boolean | null) ?? null,
+      }),
+      getBusinessSellerLanguage(supabase, businessId),
+      fetchPaidOrderFacts(supabase, businessId),
+      listToPackOrders(supabase, businessId),
+      listReadyToBuyOrders(supabase, businessId),
+      supabase.from("order_shipments").select("id").limit(1),
+    ]);
 
   const { data, error } = ordersResult;
   const lang = resolveAttentionLang(sellerLang);
   const packLang = resolvePackLang(sellerLang);
   const toPack = toPackResult.ok ? toPackResult.orders : [];
+  const readyToBuy = readyResult.ok ? readyResult.orders : [];
+  const hasPrintableLabels = Boolean(labelRows.data?.length);
   const perfLang = resolvePerformanceLang(sellerLang);
   const recentSales = totalsFor(
     paidFacts.facts.filter((row) =>
@@ -134,6 +139,8 @@ export default async function OrdersPage({
         <OrdersTable
           orders={orders}
           toPack={toPack}
+          readyToBuy={readyToBuy}
+          hasPrintableLabels={hasPrintableLabels}
           lang={packLang}
           initialStatus={initialStatus}
           initialPage={initialPage}

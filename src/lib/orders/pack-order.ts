@@ -403,15 +403,17 @@ export async function listToPackOrders(
   supabase: SupabaseClient,
   businessId: string,
   todayYmd: string = londonClock(new Date()).ymd,
+  packed = false,
 ): Promise<{ ok: true; orders: ToPackOrder[] } | { ok: false; error: string }> {
-  const { data, error } = await supabase
+  let query = supabase
     .from("orders")
     .select("id, order_ref, dispatch_by, packed_at, status, delivery_method")
     .eq("business_id", businessId)
     .eq("status", ORDER_STATUS.PAID)
     .eq("delivery_method", "delivery")
-    .is("packed_at", null)
     .is("deleted_at", null);
+  query = packed ? query.not("packed_at", "is", null) : query.is("packed_at", null);
+  const { data, error } = await query;
   if (error) {
     if (isMissingPackedColumn(error.message)) {
       return { ok: true, orders: [] };
@@ -466,4 +468,12 @@ export async function listToPackOrders(
       };
     }),
   };
+}
+
+export async function listReadyToBuyOrders(
+  supabase: SupabaseClient,
+  businessId: string,
+  todayYmd: string = londonClock(new Date()).ymd,
+) {
+  return listToPackOrders(supabase, businessId, todayYmd, true);
 }

@@ -31,6 +31,7 @@ import { orderTrackingUrl } from "@/lib/storefront/url";
 import { requireSeller } from "../../require-seller";
 import { OrderActions } from "./order-actions";
 import { PackingCard } from "./packing-card";
+import { ShippingCard, type ShippingParcel } from "./shipping-card";
 
 function shippingLines(value: unknown): string[] {
   if (!value || typeof value !== "object") return [];
@@ -119,6 +120,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
     { data: history },
     { data: orderDisputes },
     { data: fraudWarnings },
+    { data: shipmentRows },
     sellerLang,
   ] = await Promise.all([
       supabase
@@ -151,6 +153,12 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
         .eq("status", "open")
         .order("created_at", { ascending: false })
         .limit(1),
+      supabase
+        .from("order_shipments")
+        .select("parcel_index, carrier, tracking_number, label_url, qr_code_url")
+        .eq("order_id", orderId)
+        .eq("business_id", businessId)
+        .order("parcel_index", { ascending: true }),
       getBusinessSellerLanguage(supabase, businessId),
     ]);
 
@@ -183,6 +191,18 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   const showPacking =
     order.delivery_method === "delivery" &&
     (order.status as string) === "PAID";
+  const shippingParcels: ShippingParcel[] = (shipmentRows ?? []).map((row) => ({
+    parcelIndex: Number(row.parcel_index ?? 0),
+    carrier: String(row.carrier ?? "Courier"),
+    trackingNumber: String(row.tracking_number ?? ""),
+    labelUrl: typeof row.label_url === "string" ? row.label_url : null,
+    qrCodeUrl: typeof row.qr_code_url === "string" ? row.qr_code_url : null,
+  }));
+  const showShipping =
+    shippingParcels.length > 0 &&
+    ((order.status as string) === "DISPATCHED" ||
+      (order.status as string) === "DELIVERED" ||
+      Boolean(packedAt));
 
   const openDispute = (orderDisputes ?? []).find((d) =>
     isOpenDisputeStatus(d.status as string),
@@ -369,7 +389,8 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
           </p>
         )}
         {typeof order.dispatch_label_url === "string" &&
-          order.dispatch_label_url.trim() && (
+          order.dispatch_label_url.trim() &&
+          shippingParcels.length === 0 && (
             <p className="mt-3">
               <a
                 href={order.dispatch_label_url}
@@ -392,6 +413,10 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
           packedParcels={packedParcels}
           packedOnLabel={packedOnLabel}
         />
+      ) : null}
+
+      {showShipping ? (
+        <ShippingCard lang={packLang} parcels={shippingParcels} />
       ) : null}
 
       <OrderActions

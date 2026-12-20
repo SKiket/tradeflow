@@ -294,6 +294,7 @@ export function OrderActions({
 
         {canDispatch && (
           <form
+            id="dispatch"
             className="space-y-3"
             onSubmit={(event) => {
               event.preventDefault();
