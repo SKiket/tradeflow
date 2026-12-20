@@ -500,7 +500,12 @@ async function main() {
     );
   }
 
-  // Out-of-order TRANSIT after DELIVERED
+  // Out-of-order TRANSIT after DELIVERED — never overwrite a delivered order.
+  const { data: beforeTransit } = await admin
+    .from("orders")
+    .select("status, tracking_status")
+    .eq("id", order.id)
+    .single();
   const transit = await handleShippoEvent(
     trackPayload({ status: "TRANSIT", eventId: `evt_${randomUUID()}` }),
   );
@@ -510,15 +515,18 @@ async function main() {
     .eq("id", order.id)
     .single();
   if (
+    beforeTransit?.status === "DELIVERED" &&
+    beforeTransit.tracking_status === "DELIVERED" &&
     afterTransit?.status === "DELIVERED" &&
-    transit.body.action === "tracking_stored" &&
-    afterTransit.tracking_status === "TRANSIT"
+    transit.body.action === "already_delivered" &&
+    afterTransit.tracking_status === "DELIVERED" &&
+    afterTransit.tracking_status === beforeTransit.tracking_status
   ) {
     pass("out-of-order TRANSIT after DELIVERED → status stays DELIVERED");
   } else {
     fail(
       "out-of-order TRANSIT after DELIVERED → status stays DELIVERED",
-      JSON.stringify({ transit: transit.body, afterTransit }),
+      JSON.stringify({ transit: transit.body, beforeTransit, afterTransit }),
     );
   }
 
