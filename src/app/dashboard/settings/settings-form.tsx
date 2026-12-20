@@ -82,6 +82,7 @@ export type SettingsFormValues = {
   dispatch_days: number[];
   dispatch_cutoff_hour: number;
   dispatch_handling_days: number;
+  next_day_enabled: boolean;
   default_low_stock_threshold: number;
   stripe_connected_account_id: string | null;
   stripe_charges_enabled: boolean;
@@ -181,6 +182,9 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
         ? business.dispatch_handling_days
         : 0,
     ),
+  );
+  const [nextDayEnabled, setNextDayEnabled] = useState(
+    business.next_day_enabled === true,
   );
   const [shopFaq, setShopFaq] = useState<FaqItem[]>(business.shop_faq ?? []);
   const [lowStock, setLowStock] = useState(
@@ -297,6 +301,7 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
             parsedHandling <= 2
               ? parsedHandling
               : 0,
+          next_day_enabled: nextDayEnabled,
           default_low_stock_threshold: parseThreshold(
             lowStock,
             business.default_low_stock_threshold ?? 5,
@@ -309,6 +314,60 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
         .select("id")
         .maybeSingle();
 
+      if (
+        updateError &&
+        /next_day_enabled/i.test(updateError.message)
+      ) {
+        const retryNext = await supabase
+          .from("businesses")
+          .update({
+            name: trimmedName,
+            dispatch_address_line1: line1.trim() || null,
+            dispatch_city: city.trim() || null,
+            dispatch_postcode: postcode.trim() || null,
+            returns_policy_text: returnsPolicy.trim() || null,
+            return_window_days: Number.isFinite(
+              Number.parseInt(returnWindowDays, 10),
+            )
+              ? Math.trunc(Number.parseInt(returnWindowDays, 10))
+              : (business.return_window_days ?? DEFAULT_RETURN_WINDOW_DAYS),
+            ai_tone: aiTone.trim() || "friendly",
+            shop_link_in_chats: shopLinkInChats,
+            shop_faq: shopNorm.value.shop_faq,
+            delivery_info: shopNorm.value.delivery_info,
+            delivery_collect_enabled: collectEnabled,
+            delivery_standard_enabled: deliveryEnabled,
+            delivery_free_threshold_pence: freeThresholdPence,
+            dispatch_days: [...dispatchDays].sort((a, b) => a - b),
+            dispatch_cutoff_hour:
+              Number.isInteger(parsedCutoff) &&
+              parsedCutoff >= 8 &&
+              parsedCutoff <= 20
+                ? parsedCutoff
+                : 15,
+            dispatch_handling_days:
+              Number.isInteger(parsedHandling) &&
+              parsedHandling >= 0 &&
+              parsedHandling <= 2
+                ? parsedHandling
+                : 0,
+            default_low_stock_threshold: parseThreshold(
+              lowStock,
+              business.default_low_stock_threshold ?? 5,
+            ),
+            storefront_accent_color: parseAccentHex(accent),
+            logo_url: logoUrl?.trim() || null,
+            banner_url: bannerUrl?.trim() || null,
+          })
+          .eq("id", business.id)
+          .select("id")
+          .maybeSingle();
+        if (retryNext.error) throw new Error(retryNext.error.message);
+        if (!retryNext.data) throw new Error("Couldn't save settings.");
+        setSuccess("Settings saved.");
+        router.refresh();
+        return;
+      }
       if (
         updateError &&
         /dispatch_days|dispatch_cutoff_hour|dispatch_handling_days/i.test(
@@ -522,6 +581,30 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
               Leave empty for no free delivery. Enter 0 for always free.
             </p>
           </div>
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 rounded border-[var(--tf-border)]"
+              checked={nextDayEnabled}
+              onChange={(event) => setNextDayEnabled(event.target.checked)}
+              disabled={pending || !deliveryEnabled}
+            />
+            <span>
+              <span className="font-medium text-[var(--tf-text-primary)]">
+                Offer Next day delivery / Proposer la livraison le jour ouvré
+                suivant
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Buyers pay the Next day price. Make sure you can send parcels
+                by your daily cut-off.
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Les acheteurs paient le tarif Jour ouvré suivant. Assurez-vous
+                de pouvoir envoyer les colis avant votre heure limite
+                quotidienne.
+              </span>
+            </span>
+          </label>
           <div className="space-y-2">
             <Label>Days I send parcels</Label>
             <p className="text-xs text-muted-foreground">

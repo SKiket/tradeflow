@@ -7,12 +7,13 @@ import {
   isMissingColumnError,
   loadOrderPackResult,
   loadOrderSizeClass,
-  offersBothDeliveryOptions,
+  offersDeliveryChoice,
   orderDeliveryPersistFields,
   parseShopDeliverySettings,
   settingsForPackResult,
   type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
+import { parseDeliveryService } from "@/lib/orders/delivery-rates";
 import { largestParcelSize } from "@/lib/orders/parcel-packing";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import {
@@ -100,12 +101,28 @@ export async function confirmDraftOrder(
   const { data: business, error: bizError } = await supabase
     .from("businesses")
     .select(
-      "stripe_connected_account_id, stripe_charges_enabled, stripe_transfers_capability_active, stripe_subscription_status, closed_at, dispute_balance_hold, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence",
+      "stripe_connected_account_id, stripe_charges_enabled, stripe_transfers_capability_active, stripe_subscription_status, closed_at, dispute_balance_hold, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence, next_day_enabled",
     )
     .eq("id", businessId)
     .maybeSingle();
+  let businessRow = business;
+  let businessLoadError = bizError;
+  if (
+    businessLoadError &&
+    isMissingColumnError(businessLoadError.message, "next_day_enabled")
+  ) {
+    const retry = await supabase
+      .from("businesses")
+      .select(
+        "stripe_connected_account_id, stripe_charges_enabled, stripe_transfers_capability_active, stripe_subscription_status, closed_at, dispute_balance_hold, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence",
+      )
+      .eq("id", businessId)
+      .maybeSingle();
+    businessRow = retry.data as typeof business;
+    businessLoadError = retry.error;
+  }
 
-  if (bizError || !business?.stripe_connected_account_id) {
+  if (businessLoadError || !businessRow?.stripe_connected_account_id) {
     return {
       action: "error",
       error: "Seller Stripe account is not configured",
@@ -114,10 +131,10 @@ export async function confirmDraftOrder(
   if (
     !canAcceptOrders({
       stripe_subscription_status:
-        (business.stripe_subscription_status as string | null) ?? null,
-      closed_at: (business.closed_at as string | null) ?? null,
+        (businessRow.stripe_subscription_status as string | null) ?? null,
+      closed_at: (businessRow.closed_at as string | null) ?? null,
       dispute_balance_hold:
-        (business.dispute_balance_hold as boolean | null) ?? false,
+        (businessRow.dispute_balance_hold as boolean | null) ?? false,
     })
   ) {
     return {
@@ -126,19 +143,35 @@ export async function confirmDraftOrder(
     };
   }
 
-  const { data: order, error: orderError } = await supabase
+  const orderSelect =
+    "id, order_ref, status, total_pence, delivery_method, delivery_fee_pence";
+  let { data: order, error: orderError } = await supabase
     .from("orders")
-    .select("id, order_ref, status, total_pence, delivery_method, delivery_fee_pence")
+    .select(`${orderSelect}, delivery_service`)
     .eq("id", orderId)
     .eq("business_id", businessId)
     .eq("status", ORDER_STATUS.PENDING_CONFIRMATION)
     .maybeSingle();
+  if (
+    orderError &&
+    isMissingColumnError(orderError.message, "delivery_service")
+  ) {
+    const retry = await supabase
+      .from("orders")
+      .select(orderSelect)
+      .eq("id", orderId)
+      .eq("business_id", businessId)
+      .eq("status", ORDER_STATUS.PENDING_CONFIRMATION)
+      .maybeSingle();
+    order = retry.data as typeof order;
+    orderError = retry.error;
+  }
 
   if (orderError || !order) {
     return { action: "error", error: "Draft order not found or already handled" };
   }
 
-  const deliverySettings = parseShopDeliverySettings(business ?? {});
+  const deliverySettings = parseShopDeliverySettings(businessRow ?? {});
   const rawMethod =
     typeof order.delivery_method === "string"
       ? order.delivery_method.trim()
@@ -147,7 +180,7 @@ export async function confirmDraftOrder(
     rawMethod === "collect" || rawMethod === "delivery" ? rawMethod : null;
 
   // Both options offered but no choice recorded — refuse confirmation.
-  if (offersBothDeliveryOptions(deliverySettings) && !chosenMethod) {
+  if (offersDeliveryChoice(deliverySettings) && !chosenMethod) {
     return {
       action: "error",
       error: "Delivery choice required before confirming",
@@ -167,6 +200,9 @@ export async function confirmDraftOrder(
       sizeClass,
       method: chosenMethod,
       parcels,
+      service: parseDeliveryService(
+        (order as { delivery_service?: unknown }).delivery_service,
+      ),
     });
     const confirmUpdate = {
       delivery_method: chosenMethod,
@@ -174,11 +210,23 @@ export async function confirmDraftOrder(
       delivery_size_class: fields.delivery_size_class,
       delivery_courier_cost_pence: fields.delivery_courier_cost_pence,
       delivery_parcels: fields.delivery_parcels,
+      delivery_service: fields.delivery_service,
     };
-    const { error: confirmError } = await supabase
+    let { error: confirmError } = await supabase
       .from("orders")
       .update(confirmUpdate)
       .eq("id", orderId);
+    if (
+      confirmError &&
+      isMissingColumnError(confirmError.message, "delivery_service")
+    ) {
+      const { delivery_service: _svc, ...withoutService } = confirmUpdate;
+      const retry = await supabase
+        .from("orders")
+        .update(withoutService)
+        .eq("id", orderId);
+      confirmError = retry.error;
+    }
     if (
       confirmError &&
       isMissingColumnError(confirmError.message, "delivery_parcels")
@@ -195,10 +243,10 @@ export async function confirmDraftOrder(
   // Card / destination-charge gate. Order stays PENDING_CONFIRMATION (not lost).
   if (
     !canTakeCardPayments({
-      stripe_connected_account_id: business.stripe_connected_account_id,
-      stripe_charges_enabled: business.stripe_charges_enabled,
+      stripe_connected_account_id: businessRow.stripe_connected_account_id,
+      stripe_charges_enabled: businessRow.stripe_charges_enabled,
       stripe_transfers_capability_active:
-        business.stripe_transfers_capability_active,
+        businessRow.stripe_transfers_capability_active,
     })
   ) {
     const message = t("confirm.payments_unavailable", lang);
@@ -288,13 +336,13 @@ export async function confirmDraftOrder(
   let session;
   try {
     session = await createOrderCheckoutSession({
-      connectedAccountId: business.stripe_connected_account_id,
+      connectedAccountId: businessRow.stripe_connected_account_id,
       orderId,
       orderRef: order.order_ref,
       lineItems,
       expiresAtUnix: Math.floor(expiresAt.getTime() / 1000),
       subscriptionStatus:
-        (business.stripe_subscription_status as string | null) ?? null,
+        (businessRow.stripe_subscription_status as string | null) ?? null,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

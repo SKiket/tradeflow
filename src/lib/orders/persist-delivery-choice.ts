@@ -11,9 +11,10 @@ import {
   settingsForPackResult,
   type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
+import { parseDeliveryService } from "@/lib/orders/delivery-rates";
 import { largestParcelSize } from "@/lib/orders/parcel-packing";
 import {
-  liveStandardEstimate,
+  liveServiceEstimate,
   loadDispatchSchedule,
 } from "@/lib/orders/delivery-estimate";
 import { getStripe } from "@/lib/stripe/client";
@@ -57,16 +58,27 @@ export async function persistOrderDeliveryChoice(
     return { method: null, feePence: 0, wrote: false };
   }
 
-  const [{ data: orderRow }, packed] = await Promise.all([
-    supabase
+  const packed = await loadOrderPackResult(supabase, orderId);
+  const orderSelect =
+    "total_pence, businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_free_threshold_pence)";
+  let { data: orderRow, error: orderLoadError } = await supabase
+    .from("orders")
+    .select(
+      "total_pence, businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_free_threshold_pence, next_day_enabled)",
+    )
+    .eq("id", orderId)
+    .maybeSingle();
+  if (
+    orderLoadError &&
+    isMissingColumnError(orderLoadError.message, "next_day_enabled")
+  ) {
+    const retry = await supabase
       .from("orders")
-      .select(
-        "total_pence, businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_free_threshold_pence)",
-      )
+      .select(orderSelect)
       .eq("id", orderId)
-      .maybeSingle(),
-    loadOrderPackResult(supabase, orderId),
-  ]);
+      .maybeSingle();
+    orderRow = retry.data as typeof orderRow;
+  }
   const parcels = packed.ok ? packed.parcels : null;
   const sizeClass = parcels
     ? largestParcelSize(parcels)
@@ -77,11 +89,13 @@ export async function persistOrderDeliveryChoice(
         delivery_collect_enabled?: boolean | null;
         delivery_standard_enabled?: boolean | null;
         delivery_free_threshold_pence?: number | null;
+        next_day_enabled?: boolean | null;
       }
     | {
         delivery_collect_enabled?: boolean | null;
         delivery_standard_enabled?: boolean | null;
         delivery_free_threshold_pence?: number | null;
+        next_day_enabled?: boolean | null;
       }[]
     | null
     | undefined;
@@ -96,6 +110,7 @@ export async function persistOrderDeliveryChoice(
     sizeClass,
     method: choice.method,
     parcels,
+    service: choice.service,
   });
 
   // Prefer the amount Stripe actually charged for the buyer fee.
@@ -108,6 +123,7 @@ export async function persistOrderDeliveryChoice(
     delivery_size_class: fields.delivery_size_class,
     delivery_courier_cost_pence: fields.delivery_courier_cost_pence,
     delivery_parcels: fields.delivery_parcels,
+    delivery_service: fields.delivery_service,
   };
   let { data, error } = await supabase
     .from("orders")
@@ -116,6 +132,18 @@ export async function persistOrderDeliveryChoice(
     .is("delivery_method", null)
     .select("id")
     .maybeSingle();
+  if (error && isMissingColumnError(error.message, "delivery_service")) {
+    const { delivery_service: _svc, ...withoutService } = persistUpdate;
+    const retry = await supabase
+      .from("orders")
+      .update(withoutService)
+      .eq("id", orderId)
+      .is("delivery_method", null)
+      .select("id")
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
   if (error && isMissingColumnError(error.message, "delivery_parcels")) {
     const { delivery_parcels: _ignored, ...withoutParcels } = persistUpdate;
     const retry = await supabase
@@ -151,18 +179,42 @@ export async function persistOrderDeliveryEstimate(
 ): Promise<void> {
   const withDates = await supabase
     .from("orders")
-    .select("delivery_method, business_id, dispatch_by")
+    .select("delivery_method, business_id, dispatch_by, delivery_service")
     .eq("id", orderId)
     .maybeSingle();
+  let row = withDates.data as
+    | {
+        delivery_method?: string | null;
+        business_id?: string | null;
+        dispatch_by?: string | null;
+        delivery_service?: string | null;
+      }
+    | null;
   if (withDates.error) {
     if (isMissingColumnError(withDates.error.message, "dispatch_by")) return;
-    console.error("[delivery-estimate] load failed", {
-      orderId,
-      message: withDates.error.message,
-    });
-    return;
+    if (isMissingColumnError(withDates.error.message, "delivery_service")) {
+      const retry = await supabase
+        .from("orders")
+        .select("delivery_method, business_id, dispatch_by")
+        .eq("id", orderId)
+        .maybeSingle();
+      if (retry.error) {
+        if (isMissingColumnError(retry.error.message, "dispatch_by")) return;
+        console.error("[delivery-estimate] load failed", {
+          orderId,
+          message: retry.error.message,
+        });
+        return;
+      }
+      row = retry.data;
+    } else {
+      console.error("[delivery-estimate] load failed", {
+        orderId,
+        message: withDates.error.message,
+      });
+      return;
+    }
   }
-  const row = withDates.data;
   if (!row) return;
   if (row.delivery_method !== "delivery") return;
   if (typeof row.dispatch_by === "string" && row.dispatch_by.trim()) return;
@@ -171,8 +223,10 @@ export async function persistOrderDeliveryEstimate(
     typeof row.business_id === "string" ? row.business_id : "";
   if (!businessId) return;
 
-  const estimate = liveStandardEstimate(
+  const service = parseDeliveryService(row.delivery_service);
+  const estimate = liveServiceEstimate(
     await loadDispatchSchedule(supabase, businessId),
+    service,
     paidAt,
   );
   const { error } = await supabase

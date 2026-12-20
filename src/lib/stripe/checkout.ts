@@ -9,12 +9,18 @@ import {
   settingsForPackResult,
   type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
-import { deliveryQuote } from "@/lib/orders/delivery-rates";
+import {
+  deliveryQuote,
+  parseDeliveryService,
+  type DeliveryService,
+} from "@/lib/orders/delivery-rates";
 import { largestParcelSize } from "@/lib/orders/parcel-packing";
 import {
+  liveServiceEstimate,
   liveStandardEstimate,
   loadDispatchSchedule,
 } from "@/lib/orders/delivery-estimate";
+import { isMissingColumnError } from "@/lib/orders/delivery-options";
 import {
   freeDeliveryCourierCostForPayout,
   sellerTransferPence,
@@ -87,13 +93,28 @@ export async function createOrderCheckoutSession(params: {
   let freeCourierDeduction = 0;
 
   {
-    const { data: orderContext, error: contextError } = await admin
+    const contextSelect =
+      "business_id, delivery_method, delivery_fee_pence, delivery_courier_cost_pence, customers(preferred_language), businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence)";
+    let { data: orderContext, error: contextError } = await admin
       .from("orders")
       .select(
-        "business_id, delivery_method, delivery_fee_pence, delivery_courier_cost_pence, customers(preferred_language), businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence)",
+        "business_id, delivery_method, delivery_fee_pence, delivery_courier_cost_pence, delivery_service, customers(preferred_language), businesses(delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence, next_day_enabled)",
       )
       .eq("id", params.orderId)
       .maybeSingle();
+    if (
+      contextError &&
+      (isMissingColumnError(contextError.message, "delivery_service") ||
+        isMissingColumnError(contextError.message, "next_day_enabled"))
+    ) {
+      const retry = await admin
+        .from("orders")
+        .select(contextSelect)
+        .eq("id", params.orderId)
+        .maybeSingle();
+      orderContext = retry.data as typeof orderContext;
+      contextError = retry.error;
+    }
 
     if (!contextError && orderContext) {
       const customerRaw = orderContext.customers as
@@ -112,12 +133,14 @@ export async function createOrderCheckoutSession(params: {
             delivery_standard_enabled?: boolean | null;
             delivery_standard_pence?: number | null;
             delivery_free_threshold_pence?: number | null;
+            next_day_enabled?: boolean | null;
           }
         | {
             delivery_collect_enabled?: boolean | null;
             delivery_standard_enabled?: boolean | null;
             delivery_standard_pence?: number | null;
             delivery_free_threshold_pence?: number | null;
+            next_day_enabled?: boolean | null;
           }[]
         | null
         | undefined;
@@ -131,12 +154,12 @@ export async function createOrderCheckoutSession(params: {
       const sizeClass = parcels
         ? largestParcelSize(parcels)
         : await loadOrderSizeClass(admin, params.orderId);
-      const estimate = liveStandardEstimate(
-        await loadDispatchSchedule(
-          admin,
-          String(orderContext.business_id ?? ""),
-        ),
+      const schedule = await loadDispatchSchedule(
+        admin,
+        String(orderContext.business_id ?? ""),
       );
+      const estimate = liveStandardEstimate(schedule);
+      const nextDayEstimate = liveServiceEstimate(schedule, "next_day");
       const rawMethod =
         typeof orderContext.delivery_method === "string"
           ? orderContext.delivery_method.trim()
@@ -144,6 +167,12 @@ export async function createOrderCheckoutSession(params: {
       if (rawMethod === "collect" || rawMethod === "delivery") {
         chosenMethod = rawMethod;
       }
+      const chosenService: DeliveryService =
+        chosenMethod === "delivery"
+          ? parseDeliveryService(
+              (orderContext as { delivery_service?: unknown }).delivery_service,
+            )
+          : "standard";
 
       const storedCourier =
         typeof orderContext.delivery_courier_cost_pence === "number"
@@ -153,10 +182,15 @@ export async function createOrderCheckoutSession(params: {
         typeof orderContext.delivery_fee_pence === "number"
           ? Math.max(0, orderContext.delivery_fee_pence)
           : 0;
-      const quote = deliveryQuote(parcels ?? sizeClass, totalPence, {
-        deliveryEnabled: settings.deliveryEnabled,
-        freeThresholdPence: settings.freeThresholdPence,
-      });
+      const quote = deliveryQuote(
+        parcels ?? sizeClass,
+        totalPence,
+        {
+          deliveryEnabled: settings.deliveryEnabled,
+          freeThresholdPence: settings.freeThresholdPence,
+        },
+        chosenService,
+      );
       // Prefer stored courier (WhatsApp choice already recorded); else quote for storefront.
       const courierCostPence =
         storedCourier > 0 ? storedCourier : (quote?.courierCostPence ?? 0);
@@ -172,6 +206,7 @@ export async function createOrderCheckoutSession(params: {
         goodsTotalPence: totalPence,
         deliveryEnabled: settings.deliveryEnabled,
         freeThresholdPence: settings.freeThresholdPence,
+        service: chosenMethod === "delivery" ? chosenService : null,
       });
 
       if (chosenMethod) {
@@ -182,7 +217,9 @@ export async function createOrderCheckoutSession(params: {
           sizeClass,
           parcels,
           lang,
-          estimate,
+          service: chosenService,
+          estimate:
+            chosenService === "next_day" ? nextDayEstimate : estimate,
         });
         shippingOptions = single ? [single] : undefined;
         collectOnly = chosenMethod === "collect";
@@ -195,6 +232,7 @@ export async function createOrderCheckoutSession(params: {
           parcels,
           lang,
           estimate,
+          nextDayEstimate,
         });
       }
     }

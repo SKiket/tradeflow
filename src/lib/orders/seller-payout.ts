@@ -31,11 +31,13 @@ export function freeDeliveryCourierCostForPayout(params: {
   goodsTotalPence: number;
   deliveryEnabled: boolean;
   freeThresholdPence: number | null;
+  service?: "standard" | "next_day" | null;
 }): number {
   const courier = Math.max(0, Math.floor(params.courierCostPence));
   if (courier <= 0) return 0;
   if (!params.deliveryEnabled) return 0;
   if (params.method === "collect") return 0;
+  if (params.service === "next_day") return 0;
 
   if (
     !isFreeDeliveryThresholdMet(

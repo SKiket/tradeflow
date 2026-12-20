@@ -30,6 +30,23 @@ export const DELIVERY_RATES: Record<
   large: { buyerFeePence: 899, courierCostPence: 690 },
 };
 
+export type DeliveryService = "standard" | "next_day";
+
+/** Placeholders based on one DPD test rate; tune with live carrier rates at go-live. */
+export const NEXT_DAY_RATES: Record<
+  SizeClass,
+  { buyerFeePence: number; courierCostPence: number }
+> = {
+  letter: { buyerFeePence: 749, courierCostPence: 603 },
+  small: { buyerFeePence: 749, courierCostPence: 603 },
+  medium: { buyerFeePence: 949, courierCostPence: 780 },
+  large: { buyerFeePence: 1199, courierCostPence: 950 },
+};
+
+export function parseDeliveryService(raw: unknown): DeliveryService {
+  return raw === "next_day" ? "next_day" : "standard";
+}
+
 /** Short dimension hints for the product form select. */
 export const SIZE_CLASS_HINTS: Record<SizeClass, string> = {
   letter: "≤ 24×16×2cm",
@@ -137,21 +154,26 @@ export function deliveryQuote(
   sizeOrParcels: SizeClass | DeliveryParcelQuote[],
   subtotalPence: number,
   shop: DeliveryQuoteShop,
+  service: DeliveryService = "standard",
 ): { buyerFeePence: number; courierCostPence: number } | null {
   if (!shop.deliveryEnabled) return null;
   const parcels = parcelsFromSizeOrList(sizeOrParcels);
+  const rateTable = service === "next_day" ? NEXT_DAY_RATES : DELIVERY_RATES;
   let buyerFeePence = 0;
   let courierCostPence = 0;
   for (const parcel of parcels) {
-    const rates = DELIVERY_RATES[parcel.size];
+    const rates = rateTable[parcel.size];
     buyerFeePence += rates.buyerFeePence;
     courierCostPence += rates.courierCostPence;
   }
-  const threshold = shop.freeThresholdPence;
-  if (threshold === 0) {
-    buyerFeePence = 0;
-  } else if (threshold != null && subtotalPence >= threshold) {
-    buyerFeePence = 0;
+  // Free-delivery threshold applies to Standard only.
+  if (service !== "next_day") {
+    const threshold = shop.freeThresholdPence;
+    if (threshold === 0) {
+      buyerFeePence = 0;
+    } else if (threshold != null && subtotalPence >= threshold) {
+      buyerFeePence = 0;
+    }
   }
   return { buyerFeePence, courierCostPence };
 }

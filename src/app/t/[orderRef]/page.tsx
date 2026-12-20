@@ -31,6 +31,7 @@ import {
   expectedDeliveryLine,
   trackingShowsExpectedDelivery,
 } from "@/lib/orders/delivery-estimate";
+import { deliveryServiceLabel } from "@/lib/orders/delivery-options";
 
 import { RequestReturnForm } from "./request-return-form";
 
@@ -242,6 +243,16 @@ function TrackingView({
           <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
             {statusLine} · placed {formatDateTime(order.createdAt)}
           </p>
+          {order.deliveryMethod === "delivery" ? (
+            <p
+              className="mt-2 text-sm text-[var(--tf-text-secondary)]"
+              data-tf-delivery-service
+            >
+              {t("tracking.delivery_service", lang, {
+                service: deliveryServiceLabel(order.deliveryService, lang),
+              })}
+            </p>
+          ) : null}
           {trackingShowsExpectedDelivery({
             deliveryMethod: order.deliveryMethod,
             status: order.status,

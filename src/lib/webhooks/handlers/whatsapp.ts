@@ -17,10 +17,10 @@ import {
 } from "@/lib/orders/confirm-draft-order";
 import { createDraftOrderFromParse } from "@/lib/orders/create-draft-order";
 import {
-  detectDeliveryMethodReply,
+  detectDeliveryChoiceReply,
   handleUnclearDeliveryChoice,
   loadShopDeliverySettings,
-  offersBothDeliveryOptions,
+  offersDeliveryChoice,
   recordDraftDeliveryChoice,
 } from "@/lib/orders/delivery-choice-reply";
 import {
@@ -121,17 +121,20 @@ async function tryHandleDraftReply(params: {
       params.supabase,
       params.businessId,
     );
-    const bothOptions = offersBothDeliveryOptions(deliverySettings);
+    const bothOptions = offersDeliveryChoice(deliverySettings);
     const currentMethod = draft.delivery_method;
     const choicePending =
       bothOptions &&
       currentMethod !== "collect" &&
       currentMethod !== "delivery";
 
-    // 1/2 and collect/delivery words — record or change choice before YES.
+    // Numbered / word replies — record or change choice before YES.
     if (bothOptions) {
-      const methodChoice = detectDeliveryMethodReply(params.messageText);
-      if (methodChoice) {
+      const parsedChoice = detectDeliveryChoiceReply(
+        params.messageText,
+        deliverySettings,
+      );
+      if (parsedChoice) {
         const recorded = await recordDraftDeliveryChoice({
           supabase: params.supabase,
           businessId: params.businessId,
@@ -141,7 +144,8 @@ async function tryHandleDraftReply(params: {
           orderId: draft.id,
           goodsTotalPence: draft.total_pence,
           settings: deliverySettings,
-          method: methodChoice,
+          method: parsedChoice.method,
+          service: parsedChoice.service,
         });
         if (recorded.handled) {
           return {

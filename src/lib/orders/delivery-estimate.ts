@@ -12,6 +12,11 @@ export const LONDON_TZ = "Europe/London";
 /** Standard transit working days after dispatch. Tune with live carrier data at go-live. */
 export const TRANSIT_WORKING_DAYS = { min: 2, max: 3 } as const;
 
+/** Next day transit working days after dispatch. Tune with live carrier data at go-live. */
+export const NEXT_DAY_TRANSIT = { min: 1, max: 1 } as const;
+
+export type DeliveryService = "standard" | "next_day";
+
 export const DEFAULT_DISPATCH_DAYS = [1, 2, 3, 4, 5] as const;
 export const DEFAULT_DISPATCH_CUTOFF_HOUR = 15;
 export const DEFAULT_DISPATCH_HANDLING_DAYS = 0;
@@ -228,13 +233,16 @@ export function estimateDelivery(params: {
   at: Date;
   schedule: DispatchSchedule;
   transit?: TransitWorkingDays;
+  service?: DeliveryService;
 }): DeliveryEstimate {
   const schedule = parseDispatchSchedule({
     dispatch_days: params.schedule.dispatchDays,
     dispatch_cutoff_hour: params.schedule.cutoffHour,
     dispatch_handling_days: params.schedule.handlingDays,
   });
-  const transit = params.transit ?? TRANSIT_WORKING_DAYS;
+  const transit =
+    params.transit ??
+    (params.service === "next_day" ? NEXT_DAY_TRANSIT : TRANSIT_WORKING_DAYS);
   const clock = londonClock(params.at);
   warnIfBeyondHolidayCoverage(clock.ymd);
 
@@ -323,10 +331,18 @@ export function liveStandardEstimate(
   schedule: DispatchSchedule,
   at: Date = new Date(),
 ): DeliveryEstimate {
+  return liveServiceEstimate(schedule, "standard", at);
+}
+
+export function liveServiceEstimate(
+  schedule: DispatchSchedule,
+  service: DeliveryService = "standard",
+  at: Date = new Date(),
+): DeliveryEstimate {
   return estimateDelivery({
     at,
     schedule,
-    transit: TRANSIT_WORKING_DAYS,
+    service,
   });
 }
 

@@ -9,21 +9,27 @@ import { t } from "@/lib/i18n";
 import { getCustomerPreferredLanguage } from "@/lib/i18n/language";
 import {
   deliveryChargePence,
+  detectDeliveryChoiceReply,
   detectDeliveryMethodReply,
+  formatDeliveryChoiceList,
   formatDeliveryLine,
   isDeliveryFree,
   isMissingColumnError,
   loadOrderPackResult,
   loadOrderSizeClass,
+  nextDayOffered,
   offersBothDeliveryOptions,
+  offersDeliveryChoice,
   orderDeliveryPersistFields,
   parseShopDeliverySettings,
   settingsForPackResult,
   type DeliveryMethod,
+  type DeliveryService,
   type ShopDeliverySettings,
 } from "@/lib/orders/delivery-options";
 import type { SizeClass } from "@/lib/orders/delivery-rates";
 import {
+  liveServiceEstimate,
   liveStandardEstimate,
   loadDispatchSchedule,
 } from "@/lib/orders/delivery-estimate";
@@ -42,14 +48,27 @@ export async function loadShopDeliverySettings(
   supabase: SupabaseClient,
   businessId: string,
 ): Promise<ShopDeliverySettings> {
-  const { data } = await supabase
+  const withNext = await supabase
     .from("businesses")
     .select(
-      "delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence",
+      "delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence, next_day_enabled",
     )
     .eq("id", businessId)
     .maybeSingle();
-  return parseShopDeliverySettings(data ?? {});
+  if (
+    withNext.error &&
+    isMissingColumnError(withNext.error.message, "next_day_enabled")
+  ) {
+    const retry = await supabase
+      .from("businesses")
+      .select(
+        "delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence",
+      )
+      .eq("id", businessId)
+      .maybeSingle();
+    return parseShopDeliverySettings(retry.data ?? {});
+  }
+  return parseShopDeliverySettings(withNext.data ?? {});
 }
 
 export async function lastOutboundText(
@@ -74,7 +93,22 @@ function askAgainText(
   sizeClass: SizeClass,
   lang: string,
   parcels?: PackedParcel[] | null,
+  standardEstimate?: { from: string; to: string } | null,
+  nextDayEstimate?: { from: string; to: string } | null,
 ): string {
+  if (nextDayOffered(settings)) {
+    return t("draft.delivery_choice_ask_again_nextday", lang, {
+      options: formatDeliveryChoiceList({
+        settings,
+        goodsTotalPence,
+        sizeClass,
+        parcels,
+        lang,
+        standardEstimate,
+        nextDayEstimate,
+      }),
+    });
+  }
   const amountDisplay = isDeliveryFree(settings, goodsTotalPence)
     ? t("draft.delivery_line_free", lang)
     : formatPence(
@@ -92,6 +126,8 @@ function wasAskAgain(
   sizeClass: SizeClass,
   lang: string,
   parcels?: PackedParcel[] | null,
+  standardEstimate?: { from: string; to: string } | null,
+  nextDayEstimate?: { from: string; to: string } | null,
 ): boolean {
   if (!lastOutbound) return false;
   const expected = askAgainText(
@@ -100,6 +136,8 @@ function wasAskAgain(
     sizeClass,
     lang,
     parcels,
+    standardEstimate,
+    nextDayEstimate,
   );
   return lastOutbound.includes(expected) || lastOutbound === expected;
 }
@@ -124,6 +162,7 @@ export async function recordDraftDeliveryChoice(params: {
   goodsTotalPence: number;
   settings: ShopDeliverySettings;
   method: DeliveryMethod;
+  service?: DeliveryService;
   sizeClass?: SizeClass;
   parcels?: PackedParcel[] | null;
 }): Promise<{
@@ -145,12 +184,17 @@ export async function recordDraftDeliveryChoice(params: {
     (parcels
       ? largestParcelSize(parcels)
       : await loadOrderSizeClass(params.supabase, params.orderId));
+  const service: DeliveryService =
+    params.method === "delivery" && params.service === "next_day"
+      ? "next_day"
+      : "standard";
   const fields = orderDeliveryPersistFields({
     settings,
     goodsTotalPence: params.goodsTotalPence,
     sizeClass,
     method: params.method,
     parcels,
+    service,
   });
 
   const choiceUpdate = {
@@ -159,24 +203,52 @@ export async function recordDraftDeliveryChoice(params: {
     delivery_size_class: fields.delivery_size_class,
     delivery_courier_cost_pence: fields.delivery_courier_cost_pence,
     delivery_parcels: fields.delivery_parcels,
+    delivery_service: fields.delivery_service,
   };
-  const { error: choiceError } = await params.supabase
+  let { error: choiceError } = await params.supabase
     .from("orders")
     .update(choiceUpdate)
     .eq("id", params.orderId)
     .eq("status", ORDER_STATUS.PENDING_CONFIRMATION);
   if (
     choiceError &&
+    isMissingColumnError(choiceError.message, "delivery_service")
+  ) {
+    const { delivery_service: _svc, ...withoutService } = choiceUpdate;
+    const retry = await params.supabase
+      .from("orders")
+      .update(withoutService)
+      .eq("id", params.orderId)
+      .eq("status", ORDER_STATUS.PENDING_CONFIRMATION);
+    choiceError = retry.error;
+  }
+  if (
+    choiceError &&
     isMissingColumnError(choiceError.message, "delivery_parcels")
   ) {
     const { delivery_parcels: _ignored, ...withoutParcels } = choiceUpdate;
-    await params.supabase
+    const retry = await params.supabase
       .from("orders")
       .update(withoutParcels)
       .eq("id", params.orderId)
       .eq("status", ORDER_STATUS.PENDING_CONFIRMATION);
+    if (
+      retry.error &&
+      isMissingColumnError(retry.error.message, "delivery_service")
+    ) {
+      const { delivery_service: _svc, ...legacy } = withoutParcels;
+      await params.supabase
+        .from("orders")
+        .update(legacy)
+        .eq("id", params.orderId)
+        .eq("status", ORDER_STATUS.PENDING_CONFIRMATION);
+    }
   }
 
+  const schedule = await loadDispatchSchedule(
+    params.supabase,
+    params.businessId,
+  );
   const deliveryLine =
     formatDeliveryLine({
       settings,
@@ -185,9 +257,8 @@ export async function recordDraftDeliveryChoice(params: {
       sizeClass,
       parcels,
       lang,
-      estimate: liveStandardEstimate(
-        await loadDispatchSchedule(params.supabase, params.businessId),
-      ),
+      service,
+      estimate: liveServiceEstimate(schedule, service),
     }) ?? params.method;
 
   const ack = t("draft.delivery_choice_ack", lang, {
@@ -255,6 +326,12 @@ export async function handleUnclearDeliveryChoice(params: {
         ? await loadOrderSizeClass(params.supabase, params.orderId)
         : "small");
   const last = await lastOutboundText(params.supabase, params.threadId);
+  const schedule = await loadDispatchSchedule(
+    params.supabase,
+    params.businessId,
+  );
+  const standardEstimate = liveStandardEstimate(schedule);
+  const nextDayEstimate = liveServiceEstimate(schedule, "next_day");
 
   if (
     wasAskAgain(
@@ -264,6 +341,8 @@ export async function handleUnclearDeliveryChoice(params: {
       sizeClass,
       lang,
       parcels,
+      standardEstimate,
+      nextDayEstimate,
     )
   ) {
     const buyerMsg = t("draft.delivery_choice_escalate_buyer", lang);
@@ -302,6 +381,8 @@ export async function handleUnclearDeliveryChoice(params: {
     sizeClass,
     lang,
     parcels,
+    standardEstimate,
+    nextDayEstimate,
   );
   const sent = await sendWhatsAppMessage({
     businessId: params.businessId,
@@ -320,4 +401,9 @@ export async function handleUnclearDeliveryChoice(params: {
   };
 }
 
-export { detectDeliveryMethodReply, offersBothDeliveryOptions };
+export {
+  detectDeliveryChoiceReply,
+  detectDeliveryMethodReply,
+  offersBothDeliveryOptions,
+  offersDeliveryChoice,
+};

@@ -54,9 +54,53 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Here's your draft order:\n{items}\n\nGoods: {goods}\nCollection in person — free\n{delivery_line}\n\nHow would you like to receive it? Reply 1 for collection (free) or 2 for delivery ({amount}).{threshold_gap}",
     fr: "Voici le brouillon de votre commande :\n{items}\n\nMarchandises : {goods}\nRetrait en personne — gratuit\n{delivery_line}\n\nComment souhaitez-vous la recevoir ? Répondez 1 pour un retrait (gratuit) ou 2 pour une livraison ({amount}).{threshold_gap}",
   },
+  "draft.delivery_choice_pending_nextday": {
+    en: "Here's your draft order:\n{items}\n\nGoods: {goods}\n{options}\n\nReply with the number of your choice.{threshold_gap}",
+    fr: "Voici le brouillon de votre commande :\n{items}\n\nMarchandises : {goods}\n{options}\n\nRépondez avec le numéro de votre choix.{threshold_gap}",
+  },
   "draft.delivery_choice_ask_again": {
     en: "Please choose how you would like to receive your order. Reply 1 for collection (free) or 2 for delivery ({amount}).",
     fr: "Veuillez choisir comment vous souhaitez recevoir votre commande. Répondez 1 pour un retrait (gratuit) ou 2 pour une livraison ({amount}).",
+  },
+  "draft.delivery_choice_ask_again_nextday": {
+    en: "Please choose how you would like to receive your order.\n{options}",
+    fr: "Veuillez choisir comment vous souhaitez recevoir votre commande.\n{options}",
+  },
+  "draft.choice_collect": {
+    en: "{n} Collect — free",
+    fr: "{n} Retrait — gratuit",
+  },
+  "draft.choice_standard": {
+    en: "{n} Standard delivery {amount} — est. {window}",
+    fr: "{n} Livraison standard {amount} — est. {window}",
+  },
+  "draft.choice_standard_no_estimate": {
+    en: "{n} Standard delivery {amount}",
+    fr: "{n} Livraison standard {amount}",
+  },
+  "draft.choice_standard_free": {
+    en: "{n} Standard delivery free — est. {window}",
+    fr: "{n} Livraison standard gratuite — est. {window}",
+  },
+  "draft.choice_standard_free_no_estimate": {
+    en: "{n} Standard delivery free",
+    fr: "{n} Livraison standard gratuite",
+  },
+  "draft.choice_next_day": {
+    en: "{n} Next working day {amount} — est. {window}",
+    fr: "{n} Jour ouvré suivant {amount} — est. {window}",
+  },
+  "draft.choice_next_day_no_estimate": {
+    en: "{n} Next working day {amount}",
+    fr: "{n} Jour ouvré suivant {amount}",
+  },
+  "draft.delivery_line_next_day": {
+    en: "Next working day {amount}",
+    fr: "Jour ouvré suivant {amount}",
+  },
+  "draft.delivery_line_next_day_estimate": {
+    en: "Next working day {amount} — estimated {window}",
+    fr: "Jour ouvré suivant {amount} — estimée {window}",
   },
   "draft.delivery_choice_ack": {
     en: "Got it — {choice}.\n\nTotal to pay: {total}\n\nReply YES to confirm and pay, or tell us what to change.",
@@ -362,6 +406,14 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Free delivery (est. {window})",
     fr: "Livraison gratuite (est. {window})",
   },
+  "checkout.shipping_next_day": {
+    en: "Next working day",
+    fr: "Jour ouvré suivant",
+  },
+  "checkout.shipping_next_day_estimate": {
+    en: "Next working day (est. {window})",
+    fr: "Jour ouvré suivant (est. {window})",
+  },
   "collect.thanks": {
     en: "Thanks, your order {orderRef} has been collected.",
     fr: "Merci, votre commande {orderRef} a été retirée.",
@@ -377,5 +429,17 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
   "tracking.expected_delivery": {
     en: "Expected delivery: {window} (estimate)",
     fr: "Livraison prévue : {window} (estimation)",
+  },
+  "tracking.delivery_service": {
+    en: "Delivery: {service}",
+    fr: "Livraison : {service}",
+  },
+  "delivery.service_standard": {
+    en: "Standard",
+    fr: "Standard",
+  },
+  "delivery.service_next_day": {
+    en: "Next working day",
+    fr: "Jour ouvré suivant",
   },
 };

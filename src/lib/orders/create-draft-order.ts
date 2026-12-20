@@ -16,16 +16,19 @@ import {
 import {
   deliveryChargePence,
   feeForDeliveryMethod,
+  formatDeliveryChoiceList,
   formatDeliveryLine,
   freeDeliveryGapPence,
   isDeliveryFree,
-  offersBothDeliveryOptions,
+  nextDayOffered,
+  offersDeliveryChoice,
   offersNoDeliveryOptions,
   isMissingColumnError,
   orderDeliveryPersistFields,
   parseShopDeliverySettings,
   settingsForPackResult,
   type DeliveryMethod,
+  type DeliveryService,
   type ShopDeliverySettings,
 } from "@/lib/orders/delivery-options";
 import {
@@ -40,6 +43,7 @@ import {
 } from "@/lib/orders/parcel-packing";
 import {
   defaultDispatchSchedule,
+  liveServiceEstimate,
   liveStandardEstimate,
   loadDispatchSchedule,
   type DeliveryEstimate,
@@ -139,14 +143,26 @@ export async function createDraftOrderFromParse(
   const supabase = params.supabase ?? createAdminClient();
   const parse = params.parseResult;
 
-  const { data: billing } = await supabase
+  const billingSelect =
+    "stripe_subscription_status, closed_at, dispute_balance_hold, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence";
+  let { data: billing, error: billingError } = await supabase
     .from("businesses")
-    .select(
-      "stripe_subscription_status, closed_at, dispute_balance_hold, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence",
-    )
+    .select(`${billingSelect}, next_day_enabled`)
     .eq("id", params.businessId)
     .is("deleted_at", null)
     .maybeSingle();
+  if (
+    billingError &&
+    isMissingColumnError(billingError.message, "next_day_enabled")
+  ) {
+    const retry = await supabase
+      .from("businesses")
+      .select(billingSelect)
+      .eq("id", params.businessId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    billing = retry.data as typeof billing;
+  }
   if (
     !canAcceptOrders({
       stripe_subscription_status:
@@ -358,10 +374,12 @@ export async function createDraftOrderFromParse(
   const singleMethod: DeliveryMethod | null =
     orderSettings.collectEnabled && !orderSettings.deliveryEnabled
       ? "collect"
-      : orderSettings.deliveryEnabled && !orderSettings.collectEnabled
+      : orderSettings.deliveryEnabled &&
+          !orderSettings.collectEnabled &&
+          !nextDayOffered(orderSettings)
         ? "delivery"
         : null;
-  const bothOptions = offersBothDeliveryOptions(orderSettings);
+  const bothOptions = offersDeliveryChoice(orderSettings);
   const draftDeliveryMethod = bothOptions ? null : singleMethod;
   const draftSizeClass = draftParcels
     ? largestParcelSize(draftParcels)
@@ -434,6 +452,7 @@ export async function createDraftOrderFromParse(
       delivery_courier_cost_pence:
         draftDeliveryFields.delivery_courier_cost_pence,
       delivery_parcels: draftDeliveryFields.delivery_parcels,
+      delivery_service: draftDeliveryFields.delivery_service,
     };
     let { error: updateError } = await supabase
       .from("orders")
@@ -441,9 +460,21 @@ export async function createDraftOrderFromParse(
       .eq("id", orderId);
     if (
       updateError &&
+      isMissingColumnError(updateError.message, "delivery_service")
+    ) {
+      const { delivery_service: _svc, ...withoutService } = draftUpdate;
+      const retry = await supabase
+        .from("orders")
+        .update(withoutService)
+        .eq("id", orderId);
+      updateError = retry.error;
+    }
+    if (
+      updateError &&
       isMissingColumnError(updateError.message, "delivery_parcels")
     ) {
-      const { delivery_parcels: _ignored, ...withoutParcels } = draftUpdate;
+      const { delivery_parcels: _ignored, delivery_service: _svc, ...withoutParcels } =
+        draftUpdate;
       const retry = await supabase
         .from("orders")
         .update(withoutParcels)
@@ -497,6 +528,7 @@ export async function createDraftOrderFromParse(
       delivery_courier_cost_pence:
         draftDeliveryFields.delivery_courier_cost_pence,
       delivery_parcels: draftDeliveryFields.delivery_parcels,
+      delivery_service: draftDeliveryFields.delivery_service,
     };
     let { data: created, error: createError } = await supabase
       .from("orders")
@@ -505,9 +537,23 @@ export async function createDraftOrderFromParse(
       .single();
     if (
       createError &&
+      isMissingColumnError(createError.message, "delivery_service")
+    ) {
+      const { delivery_service: _svc, ...withoutService } = draftInsert;
+      const retry = await supabase
+        .from("orders")
+        .insert(withoutService)
+        .select("id")
+        .single();
+      created = retry.data;
+      createError = retry.error;
+    }
+    if (
+      createError &&
       isMissingColumnError(createError.message, "delivery_parcels")
     ) {
-      const { delivery_parcels: _ignored, ...withoutParcels } = draftInsert;
+      const { delivery_parcels: _ignored, delivery_service: _svc, ...withoutParcels } =
+        draftInsert;
       const retry = await supabase
         .from("orders")
         .insert(withoutParcels)
@@ -559,6 +605,10 @@ export async function createDraftOrderFromParse(
       draftParcels,
       liveStandardEstimate(
         await loadDispatchSchedule(supabase, params.businessId),
+      ),
+      liveServiceEstimate(
+        await loadDispatchSchedule(supabase, params.businessId),
+        "next_day",
       ),
     ),
   );
@@ -1010,6 +1060,9 @@ export function buildDraftConfirmationText(
   settings?: ShopDeliverySettings | null,
   chosenMethod?: DeliveryMethod | null,
   sizeClass?: SizeClass,
+  estimate?: DeliveryEstimate | null,
+  nextDayEstimate?: DeliveryEstimate | null,
+  chosenService?: DeliveryService | null,
 ): string {
   return formatConfirmationMessage(
     lines.map((line) => ({
@@ -1031,7 +1084,10 @@ export function buildDraftConfirmationText(
     chosenMethod,
     sizeClass,
     undefined,
-    liveStandardEstimate(defaultDispatchSchedule()),
+    estimate ?? liveStandardEstimate(defaultDispatchSchedule()),
+    nextDayEstimate ??
+      liveServiceEstimate(defaultDispatchSchedule(), "next_day"),
+    chosenService,
   );
 }
 
@@ -1044,6 +1100,8 @@ function formatConfirmationMessage(
   sizeClassOverride?: SizeClass,
   parcelsOverride?: PackedParcel[] | null,
   estimate?: DeliveryEstimate | null,
+  nextDayEstimate?: DeliveryEstimate | null,
+  chosenService?: DeliveryService | null,
 ): string {
   const items = formatItemLines(lines);
   const packed = packParcels(
@@ -1072,10 +1130,10 @@ function formatConfirmationMessage(
     });
   }
 
-  const both = offersBothDeliveryOptions(quoteSettings);
+  const both = offersDeliveryChoice(quoteSettings);
   const method = chosenMethod ?? null;
 
-  // Both options offered and no choice yet: ask the numbered question.
+  // Choice required and none yet: ask the numbered question.
   if (both && method == null) {
     const gap = freeDeliveryGapPence(quoteSettings, goodsTotalPence);
     const thresholdGap = gap
@@ -1083,6 +1141,22 @@ function formatConfirmationMessage(
           amount: formatPence(gap),
         })}`
       : "";
+    if (nextDayOffered(quoteSettings)) {
+      return t("draft.delivery_choice_pending_nextday", lang, {
+        items,
+        goods: formatPence(goodsTotalPence),
+        options: formatDeliveryChoiceList({
+          settings: quoteSettings,
+          goodsTotalPence,
+          sizeClass,
+          parcels,
+          lang,
+          standardEstimate: estimate,
+          nextDayEstimate,
+        }),
+        threshold_gap: thresholdGap,
+      });
+    }
     const free = isDeliveryFree(quoteSettings, goodsTotalPence);
     const parcelCount = parcels?.length ?? 1;
     const paidLine =
@@ -1136,9 +1210,15 @@ function formatConfirmationMessage(
     method ??
     (quoteSettings.collectEnabled && !quoteSettings.deliveryEnabled
       ? "collect"
-      : quoteSettings.deliveryEnabled && !quoteSettings.collectEnabled
+      : quoteSettings.deliveryEnabled &&
+          !quoteSettings.collectEnabled &&
+          !nextDayOffered(quoteSettings)
         ? "delivery"
         : null);
+  const service: DeliveryService =
+    effectiveMethod === "delivery" && chosenService === "next_day"
+      ? "next_day"
+      : "standard";
 
   const deliveryLine = formatDeliveryLine({
     settings: quoteSettings,
@@ -1147,7 +1227,8 @@ function formatConfirmationMessage(
     sizeClass,
     parcels,
     lang,
-    estimate,
+    service,
+    estimate: service === "next_day" ? (nextDayEstimate ?? estimate) : estimate,
   });
   if (!deliveryLine) {
     return t("draft.confirmation", lang, {
@@ -1165,6 +1246,7 @@ function formatConfirmationMessage(
           effectiveMethod,
           sizeClass,
           parcels,
+          service,
         );
   return t("draft.confirmation_with_breakdown", lang, {
     items,
@@ -1243,13 +1325,21 @@ export async function previewDraftBuyerReply(
     0,
   );
 
-  const { data: biz } = await supabase
+  const bizSelect =
+    "delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence";
+  let { data: biz, error: bizError } = await supabase
     .from("businesses")
-    .select(
-      "delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence",
-    )
+    .select(`${bizSelect}, next_day_enabled`)
     .eq("id", businessId)
     .maybeSingle();
+  if (bizError && isMissingColumnError(bizError.message, "next_day_enabled")) {
+    const retry = await supabase
+      .from("businesses")
+      .select(bizSelect)
+      .eq("id", businessId)
+      .maybeSingle();
+    biz = retry.data as typeof biz;
+  }
   const settings = parseShopDeliverySettings(biz ?? {});
   const packed = packParcels(
     gate.lines.map((line) => ({
@@ -1263,10 +1353,12 @@ export async function previewDraftBuyerReply(
   const singleMethod: DeliveryMethod | null =
     orderSettings.collectEnabled && !orderSettings.deliveryEnabled
       ? "collect"
-      : orderSettings.deliveryEnabled && !orderSettings.collectEnabled
+      : orderSettings.deliveryEnabled &&
+          !orderSettings.collectEnabled &&
+          !nextDayOffered(orderSettings)
         ? "delivery"
         : null;
-  const chosen = offersBothDeliveryOptions(orderSettings) ? null : singleMethod;
+  const chosen = offersDeliveryChoice(orderSettings) ? null : singleMethod;
   const sizeClass = parcels
     ? largestParcelSize(parcels)
     : orderSizeClass(
@@ -1284,6 +1376,10 @@ export async function previewDraftBuyerReply(
       sizeClass,
       parcels,
       liveStandardEstimate(await loadDispatchSchedule(supabase, businessId)),
+      liveServiceEstimate(
+        await loadDispatchSchedule(supabase, businessId),
+        "next_day",
+      ),
     ),
   };
 }
