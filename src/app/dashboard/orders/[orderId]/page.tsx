@@ -14,6 +14,8 @@ import {
   formatParcelBreakdown,
   parseStoredParcels,
 } from "@/lib/orders/parcel-packing";
+import { packCopy, resolvePackLang } from "@/lib/orders/pack-copy";
+import { parcelsFromQuote } from "@/lib/orders/pack-order";
 import {
   formatDateTime,
   formatPence,
@@ -28,6 +30,7 @@ import { orderTrackingUrl } from "@/lib/storefront/url";
 
 import { requireSeller } from "../../require-seller";
 import { OrderActions } from "./order-actions";
+import { PackingCard } from "./packing-card";
 
 function shippingLines(value: unknown): string[] {
   if (!value || typeof value !== "object") return [];
@@ -52,6 +55,8 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   const { orderId } = await params;
   const { supabase, businessId } = await requireSeller();
 
+  const orderSelectWithPacked =
+    "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_service, delivery_fee_pence, delivery_courier_cost_pence, delivery_parcels, packed_at, packed_parcels, dispatch_by, estimated_delivery_from, estimated_delivery_to, refunded_amount_pence, application_fee_pence, seller_transfer_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)";
   const orderSelectWithParcels =
     "id, order_ref, status, dispute_status, total_pence, delivery_method, delivery_service, delivery_fee_pence, delivery_courier_cost_pence, delivery_parcels, dispatch_by, estimated_delivery_from, estimated_delivery_to, refunded_amount_pence, application_fee_pence, seller_transfer_pence, pricing_config_id, stripe_payment_intent_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, tracking_status, tracking_updated_at, delivered_at, shipping_address, created_at, channel, customer_id, return_reason, return_reason_detail, return_notes, return_auto_approved, return_restocked, payment_reminder_12h_outcome, payment_reminder_23h_outcome, customers(id, phone_e164, name)";
   const orderSelectWithParcelsNoService =
@@ -63,36 +68,46 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
 
   let { data: order, error: orderError } = await supabase
     .from("orders")
-    .select(orderSelectWithParcels)
+    .select(orderSelectWithPacked)
     .eq("id", orderId)
     .eq("business_id", businessId)
     .maybeSingle();
   if (orderError) {
-    const noServiceRetry = await supabase
+    const packedRetry = await supabase
       .from("orders")
-      .select(orderSelectWithParcelsNoService)
+      .select(orderSelectWithParcels)
       .eq("id", orderId)
       .eq("business_id", businessId)
       .maybeSingle();
-    if (!noServiceRetry.error) {
-      order = noServiceRetry.data as typeof order;
+    if (!packedRetry.error) {
+      order = packedRetry.data as typeof order;
     } else {
-      const parcelsRetry = await supabase
+      const noServiceRetry = await supabase
         .from("orders")
-        .select(orderSelectParcelsOnly)
+        .select(orderSelectWithParcelsNoService)
         .eq("id", orderId)
         .eq("business_id", businessId)
         .maybeSingle();
-      if (!parcelsRetry.error) {
-        order = parcelsRetry.data as typeof order;
+      if (!noServiceRetry.error) {
+        order = noServiceRetry.data as typeof order;
       } else {
-        const retry = await supabase
+        const parcelsRetry = await supabase
           .from("orders")
-          .select(orderSelectNoParcels)
+          .select(orderSelectParcelsOnly)
           .eq("id", orderId)
           .eq("business_id", businessId)
           .maybeSingle();
-        order = retry.data as typeof order;
+        if (!parcelsRetry.error) {
+          order = parcelsRetry.data as typeof order;
+        } else {
+          const retry = await supabase
+            .from("orders")
+            .select(orderSelectNoParcels)
+            .eq("id", orderId)
+            .eq("business_id", businessId)
+            .maybeSingle();
+          order = retry.data as typeof order;
+        }
       }
     }
   }
@@ -141,6 +156,33 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
 
   const returnsLang = resolveReturnsLang(sellerLang);
   const restockLabels = returnsCopy(returnsLang);
+  const packLang = resolvePackLang(sellerLang);
+  const packLabels = packCopy(packLang);
+  const quotedParcels =
+    parcelsFromQuote(
+      (order as { delivery_parcels?: unknown }).delivery_parcels,
+    ) ?? [];
+  const packedParcels = parcelsFromQuote(
+    (order as { packed_parcels?: unknown }).packed_parcels,
+  );
+  const packedAt =
+    typeof (order as { packed_at?: unknown }).packed_at === "string" &&
+    String((order as { packed_at: string }).packed_at).trim()
+      ? String((order as { packed_at: string }).packed_at)
+      : null;
+  const packedOnLabel = packedAt
+    ? packLabels.packedOn(
+        new Intl.DateTimeFormat(packLang === "fr" ? "fr-FR" : "en-GB", {
+          timeZone: "Europe/London",
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        }).format(new Date(packedAt)),
+      )
+    : null;
+  const showPacking =
+    order.delivery_method === "delivery" &&
+    (order.status as string) === "PAID";
 
   const openDispute = (orderDisputes ?? []).find((d) =>
     isOpenDisputeStatus(d.status as string),
@@ -200,6 +242,14 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
             {order.order_ref as string}
           </h1>
           <StatusBadge status={order.status as string} />
+          {packedAt ? (
+            <span
+              className="inline-flex items-center rounded-full border border-tradeflow-status-success-border bg-tradeflow-status-success px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-success-text whitespace-nowrap"
+              data-tf-packed-badge
+            >
+              {packLabels.packed}
+            </span>
+          ) : null}
           {order.delivery_method === "delivery" ? (
             <p className="w-full text-sm text-[var(--tf-text-secondary)]">
               Delivery:{" "}
@@ -332,6 +382,17 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
             </p>
           )}
       </div>
+
+      {showPacking ? (
+        <PackingCard
+          orderId={order.id as string}
+          lang={packLang}
+          quotedParcels={quotedParcels}
+          packedAt={packedAt}
+          packedParcels={packedParcels}
+          packedOnLabel={packedOnLabel}
+        />
+      ) : null}
 
       <OrderActions
         orderId={order.id as string}

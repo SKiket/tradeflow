@@ -11,6 +11,8 @@ import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-lan
 import { fetchSellerAttention } from "@/lib/dashboard/seller-attention";
 import { resolveAttentionLang } from "@/lib/dashboard/seller-attention-copy";
 import { unwrapRelation } from "@/lib/orders/display";
+import { resolvePackLang } from "@/lib/orders/pack-copy";
+import { listToPackOrders } from "@/lib/orders/pack-order";
 
 import { PerformanceHomeLink } from "../performance-home-link";
 import { ShareHomeLink } from "../share-home-link";
@@ -30,14 +32,28 @@ export default async function OrdersPage({
   const initialPage = parseOrdersPage(params.page);
   const initialQuery = params.q?.trim() ?? "";
 
-  const [ordersResult, attention, sellerLang, paidFacts] = await Promise.all([
-    supabase
+  const ordersSelectWithPacked =
+    "id, order_ref, status, total_pence, created_at, delivery_method, packed_at, customers(phone_e164, name)";
+  const ordersSelect =
+    "id, order_ref, status, total_pence, created_at, delivery_method, customers(phone_e164, name)";
+
+  let ordersResult: {
+    data: Array<Record<string, unknown>> | null;
+    error: { message: string } | null;
+  } = await supabase
+    .from("orders")
+    .select(ordersSelectWithPacked)
+    .eq("business_id", businessId)
+    .order("created_at", { ascending: false });
+  if (ordersResult.error && /packed_at/i.test(ordersResult.error.message)) {
+    ordersResult = await supabase
       .from("orders")
-      .select(
-        "id, order_ref, status, total_pence, created_at, delivery_method, customers(phone_e164, name)",
-      )
+      .select(ordersSelect)
       .eq("business_id", businessId)
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false });
+  }
+
+  const [attention, sellerLang, paidFacts, toPackResult] = await Promise.all([
     fetchSellerAttention(supabase, {
       id: business.id,
       stripe_connected_account_id:
@@ -49,10 +65,13 @@ export default async function OrdersPage({
     }),
     getBusinessSellerLanguage(supabase, businessId),
     fetchPaidOrderFacts(supabase, businessId),
+    listToPackOrders(supabase, businessId),
   ]);
 
   const { data, error } = ordersResult;
   const lang = resolveAttentionLang(sellerLang);
+  const packLang = resolvePackLang(sellerLang);
+  const toPack = toPackResult.ok ? toPackResult.orders : [];
   const perfLang = resolvePerformanceLang(sellerLang);
   const recentSales = totalsFor(
     paidFacts.facts.filter((row) =>
@@ -87,6 +106,10 @@ export default async function OrdersPage({
       customer_phone: customer?.phone_e164 ?? null,
       customer_name: customer?.name ?? null,
       delivery_method: (row.delivery_method as string | null) ?? null,
+      packed_at:
+        typeof (row as { packed_at?: unknown }).packed_at === "string"
+          ? String((row as { packed_at: string }).packed_at)
+          : null,
     };
   });
 
@@ -110,6 +133,8 @@ export default async function OrdersPage({
       >
         <OrdersTable
           orders={orders}
+          toPack={toPack}
+          lang={packLang}
           initialStatus={initialStatus}
           initialPage={initialPage}
           initialQuery={initialQuery}

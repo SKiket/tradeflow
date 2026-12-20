@@ -7,18 +7,22 @@ import { ClipboardList } from "lucide-react";
 
 import { StatusBadge } from "@/components/orders/status-badge";
 import { Input } from "@/components/ui/input";
+import { formatDispatchByDate } from "@/lib/orders/delivery-estimate";
 import {
   formatDateTime,
   formatPence,
   SELLER_STATUSES,
   statusLabel,
 } from "@/lib/orders/display";
+import { packCopy, type PackLang } from "@/lib/orders/pack-copy";
 
+import { MarkAllPacked } from "./mark-all-packed";
 import {
   buildOrdersHref,
   ORDERS_PAGE_SIZE,
   parseOrdersPage,
   parseOrdersStatus,
+  TO_PACK_FILTER,
 } from "./orders-query";
 
 export type OrderListRow = {
@@ -30,21 +34,46 @@ export type OrderListRow = {
   customer_phone: string | null;
   customer_name: string | null;
   delivery_method: string | null;
+  packed_at?: string | null;
+};
+
+export type ToPackListRow = {
+  id: string;
+  orderRef: string;
+  dispatchBy: string | null;
+  overdue: boolean;
+  itemsSummary: string;
 };
 
 export { ORDERS_PAGE_SIZE, parseOrdersPage, parseOrdersStatus };
 
+function PackedBadge({ lang }: { lang: PackLang }) {
+  return (
+    <span
+      className="inline-flex items-center rounded-full border border-tradeflow-status-success-border bg-tradeflow-status-success px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-success-text whitespace-nowrap"
+      data-tf-packed-badge
+    >
+      {packCopy(lang).packed}
+    </span>
+  );
+}
+
 export function OrdersTable({
   orders,
+  toPack = [],
+  lang = "en",
   initialStatus = "ALL",
   initialPage = 1,
   initialQuery = "",
 }: {
   orders: OrderListRow[];
+  toPack?: ToPackListRow[];
+  lang?: PackLang;
   initialStatus?: string;
   initialPage?: number;
   initialQuery?: string;
 }) {
+  const copy = packCopy(lang);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -53,6 +82,7 @@ export function OrdersTable({
   );
   const page = parseOrdersPage(searchParams.get("page") ?? String(initialPage));
   const [query, setQuery] = useState(initialQuery);
+  const showingToPack = statusFilter === TO_PACK_FILTER;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -71,11 +101,23 @@ export function OrdersTable({
     });
   }, [orders, statusFilter, query]);
 
-  const total = filtered.length;
+  const filteredToPack = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return toPack;
+    return toPack.filter((order) =>
+      `${order.orderRef} ${order.itemsSummary}`.toLowerCase().includes(q),
+    );
+  }, [toPack, query]);
+
+  const total = showingToPack ? filteredToPack.length : filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / ORDERS_PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const startIndex = (safePage - 1) * ORDERS_PAGE_SIZE;
   const pageRows = filtered.slice(startIndex, startIndex + ORDERS_PAGE_SIZE);
+  const toPackRows = filteredToPack.slice(
+    startIndex,
+    startIndex + ORDERS_PAGE_SIZE,
+  );
   const showingFrom = total === 0 ? 0 : startIndex + 1;
   const showingTo = Math.min(startIndex + ORDERS_PAGE_SIZE, total);
 
@@ -136,6 +178,9 @@ export function OrdersTable({
             className="flex h-9 w-full rounded-lg border border-input bg-background px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <option value="ALL">All statuses ({orders.length})</option>
+            <option value={TO_PACK_FILTER}>
+              {copy.toPack} ({toPack.length})
+            </option>
             {SELLER_STATUSES.map((status) => {
               const count = orders.filter((order) => order.status === status)
                 .length;
@@ -149,7 +194,55 @@ export function OrdersTable({
         </label>
       </div>
 
-      {filtered.length === 0 ? (
+      {showingToPack ? (
+        <div className="space-y-4" data-tf-to-pack>
+          <MarkAllPacked
+            orderIds={filteredToPack.map((order) => order.id)}
+            lang={lang}
+          />
+          {filteredToPack.length === 0 ? (
+            <p className="rounded-xl border bg-muted/30 px-4 py-8 text-center text-sm text-muted-foreground">
+              {copy.emptyToPack}
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground" data-tf-orders-showing>
+                Showing {showingFrom}–{showingTo} of {total}
+              </p>
+              <div className="space-y-2">
+                {toPackRows.map((order) => (
+                  <Link
+                    key={order.id}
+                    href={`/dashboard/orders/${order.id}`}
+                    className="flex w-full flex-col gap-2 rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 text-left shadow-xs transition-colors hover:bg-[var(--tf-bg-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold">{order.orderRef}</span>
+                      {order.overdue ? (
+                        <span
+                          className="inline-flex items-center rounded-full border border-tradeflow-status-attention-border bg-tradeflow-status-attention px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-attention-text whitespace-nowrap"
+                          data-tf-overdue
+                        >
+                          {copy.overdue}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="text-sm text-[var(--tf-text-secondary)]">
+                      {order.itemsSummary}
+                    </p>
+                    <p className="text-sm text-[var(--tf-text-primary)]">
+                      {copy.dispatchBy}:{" "}
+                      {order.dispatchBy
+                        ? formatDispatchByDate(order.dispatchBy, lang)
+                        : "—"}
+                    </p>
+                  </Link>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      ) : filtered.length === 0 ? (
         <p className="rounded-xl border bg-muted/30 px-4 py-8 text-center text-sm text-muted-foreground">
           No orders match this filter.
         </p>
@@ -170,6 +263,7 @@ export function OrdersTable({
                   <span className="text-sm font-semibold">{order.order_ref}</span>
                   <span className="inline-flex items-center gap-1.5">
                     <StatusBadge status={order.status} />
+                    {order.packed_at ? <PackedBadge lang={lang} /> : null}
                     {order.delivery_method === "collect" ? (
                       <span
                         className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-info-text whitespace-nowrap"
@@ -221,6 +315,7 @@ export function OrdersTable({
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-1.5">
                         <StatusBadge status={order.status} />
+                        {order.packed_at ? <PackedBadge lang={lang} /> : null}
                         {order.delivery_method === "collect" ? (
                           <span
                             className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-info-text whitespace-nowrap"
@@ -245,6 +340,8 @@ export function OrdersTable({
               </tbody>
             </table>
           </div>
+        </>
+      )}
 
           {totalPages > 1 ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -287,8 +384,6 @@ export function OrdersTable({
               )}
             </div>
           ) : null}
-        </>
-      )}
     </div>
   );
 }
