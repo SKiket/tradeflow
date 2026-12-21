@@ -205,6 +205,16 @@ function isTransitWorkingDay(ymd: string): boolean {
   return weekday >= 1 && weekday <= 5 && !isEnglandWalesBankHoliday(ymd);
 }
 
+/** England & Wales working day: Monday–Friday, excluding bank holidays. */
+export function isLondonWorkingDay(ymd: string): boolean {
+  return isTransitWorkingDay(ymd);
+}
+
+/** Add N England & Wales working days after a London YYYY-MM-DD date. */
+export function addLondonWorkingDays(fromYmd: string, workingDays: number): string {
+  return addTransitWorkingDays(fromYmd, workingDays);
+}
+
 function nextSellerDispatchDay(ymd: string, dispatchDays: number[]): string {
   let cursor = addCalendarDays(ymd, 1);
   for (let i = 0; i < 21; i += 1) {

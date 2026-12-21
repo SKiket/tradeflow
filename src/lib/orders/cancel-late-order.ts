@@ -15,7 +15,10 @@ import {
   formatBuyerPaidAmount,
   isCancellableByBuyer,
 } from "@/lib/orders/buyer-cancel";
-import { londonClock } from "@/lib/orders/delivery-estimate";
+import {
+  addLondonWorkingDays,
+  londonClock,
+} from "@/lib/orders/delivery-estimate";
 import {
   buyerPaidTotalPence,
   initiateRefund,
@@ -39,6 +42,7 @@ export type CancelLateOrderDeps = {
   initiateRefund?: typeof initiateRefund;
   now?: Date;
   todayYmd?: string;
+  reason?: "buyer" | "auto";
 };
 
 type OrderRow = {
@@ -54,6 +58,7 @@ type OrderRow = {
   delivery_fee_pence: number | null;
   restocked_at: string | null;
   cancelled_late_at: string | null;
+  packed_at: string | null;
 };
 
 function isMissingColumn(message: string | undefined, column: string): boolean {
@@ -67,7 +72,7 @@ async function loadOrder(
   const { data, error } = await supabase
     .from("orders")
     .select(
-      "id, order_ref, business_id, customer_id, status, delivery_method, deleted_at, dispatch_by, total_pence, delivery_fee_pence, restocked_at, cancelled_late_at",
+      "id, order_ref, business_id, customer_id, status, delivery_method, deleted_at, dispatch_by, total_pence, delivery_fee_pence, restocked_at, cancelled_late_at, packed_at",
     )
     .eq("id", orderId)
     .maybeSingle();
@@ -79,11 +84,27 @@ async function orderStillCancellable(
   supabase: SupabaseClient,
   order: OrderRow,
   todayYmd: string,
+  reason: "buyer" | "auto",
 ): Promise<boolean> {
   const hasOpenDispute = await orderHasOpenDispute(supabase, {
     businessId: order.business_id,
     orderId: order.id,
   });
+  if (reason === "auto") {
+    const due =
+      typeof order.dispatch_by === "string" && order.dispatch_by.trim()
+        ? order.dispatch_by.slice(0, 10)
+        : null;
+    return (
+      !hasOpenDispute &&
+      order.status === ORDER_STATUS.PAID &&
+      order.delivery_method === "delivery" &&
+      order.deleted_at == null &&
+      !(typeof order.packed_at === "string" && order.packed_at.trim()) &&
+      due != null &&
+      todayYmd > addLondonWorkingDays(due, 2)
+    );
+  }
   return isCancellableByBuyer(
     {
       status: order.status,
@@ -178,6 +199,7 @@ async function alertSeller(params: {
   amountPence: number;
   labelsBought: boolean;
   failed: boolean;
+  auto: boolean;
 }): Promise<void> {
   const result = await notifySellerOfBuyerCancel({
     businessId: params.order.business_id,
@@ -186,6 +208,7 @@ async function alertSeller(params: {
     amountLabel: formatBuyerPaidAmount(params.amountPence),
     labelsAlreadyBought: params.labelsBought,
     failed: params.failed,
+    auto: params.auto,
     supabase: params.supabase,
   });
   if (!result.ok) {
@@ -204,6 +227,7 @@ export async function cancelLateOrder(
 ): Promise<CancelLateOrderResult> {
   const todayYmd = deps?.todayYmd ?? londonClock(deps?.now ?? new Date()).ymd;
   const refundFn = deps?.initiateRefund ?? initiateRefund;
+  const reason = deps?.reason ?? "buyer";
 
   let claimed = false;
   try {
@@ -220,7 +244,12 @@ export async function cancelLateOrder(
       return { ok: false, reason: "not_cancellable" };
     }
 
-    const cancellable = await orderStillCancellable(supabase, order, todayYmd);
+    const cancellable = await orderStillCancellable(
+      supabase,
+      order,
+      todayYmd,
+      reason,
+    );
     if (!cancellable) {
       return { ok: false, reason: "not_cancellable" };
     }
@@ -249,6 +278,7 @@ export async function cancelLateOrder(
         amountPence,
         labelsBought,
         failed: true,
+        auto: reason === "auto",
       });
       return { ok: false, reason: "failed", error };
     }
@@ -265,6 +295,7 @@ export async function cancelLateOrder(
         amountPence,
         labelsBought,
         failed: true,
+        auto: reason === "auto",
       });
       return { ok: false, reason: "failed", error };
     }
@@ -287,6 +318,7 @@ export async function cancelLateOrder(
         amountPence,
         labelsBought,
         failed: true,
+        auto: reason === "auto",
       });
       return { ok: false, reason: "failed", error };
     }
@@ -308,6 +340,7 @@ export async function cancelLateOrder(
       amountPence,
       labelsBought,
       failed: false,
+      auto: reason === "auto",
     });
 
     return {
@@ -333,6 +366,7 @@ export async function cancelLateOrder(
           }),
           labelsBought: false,
           failed: true,
+          auto: reason === "auto",
         });
       }
     } catch (alertError) {

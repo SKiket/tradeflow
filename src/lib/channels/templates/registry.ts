@@ -31,7 +31,9 @@ export type TemplateKey =
   | "seller_dispute_reminder"
   | "seller_dispute_charge"
   | "seller_fraud_warning"
-  | "seller_order_cancelled";
+  | "seller_order_cancelled"
+  | "seller_autocancel_warning"
+  | "order_late_auto_cancelled";
 
 export interface TemplateVariableDef {
   /** Logical name used by callers (mapped to {{n}} by position). */
@@ -364,6 +366,30 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "The buyer cancelled late order {{1}} for a full refund of {{2}}. Open {{3}} for details. Thank you.",
       fr: "L'acheteur a annulé la commande en retard {{1}} avec un remboursement intégral de {{2}}. Ouvrez {{3}} pour les détails. Merci.",
+    },
+  },
+  {
+    key: "seller_autocancel_warning",
+    category: "utility",
+    variables: [
+      { name: "orderRef", sample: "TF-ABC123" },
+      { name: "packByDate", sample: "Tue 21 Jul" },
+    ],
+    bodies: {
+      en: "Order {{1}} has not been packed. If it is not packed by {{2}} it will be cancelled and refunded in full.",
+      fr: "La commande {{1}} n'a pas été emballée. Si elle n'est pas emballée d'ici {{2}} elle sera annulée et remboursée intégralement.",
+    },
+  },
+  {
+    key: "order_late_auto_cancelled",
+    category: "utility",
+    variables: [
+      { name: "orderRef", sample: "TF-ABC123" },
+      { name: "amount", sample: "£19.49" },
+    ],
+    bodies: {
+      en: "Sorry, order {{1}} was not sent by the seller in time, so we have cancelled it. Your full refund of {{2}} is on its way and can take 5 to 10 working days.",
+      fr: "Désolé, la commande {{1}} n'a pas été envoyée à temps par le vendeur, nous l'avons donc annulée. Votre remboursement intégral de {{2}} est en route et peut prendre 5 à 10 jours ouvrés.",
     },
   },
 ] as const;

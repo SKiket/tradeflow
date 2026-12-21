@@ -40,6 +40,7 @@ import {
   notifySellerOfPackReminder,
   type SellerNotifyResult,
 } from "@/lib/support/notify-seller";
+import { runAutoCancel } from "@/lib/orders/auto-cancel";
 
 export type PackRemindersResult = {
   shopsChecked: number;
@@ -50,6 +51,7 @@ export type PackRemindersResult = {
   lateNoticesSent: number;
   lateNoticeFailures: number;
   estimatesRefreshed: number;
+  runSummary?: string;
 };
 
 type ShopRow = {
@@ -224,6 +226,7 @@ export async function runPackReminders(
     notify?: typeof notifySellerOfPackReminder;
     sendLateNotice?: typeof sendBuyerLateNotice;
     lateNoticeOffersCancel?: boolean;
+    autoCancelEnabled?: boolean;
   } = {},
 ): Promise<PackRemindersResult> {
   const now = options.now ?? new Date();
@@ -326,6 +329,20 @@ export async function runPackReminders(
         error: err instanceof Error ? err.message : String(err),
       });
     }
+  }
+
+  try {
+    const auto = await runAutoCancel(admin, {
+      now,
+      businessIds: options.businessIds,
+      enabled: options.autoCancelEnabled,
+    });
+    counts.runSummary = auto.runSummary;
+  } catch (err) {
+    console.error("[pack-reminders] auto-cancel failed", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    counts.runSummary = "auto-cancel failed";
   }
 
   return counts;

@@ -21,6 +21,35 @@ export interface SellerNotifyResult {
   reason?: string;
 }
 
+/** Business language if set, otherwise the seller WhatsApp customer's language. */
+export async function resolveSellerNoticeLang(
+  supabase: SupabaseClient,
+  businessId: string,
+): Promise<"en" | "fr"> {
+  const raw = await getBusinessSellerLanguage(supabase, businessId);
+  if (raw?.trim()) {
+    return raw.trim().toLowerCase().startsWith("fr") ? "fr" : "en";
+  }
+  const { data: business } = await supabase
+    .from("businesses")
+    .select("seller_whatsapp_phone_e164")
+    .eq("id", businessId)
+    .maybeSingle();
+  const phone = business?.seller_whatsapp_phone_e164?.trim();
+  if (!phone) return "en";
+  const { data: customer } = await supabase
+    .from("customers")
+    .select("preferred_language")
+    .eq("business_id", businessId)
+    .eq("phone_e164", phone)
+    .maybeSingle();
+  const lang =
+    typeof customer?.preferred_language === "string"
+      ? customer.preferred_language
+      : "";
+  return lang.trim().toLowerCase().startsWith("fr") ? "fr" : "en";
+}
+
 /**
  * WhatsApp the seller about a support question the assistant could not answer.
  */
@@ -559,14 +588,13 @@ export async function notifySellerOfBuyerCancel(params: {
   amountLabel: string;
   labelsAlreadyBought: boolean;
   failed: boolean;
+  auto?: boolean;
   supabase: SupabaseClient;
 }): Promise<SellerNotifyResult> {
-  const sellerLangRaw = await getBusinessSellerLanguage(
+  const lang = await resolveSellerNoticeLang(
     params.supabase,
     params.businessId,
   );
-  const lang: "en" | "fr" =
-    (sellerLangRaw ?? "en").trim().toLowerCase().startsWith("fr") ? "fr" : "en";
   const url = `${publicAppOrigin()}/dashboard/orders/${params.orderId}`;
   let text: string;
   if (params.failed) {
@@ -574,6 +602,11 @@ export async function notifySellerOfBuyerCancel(params: {
       lang === "fr"
         ? `Nous n'avons pas pu annuler la commande ${params.orderRef} pour le moment. Vérifiez la commande dans votre tableau de bord Jelillow.`
         : `We could not cancel order ${params.orderRef} right now. Please check the order in your Jelillow dashboard.`;
+  } else if (params.auto) {
+    text =
+      lang === "fr"
+        ? `La commande ${params.orderRef} a été annulée automatiquement parce qu'elle n'a pas été emballée à temps. Elle a été remboursée intégralement et le stock a été remis en vente.`
+        : `Order ${params.orderRef} was cancelled automatically because it was not packed in time. It has been refunded in full and the stock returned.`;
   } else {
     text =
       lang === "fr"
@@ -657,6 +690,100 @@ export async function notifySellerOfBuyerCancel(params: {
         orderRef: params.orderRef,
         amount: params.amountLabel,
         url,
+      },
+    },
+  });
+  if (sent.ok) return sent;
+  return { ...sent, ok: false, reason: "outside_window_or_failed" };
+}
+
+/**
+ * WhatsApp the seller the day before an unpacked order would be auto-cancelled.
+ * Inside the 24h window: free-form. Outside: seller_autocancel_warning only
+ * once approved. Never uses seller_needs_attention.
+ */
+export async function notifySellerOfAutoCancelWarning(params: {
+  businessId: string;
+  orderRef: string;
+  packByDate: string;
+  text: string;
+  supabase: SupabaseClient;
+}): Promise<SellerNotifyResult> {
+  const text = params.text;
+  const { data: business, error } = await params.supabase
+    .from("businesses")
+    .select("seller_whatsapp_phone_e164")
+    .eq("id", params.businessId)
+    .maybeSingle();
+  if (error) {
+    return {
+      attempted: true,
+      ok: false,
+      error: error.message,
+      reason: "outside_window_or_failed",
+      text,
+    };
+  }
+  const sellerPhone = business?.seller_whatsapp_phone_e164?.trim();
+  if (!sellerPhone) {
+    return {
+      attempted: false,
+      ok: false,
+      error: "no_seller_whatsapp_phone_e164",
+      reason: "outside_window_or_failed",
+      text,
+    };
+  }
+
+  const lang = await resolveSellerNoticeLang(
+    params.supabase,
+    params.businessId,
+  );
+
+  const { data: customer } = await params.supabase
+    .from("customers")
+    .select("last_customer_message_at")
+    .eq("business_id", params.businessId)
+    .eq("phone_e164", sellerPhone)
+    .maybeSingle();
+  const inWindow = isInServiceWindow({
+    last_customer_message_at:
+      (customer?.last_customer_message_at as string | null) ?? null,
+  });
+
+  if (inWindow) {
+    const sent = await notifySeller({
+      businessId: params.businessId,
+      text,
+      supabase: params.supabase,
+      label: "seller auto-cancel warning",
+    });
+    if (sent.ok) return sent;
+    return { ...sent, ok: false, reason: "outside_window_or_failed" };
+  }
+
+  if (!isTemplatesEnabled()) {
+    return { ...AUTO_LABEL_NOTIFY_FAIL, text };
+  }
+
+  const approved = await lookupApprovedTemplate({
+    supabase: params.supabase,
+    key: "seller_autocancel_warning",
+    language: lang,
+    businessId: params.businessId,
+  });
+  if (!approved) return { ...AUTO_LABEL_NOTIFY_FAIL, text };
+
+  const sent = await notifySeller({
+    businessId: params.businessId,
+    text,
+    supabase: params.supabase,
+    label: "seller auto-cancel warning",
+    template: {
+      key: "seller_autocancel_warning",
+      variables: {
+        orderRef: params.orderRef,
+        packByDate: params.packByDate,
       },
     },
   });

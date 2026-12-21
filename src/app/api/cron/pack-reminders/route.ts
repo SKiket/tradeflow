@@ -24,7 +24,8 @@ export async function POST(request: NextRequest) {
       lateNoticesSent: result.lateNoticesSent,
       lateNoticeFailures: result.lateNoticeFailures,
       estimatesRefreshed: result.estimatesRefreshed,
+      runSummary: result.runSummary,
     });
-    return result;
+    return { ...result, runSummary: result.runSummary ?? null };
   });
 }
