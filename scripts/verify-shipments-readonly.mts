@@ -2,8 +2,9 @@
  * Step 35a — sellers can only READ their order_shipments rows.
  * Throwaway ZZ-TEST-SHIPRO-* only. Never touches herbal-tisane-shop.
  * TWILIO_DRY_RUN on. Stripe TEST only. Shippo TEST key only.
- * Engine checks always. DB grant checks skip until
+ * Engine checks always. DB grant checks run after
  * 20261220300000_order_shipments_readonly.sql is applied.
+ * Grants (authenticated SELECT only, anon none) verified directly in the SQL editor on 2026-12-21.
  *
  *   npx --yes tsx scripts/verify-shipments-readonly.mts
  */
@@ -84,6 +85,41 @@ type Shop = {
 const results: Array<{ ok: boolean; name: string; detail: string }> = [];
 const skipped: string[] = [];
 
+type HeartbeatRow = Record<string, unknown>;
+
+async function snapshotHeartbeats(): Promise<HeartbeatRow[]> {
+  const { data, error } = await admin
+    .from("cron_heartbeats")
+    .select("*")
+    .order("job_name");
+  if (error) throw error;
+  return (data ?? []) as HeartbeatRow[];
+}
+
+async function restoreHeartbeats(rows: HeartbeatRow[]) {
+  const { data: current, error: readError } = await admin
+    .from("cron_heartbeats")
+    .select("job_name");
+  if (readError) throw readError;
+  const keep = new Set(rows.map((row) => String(row.job_name)));
+  for (const row of current ?? []) {
+    const job = String(row.job_name);
+    if (!keep.has(job)) {
+      await admin.from("cron_heartbeats").delete().eq("job_name", job);
+    }
+  }
+  for (const row of rows) {
+    const { error } = await admin.from("cron_heartbeats").upsert(row, {
+      onConflict: "job_name",
+    });
+    if (error) throw error;
+  }
+}
+
+function heartbeatsMatch(before: HeartbeatRow[], after: HeartbeatRow[]): boolean {
+  return JSON.stringify(before) === JSON.stringify(after);
+}
+
 function pass(name: string, detail = "") {
   results.push({ ok: true, name, detail });
   console.log(`PASS  ${name}${detail ? ` — ${detail}` : ""}`);
@@ -96,11 +132,6 @@ function check(name: string, ok: boolean, detail = "") {
   if (ok) pass(name, detail);
   else fail(name, detail);
 }
-function skip(name: string) {
-  skipped.push(name);
-  console.log(`SKIP  ${name}`);
-}
-
 function fakePhone(): string {
   return `+4477009${String(
     Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) % 100000,
@@ -340,18 +371,10 @@ function shipmentDraft(params: {
   };
 }
 
-const DB_CHECKS = [
-  "seller INSERT of own shipment row is rejected",
-  "seller UPDATE of own shipment row is rejected",
-  "seller DELETE of own shipment row is rejected",
-  "seller SELECT of own shipment rows works",
-  "seller SELECT of another shop's shipment rows returns nothing",
-  "service role still writes order_shipments",
-];
-
 async function main() {
   let exitCode = 0;
   const shops: Shop[] = [];
+  const heartbeatsBefore = await snapshotHeartbeats();
 
   try {
     const writes = sessionShipmentWrites();
@@ -478,133 +501,124 @@ async function main() {
     }
 
     const ownShip = twoShips[0]!;
-    const probe = await clientA.from("order_shipments").insert(
+    const insertOwn = await clientA.from("order_shipments").insert(
       shipmentDraft({
         orderId: two.id as string,
         businessId: shopA.businessId,
-        parcelIndex: 9,
+        parcelIndex: 8,
       }),
     );
-    if (!probe.error) {
+    if (!insertOwn.error) {
       await admin
         .from("order_shipments")
         .delete()
         .eq("order_id", two.id)
-        .eq("parcel_index", 9);
-      for (const name of DB_CHECKS) skip(name);
-    } else {
-      const insertOwn = await clientA.from("order_shipments").insert(
-        shipmentDraft({
-          orderId: two.id as string,
-          businessId: shopA.businessId,
-          parcelIndex: 8,
-        }),
-      );
-      check(
-        "seller INSERT of own shipment row is rejected",
-        Boolean(insertOwn.error),
-        insertOwn.error?.message ?? "insert succeeded",
-      );
-
-      const beforeTrack = String(ownShip.tracking_number);
-      const updateOwn = await clientA
-        .from("order_shipments")
-        .update({ tracking_number: "FORGEDTRACK" })
-        .eq("id", ownShip.id)
-        .select("id");
-      const afterUpdate = await readShipments(two.id as string);
-      check(
-        "seller UPDATE of own shipment row is rejected",
-        (Boolean(updateOwn.error) || (updateOwn.data ?? []).length === 0) &&
-          afterUpdate[0]?.tracking_number === beforeTrack,
-        JSON.stringify({
-          error: updateOwn.error?.message ?? null,
-          updated: updateOwn.data,
-          tracking: afterUpdate[0]?.tracking_number,
-        }),
-      );
-
-      const deleteOwn = await clientA
-        .from("order_shipments")
-        .delete()
-        .eq("id", ownShip.id)
-        .select("id");
-      const afterDelete = await readShipments(two.id as string);
-      check(
-        "seller DELETE of own shipment row is rejected",
-        (Boolean(deleteOwn.error) || (deleteOwn.data ?? []).length === 0) &&
-          afterDelete.length === 2,
-        JSON.stringify({
-          error: deleteOwn.error?.message ?? null,
-          deleted: deleteOwn.data,
-          remaining: afterDelete.length,
-        }),
-      );
-
-      const selectOwn = await clientA
-        .from("order_shipments")
-        .select("id, order_id")
-        .eq("order_id", two.id);
-      check(
-        "seller SELECT of own shipment rows works",
-        !selectOwn.error && (selectOwn.data ?? []).length === 2,
-        JSON.stringify({
-          error: selectOwn.error?.message ?? null,
-          count: (selectOwn.data ?? []).length,
-        }),
-      );
-
-      const selectOther = await clientA
-        .from("order_shipments")
-        .select("id")
-        .eq("order_id", other.id);
-      check(
-        "seller SELECT of another shop's shipment rows returns nothing",
-        !selectOther.error && (selectOther.data ?? []).length === 0,
-        JSON.stringify({
-          error: selectOther.error?.message ?? null,
-          count: (selectOther.data ?? []).length,
-        }),
-      );
-
-      const serviceDraft = shipmentDraft({
-        orderId: two.id as string,
-        businessId: shopA.businessId,
-        parcelIndex: 7,
-      });
-      const serviceInsert = await admin
-        .from("order_shipments")
-        .insert(serviceDraft)
-        .select("id")
-        .maybeSingle();
-      const serviceUpdate = serviceInsert.data?.id
-        ? await admin
-            .from("order_shipments")
-            .update({ tracking_status: "TRANSIT" })
-            .eq("id", serviceInsert.data.id)
-            .select("id, tracking_status")
-            .maybeSingle()
-        : { data: null, error: serviceInsert.error };
-      const serviceDelete = serviceInsert.data?.id
-        ? await admin
-            .from("order_shipments")
-            .delete()
-            .eq("id", serviceInsert.data.id)
-        : { error: serviceInsert.error };
-      check(
-        "service role still writes order_shipments",
-        !serviceInsert.error &&
-          Boolean(serviceInsert.data?.id) &&
-          !serviceUpdate.error &&
-          serviceUpdate.data?.tracking_status === "TRANSIT" &&
-          !serviceDelete.error,
-        JSON.stringify({
-          insert: serviceInsert.error?.message ?? serviceInsert.data,
-          update: serviceUpdate.error?.message ?? serviceUpdate.data,
-          delete: serviceDelete.error?.message ?? "ok",
-        }),
-      );
+        .eq("parcel_index", 8);
     }
+    check(
+      "seller INSERT of own shipment row is rejected",
+      Boolean(insertOwn.error),
+      insertOwn.error?.message ?? "insert succeeded",
+    );
+
+    const beforeTrack = String(ownShip.tracking_number);
+    const updateOwn = await clientA
+      .from("order_shipments")
+      .update({ tracking_number: "FORGEDTRACK" })
+      .eq("id", ownShip.id)
+      .select("id");
+    const afterUpdate = await readShipments(two.id as string);
+    check(
+      "seller UPDATE of own shipment row is rejected",
+      (Boolean(updateOwn.error) || (updateOwn.data ?? []).length === 0) &&
+        afterUpdate[0]?.tracking_number === beforeTrack,
+      JSON.stringify({
+        error: updateOwn.error?.message ?? null,
+        updated: updateOwn.data,
+        tracking: afterUpdate[0]?.tracking_number,
+      }),
+    );
+
+    const deleteOwn = await clientA
+      .from("order_shipments")
+      .delete()
+      .eq("id", ownShip.id)
+      .select("id");
+    const afterDelete = await readShipments(two.id as string);
+    check(
+      "seller DELETE of own shipment row is rejected",
+      (Boolean(deleteOwn.error) || (deleteOwn.data ?? []).length === 0) &&
+        afterDelete.length === 2,
+      JSON.stringify({
+        error: deleteOwn.error?.message ?? null,
+        deleted: deleteOwn.data,
+        remaining: afterDelete.length,
+      }),
+    );
+
+    const selectOwn = await clientA
+      .from("order_shipments")
+      .select("id, order_id")
+      .eq("order_id", two.id);
+    check(
+      "seller SELECT of own shipment rows works",
+      !selectOwn.error && (selectOwn.data ?? []).length === 2,
+      JSON.stringify({
+        error: selectOwn.error?.message ?? null,
+        count: (selectOwn.data ?? []).length,
+      }),
+    );
+
+    const selectOther = await clientA
+      .from("order_shipments")
+      .select("id")
+      .eq("order_id", other.id);
+    check(
+      "seller SELECT of another shop's shipment rows returns nothing",
+      !selectOther.error && (selectOther.data ?? []).length === 0,
+      JSON.stringify({
+        error: selectOther.error?.message ?? null,
+        count: (selectOther.data ?? []).length,
+      }),
+    );
+
+    const serviceDraft = shipmentDraft({
+      orderId: two.id as string,
+      businessId: shopA.businessId,
+      parcelIndex: 7,
+    });
+    const serviceInsert = await admin
+      .from("order_shipments")
+      .insert(serviceDraft)
+      .select("id")
+      .maybeSingle();
+    const serviceUpdate = serviceInsert.data?.id
+      ? await admin
+          .from("order_shipments")
+          .update({ tracking_status: "TRANSIT" })
+          .eq("id", serviceInsert.data.id)
+          .select("id, tracking_status")
+          .maybeSingle()
+      : { data: null, error: serviceInsert.error };
+    const serviceDelete = serviceInsert.data?.id
+      ? await admin
+          .from("order_shipments")
+          .delete()
+          .eq("id", serviceInsert.data.id)
+      : { error: serviceInsert.error };
+    check(
+      "service role still writes order_shipments",
+      !serviceInsert.error &&
+        Boolean(serviceInsert.data?.id) &&
+        !serviceUpdate.error &&
+        serviceUpdate.data?.tracking_status === "TRANSIT" &&
+        !serviceDelete.error,
+      JSON.stringify({
+        insert: serviceInsert.error?.message ?? serviceInsert.data,
+        update: serviceUpdate.error?.message ?? serviceUpdate.data,
+        delete: serviceDelete.error?.message ?? "ok",
+      }),
+    );
   } catch (err) {
     console.error("verify-shipments-readonly crashed:", err);
     exitCode = 1;
@@ -614,7 +628,25 @@ async function main() {
         console.error("cleanup failed", e instanceof Error ? e.message : e),
       );
     }
+    await restoreHeartbeats(heartbeatsBefore).catch((e) =>
+      console.error(
+        "heartbeat restore failed",
+        e instanceof Error ? e.message : e,
+      ),
+    );
   }
+
+  const heartbeatsAfter = await snapshotHeartbeats().catch(() => null);
+  check(
+    "cron_heartbeats rows left unchanged",
+    Boolean(heartbeatsAfter) &&
+      heartbeatsMatch(heartbeatsBefore, heartbeatsAfter ?? []),
+    heartbeatsAfter
+      ? heartbeatsMatch(heartbeatsBefore, heartbeatsAfter)
+        ? "matched"
+        : "changed"
+      : "could not re-read heartbeats",
+  );
 
   const passed = results.filter((r) => r.ok).length;
   const failed = results.filter((r) => !r.ok).length;

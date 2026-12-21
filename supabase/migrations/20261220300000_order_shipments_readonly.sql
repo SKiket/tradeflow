@@ -8,3 +8,6 @@ REVOKE INSERT, UPDATE, DELETE ON TABLE public.order_shipments FROM PUBLIC;
 DROP POLICY IF EXISTS order_shipments_insert ON public.order_shipments;
 DROP POLICY IF EXISTS order_shipments_update ON public.order_shipments;
 DROP POLICY IF EXISTS order_shipments_delete ON public.order_shipments;
+
+REVOKE TRUNCATE, REFERENCES, TRIGGER ON TABLE public.order_shipments FROM authenticated;
+REVOKE ALL ON TABLE public.order_shipments FROM anon;
