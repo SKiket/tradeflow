@@ -6,22 +6,16 @@ import { useRouter } from "next/navigation";
 
 import { Input } from "@/components/ui/input";
 import {
+  customersHref,
+  type CustomerListRow,
+} from "@/lib/customers/list-page";
+import {
   CUSTOMER_SEGMENTS,
-  customerMatchesSegment,
   type CustomerSegment,
 } from "@/lib/customers/segments";
 import { formatDateTime, formatPence } from "@/lib/orders/display";
 
-export type CustomerListRow = {
-  id: string;
-  name: string | null;
-  phone_e164: string;
-  order_count: number;
-  lifetime_value_pence: number;
-  last_order_at: string | null;
-  tags: string[];
-  created_at?: string | null;
-};
+export type { CustomerListRow };
 
 const SEGMENT_LABEL: Record<CustomerSegment, string> = {
   all: "All",
@@ -33,18 +27,22 @@ const SEGMENT_LABEL: Record<CustomerSegment, string> = {
 export function CustomersTable({
   customers,
   initialSegment,
+  segmentCounts,
+  range,
+  sort,
 }: {
   customers: CustomerListRow[];
   initialSegment: CustomerSegment;
+  segmentCounts: Record<CustomerSegment, number>;
+  range: string;
+  sort: string;
 }) {
   const router = useRouter();
-  const [segment, setSegment] = useState<CustomerSegment>(initialSegment);
   const [query, setQuery] = useState("");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return customers.filter((customer) => {
-      if (!customerMatchesSegment(customer, segment)) return false;
       if (!q) return true;
       const haystack = [
         customer.name ?? "",
@@ -55,7 +53,7 @@ export function CustomersTable({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [customers, segment, query]);
+  }, [customers, query]);
 
   function openCustomer(id: string) {
     router.push(`/dashboard/customers/${id}`);
@@ -76,17 +74,21 @@ export function CustomersTable({
         <label className="flex w-full flex-col gap-1 text-sm sm:w-64">
           <span className="font-medium">Segment</span>
           <select
-            value={segment}
+            value={initialSegment}
             onChange={(event) =>
-              setSegment(event.target.value as CustomerSegment)
+              router.push(
+                customersHref({
+                  segment: event.target.value,
+                  range,
+                  sort,
+                }),
+              )
             }
             aria-label="Filter by segment"
             className="flex h-9 w-full rounded-lg border border-input bg-background px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             {CUSTOMER_SEGMENTS.map((value) => {
-              const count = customers.filter((customer) =>
-                customerMatchesSegment(customer, value),
-              ).length;
+              const count = segmentCounts[value] ?? 0;
               return (
                 <option key={value} value={value}>
                   {SEGMENT_LABEL[value]} ({count})

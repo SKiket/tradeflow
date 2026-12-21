@@ -7,6 +7,13 @@ import {
 } from "@/lib/inbox/status";
 import { unwrapRelation } from "@/lib/orders/display";
 import { ORDER_STATUS } from "@/lib/orders/status";
+import {
+  clampListPage,
+  pageWindow,
+  parseListPage,
+  slicePage,
+} from "@/lib/pagination";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 export type InboxThreadSummary = {
   threadId: string;
@@ -21,7 +28,17 @@ export type InboxThreadSummary = {
   aiPausedUntil: string | null;
 };
 
-const MESSAGE_SCAN_LIMIT = 1500;
+export const INBOX_PAGE_SIZE = 30;
+
+export type InboxThreadsPage = {
+  threads: InboxThreadSummary[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+  from: number;
+  to: number;
+};
 
 const PLACED_STATUSES = new Set<string>([
   ORDER_STATUS.PENDING_CONFIRMATION,
@@ -51,23 +68,28 @@ function previewText(value: string | null, sourceKind?: string | null): string {
 
 /**
  * Group the seller's messages into conversation threads, newest activity first.
+ * Pages past the PostgREST 1000-row cap so older threads are not dropped.
  */
 export async function listInboxThreads(
   supabase: SupabaseClient,
   businessId: string,
 ): Promise<InboxThreadSummary[]> {
-  const { data: rows, error } = await supabase
-    .from("messages")
-    .select(
-      "id, thread_id, customer_id, direction, normalised_text, source_kind, ai_parse_result, created_at, customers(phone_e164, name, ai_paused_until)",
-    )
-    .eq("business_id", businessId)
-    .not("thread_id", "is", null)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(MESSAGE_SCAN_LIMIT);
+  const { rows, error } = await fetchAllRows<Record<string, unknown>>(
+    (from, to) =>
+      supabase
+        .from("messages")
+        .select(
+          "id, thread_id, customer_id, direction, normalised_text, source_kind, ai_parse_result, created_at, customers(phone_e164, name, ai_paused_until)",
+        )
+        .eq("business_id", businessId)
+        .not("thread_id", "is", null)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+  );
 
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(error);
 
   const byThread = new Map<
     string,
@@ -84,7 +106,7 @@ export async function listInboxThreads(
     }
   >();
 
-  for (const row of rows ?? []) {
+  for (const row of rows) {
     const threadId = row.thread_id as string | null;
     if (!threadId) continue;
     const customer = unwrapRelation(
@@ -134,22 +156,26 @@ export async function listInboxThreads(
     }
   }
 
-  const threadIds = [...byThread.keys()];
   const placed = new Set<string>();
-  if (threadIds.length > 0) {
-    const { data: orders, error: orderError } = await supabase
+  const { rows: orders, error: orderError } = await fetchAllRows<{
+    thread_id: string | null;
+    status: string | null;
+  }>((from, to) =>
+    supabase
       .from("orders")
       .select("thread_id, status")
       .eq("business_id", businessId)
-      .in("thread_id", threadIds)
-      .is("deleted_at", null);
-    if (orderError) throw new Error(orderError.message);
-    for (const order of orders ?? []) {
-      const threadId = order.thread_id as string | null;
-      if (!threadId) continue;
-      if (PLACED_STATUSES.has(order.status as string)) {
-        placed.add(threadId);
-      }
+      .not("thread_id", "is", null)
+      .is("deleted_at", null)
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  if (orderError) throw new Error(orderError);
+  for (const order of orders) {
+    const threadId = order.thread_id;
+    if (!threadId) continue;
+    if (PLACED_STATUSES.has(order.status ?? "")) {
+      placed.add(threadId);
     }
   }
 
@@ -175,4 +201,26 @@ export async function listInboxThreads(
       };
     })
     .sort((a, b) => (a.lastMessageAt < b.lastMessageAt ? 1 : -1));
+}
+
+export async function listInboxThreadsPage(
+  supabase: SupabaseClient,
+  businessId: string,
+  pageRaw?: string | null,
+): Promise<InboxThreadsPage> {
+  const all = await listInboxThreads(supabase, businessId);
+  const total = all.length;
+  const pageSize = INBOX_PAGE_SIZE;
+  const page = clampListPage(parseListPage(pageRaw), total, pageSize);
+  const pageCount = Math.max(1, Math.ceil(total / pageSize) || 1);
+  const { from, to } = pageWindow(page, pageSize, total);
+  return {
+    threads: slicePage(all, page, pageSize),
+    total,
+    page,
+    pageSize,
+    pageCount,
+    from,
+    to,
+  };
 }

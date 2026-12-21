@@ -1,16 +1,22 @@
 import Link from "next/link";
 
-import { listInboxThreads } from "@/lib/inbox/list-threads";
+import { ListPager } from "@/components/dashboard/list-pager";
+import { listInboxThreadsPage } from "@/lib/inbox/list-threads";
 
 import { requireSeller } from "../require-seller";
 import { InboxList } from "./inbox-list";
 
-export default async function InboxPage() {
+export default async function InboxPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const { page: pageParam } = await searchParams;
   const { supabase, businessId } = await requireSeller();
 
-  let threads;
+  let list;
   try {
-    threads = await listInboxThreads(supabase, businessId);
+    list = await listInboxThreadsPage(supabase, businessId, pageParam);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return (
@@ -23,15 +29,20 @@ export default async function InboxPage() {
     );
   }
 
+  const showing =
+    list.total === 0
+      ? ""
+      : `Showing ${list.from}-${list.to} of ${list.total} conversations`;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="tf-page-heading">Inbox</h1>
           <p className="text-sm text-muted-foreground">
-            {threads.length === 0
+            {list.total === 0
               ? "Your WhatsApp conversations will appear here."
-              : `${threads.length} conversation${threads.length === 1 ? "" : "s"}, newest first.`}
+              : `${list.total} conversation${list.total === 1 ? "" : "s"}, newest first.`}
           </p>
         </div>
         <Link
@@ -41,7 +52,22 @@ export default async function InboxPage() {
           Preview AI replies
         </Link>
       </div>
-      <InboxList threads={threads} />
+      <InboxList threads={list.threads} />
+      {list.total > 0 ? (
+        <ListPager
+          page={list.page}
+          pageCount={list.pageCount}
+          showing={showing}
+          prevHref={
+            list.page > 1 ? `/dashboard/inbox?page=${list.page - 1}` : null
+          }
+          nextHref={
+            list.page < list.pageCount
+              ? `/dashboard/inbox?page=${list.page + 1}`
+              : null
+          }
+        />
+      ) : null}
     </div>
   );
 }
