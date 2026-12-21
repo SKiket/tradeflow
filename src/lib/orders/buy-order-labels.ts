@@ -35,6 +35,7 @@ import {
   type ShippoShipment,
   type ShippoTransaction,
 } from "@/lib/shippo/client";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export type OrderShipmentRow = {
   id: string;
@@ -308,6 +309,7 @@ async function buyClaimedOrderLabels(
   const byIndex = new Map(
     existing.rows.map((row) => [row.parcel_index, row] as const),
   );
+  const writer = createAdminClient();
 
   const service = parseDeliveryService(order.delivery_service);
   const quotedCosts = quotedCourierCostsForParcels({
@@ -408,7 +410,7 @@ async function buyClaimedOrderLabels(
         ? transaction.qr_code_url.trim()
         : null;
 
-    const { data: inserted, error: insertError } = await params.supabase
+    const { data: inserted, error: insertError } = await writer
       .from("order_shipments")
       .insert({
         order_id: params.orderId,
