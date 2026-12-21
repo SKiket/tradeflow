@@ -4,6 +4,10 @@
  */
 import { t } from "@/lib/i18n";
 import {
+  lateNoticeCancelSentence,
+  trackingCancelSentence,
+} from "@/lib/orders/buyer-cancel";
+import {
   estimateDelivery,
   formatEstimateWindow,
   londonClock,
@@ -20,11 +24,8 @@ export const LATE_NOTICE_LAST_HOUR = 18;
 
 export const MAX_LATE_NOTICE_ATTEMPTS = 3;
 
-/**
- * Turned on in 34b-3c when buyers can really cancel for a refund.
- * Until then the notice must NOT offer it.
- */
-export const LATE_NOTICE_OFFERS_CANCEL = false;
+/** Buyers can cancel a late unshipped order for a full refund (34b-3c-1). */
+export const LATE_NOTICE_OFFERS_CANCEL = true;
 
 export type LateNoticeOrder = {
   status?: string | null;
@@ -81,16 +82,13 @@ export function lateNoticeText(params: {
   url: string;
   offersCancel: boolean;
 }): string {
+  const windowStop = params.window.endsWith(".") ? "" : ".";
   const base =
     params.lang === "fr"
-      ? `Désolé — votre commande ${params.orderRef} de ${params.shopName} n'a pas encore été envoyée. Elle devrait maintenant arriver ${params.window}. Vous pouvez la suivre ici : ${params.url}.`
-      : `Sorry — your order ${params.orderRef} from ${params.shopName} has not been sent yet. It is now expected to arrive ${params.window}. You can follow it here: ${params.url}.`;
+      ? `Désolé — votre commande ${params.orderRef} de ${params.shopName} n'a pas encore été envoyée. Elle devrait maintenant arriver ${params.window}${windowStop} Vous pouvez la suivre ici : ${params.url}.`
+      : `Sorry — your order ${params.orderRef} from ${params.shopName} has not been sent yet. It is now expected to arrive ${params.window}${windowStop} You can follow it here: ${params.url}.`;
   if (!params.offersCancel) return base;
-  const cancel =
-    params.lang === "fr"
-      ? "Si vous préférez, vous pouvez annuler cette commande et être remboursé."
-      : "If you prefer, you can cancel this order and receive a refund.";
-  return `${base} ${cancel}`;
+  return `${base} ${lateNoticeCancelSentence(params.lang)}`;
 }
 
 export function runningLateLine(
@@ -98,7 +96,8 @@ export function runningLateLine(
   to: string,
   lang: "en" | "fr" | string = "en",
 ): string {
-  return t("tracking.running_late", lang, {
+  const resolved = lang === "fr" ? "fr" : "en";
+  return `${t("tracking.running_late", lang, {
     window: formatEstimateWindow(from, to, lang),
-  });
+  })} ${trackingCancelSentence(resolved)}`;
 }

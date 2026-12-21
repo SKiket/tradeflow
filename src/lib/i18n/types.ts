@@ -110,6 +110,7 @@ export type MessageId =
   | "tracking.collected"
   | "tracking.expected_delivery"
   | "tracking.running_late"
+  | "tracking.late_cancel"
   | "tracking.delivery_service"
   | "tracking.parcel_line"
   | "tracking.parcel_status_unknown"

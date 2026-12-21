@@ -438,6 +438,10 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Running late — we are sorry. Your order has not been sent yet. New estimated delivery: {window} (estimate).",
     fr: "En retard — nous sommes désolés. Votre commande n'a pas encore été envoyée. Nouvelle livraison estimée : {window} (estimation).",
   },
+  "tracking.late_cancel": {
+    en: "To cancel and be refunded, reply CANCEL to the shop on WhatsApp.",
+    fr: "Pour annuler et être remboursé, répondez ANNULER au magasin sur WhatsApp.",
+  },
   "tracking.delivery_service": {
     en: "Delivery: {service}",
     fr: "Livraison : {service}",

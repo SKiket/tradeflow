@@ -305,12 +305,16 @@ export function formatEstimateWindow(
   lang: string | null | undefined = "en",
 ): string {
   if (!from) return "";
-  if (!to || from === to) return formatDayMonth(from, lang, true);
-  const sameMonth = from.slice(0, 7) === to.slice(0, 7);
-  if (sameMonth) {
-    return `${formatDayMonth(from, lang, false)} – ${formatDayMonth(to, lang, true)}`;
+  let window: string;
+  if (!to || from === to) window = formatDayMonth(from, lang, true);
+  else {
+    const sameMonth = from.slice(0, 7) === to.slice(0, 7);
+    window = sameMonth
+      ? `${formatDayMonth(from, lang, false)} – ${formatDayMonth(to, lang, true)}`
+      : `${formatDayMonth(from, lang, true)} – ${formatDayMonth(to, lang, true)}`;
   }
-  return `${formatDayMonth(from, lang, true)} – ${formatDayMonth(to, lang, true)}`;
+  // French short months already end with a period ("juil."); never add another.
+  return window.replace(/\.\.+$/g, ".");
 }
 
 export function formatDispatchByDate(

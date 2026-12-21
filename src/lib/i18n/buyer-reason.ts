@@ -1,4 +1,4 @@
-import { t } from "@/lib/i18n";
+import { resolveLang, t } from "@/lib/i18n";
 import {
   parseReturnReason,
   type ReturnReason,
@@ -48,6 +48,12 @@ export function buyerFacingRefundReasonDisplay(
   const parsed = parseReturnReason(trimmed);
   if (parsed) {
     return t(`return_reason.${parsed}`, lang);
+  }
+
+  if (lower === "late_order_cancelled") {
+    return resolveLang(lang) === "fr"
+      ? "commande en retard annulée"
+      : "late order cancelled";
   }
 
   // Seller free text — show unchanged.

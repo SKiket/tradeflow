@@ -547,6 +547,124 @@ export async function notifySellerOfPackReminder(params: {
 }
 
 /**
+ * WhatsApp the seller when a buyer cancels a late unshipped order.
+ * Inside the 24h window: free-form EN/FR. Outside the window: only the
+ * dedicated seller_order_cancelled template, and only once approved.
+ * Never uses seller_needs_attention.
+ */
+export async function notifySellerOfBuyerCancel(params: {
+  businessId: string;
+  orderId: string;
+  orderRef: string;
+  amountLabel: string;
+  labelsAlreadyBought: boolean;
+  failed: boolean;
+  supabase: SupabaseClient;
+}): Promise<SellerNotifyResult> {
+  const sellerLangRaw = await getBusinessSellerLanguage(
+    params.supabase,
+    params.businessId,
+  );
+  const lang: "en" | "fr" =
+    (sellerLangRaw ?? "en").trim().toLowerCase().startsWith("fr") ? "fr" : "en";
+  const url = `${publicAppOrigin()}/dashboard/orders/${params.orderId}`;
+  let text: string;
+  if (params.failed) {
+    text =
+      lang === "fr"
+        ? `Nous n'avons pas pu annuler la commande ${params.orderRef} pour le moment. Vérifiez la commande dans votre tableau de bord Jelillow.`
+        : `We could not cancel order ${params.orderRef} right now. Please check the order in your Jelillow dashboard.`;
+  } else {
+    text =
+      lang === "fr"
+        ? `La commande ${params.orderRef} a été annulée par l'acheteur parce qu'elle était en retard. Elle a été remboursée intégralement et le stock a été remis en vente.`
+        : `Order ${params.orderRef} was cancelled by the buyer because it was late. It has been refunded in full and the stock returned.`;
+    if (params.labelsAlreadyBought) {
+      text +=
+        lang === "fr"
+          ? " Des étiquettes avaient déjà été achetées pour cette commande."
+          : " Labels had already been bought for this order.";
+    }
+  }
+
+  const { data: business, error } = await params.supabase
+    .from("businesses")
+    .select("seller_whatsapp_phone_e164")
+    .eq("id", params.businessId)
+    .maybeSingle();
+  if (error) {
+    return {
+      attempted: true,
+      ok: false,
+      error: error.message,
+      reason: "outside_window_or_failed",
+      text,
+    };
+  }
+  const sellerPhone = business?.seller_whatsapp_phone_e164?.trim();
+  if (!sellerPhone) {
+    return {
+      attempted: false,
+      ok: false,
+      error: "no_seller_whatsapp_phone_e164",
+      reason: "outside_window_or_failed",
+      text,
+    };
+  }
+
+  const { data: customer } = await params.supabase
+    .from("customers")
+    .select("last_customer_message_at")
+    .eq("business_id", params.businessId)
+    .eq("phone_e164", sellerPhone)
+    .maybeSingle();
+  const inWindow = isInServiceWindow({
+    last_customer_message_at:
+      (customer?.last_customer_message_at as string | null) ?? null,
+  });
+
+  if (inWindow) {
+    const sent = await notifySeller({
+      businessId: params.businessId,
+      text,
+      supabase: params.supabase,
+      label: "seller buyer cancel",
+    });
+    if (sent.ok) return sent;
+    return { ...sent, ok: false, reason: "outside_window_or_failed" };
+  }
+
+  if (params.failed || !isTemplatesEnabled()) {
+    return { ...AUTO_LABEL_NOTIFY_FAIL, text };
+  }
+
+  const approved = await lookupApprovedTemplate({
+    supabase: params.supabase,
+    key: "seller_order_cancelled",
+    language: lang,
+    businessId: params.businessId,
+  });
+  if (!approved) return { ...AUTO_LABEL_NOTIFY_FAIL, text };
+
+  const sent = await notifySeller({
+    businessId: params.businessId,
+    text,
+    supabase: params.supabase,
+    label: "seller buyer cancel",
+    template: {
+      key: "seller_order_cancelled",
+      variables: {
+        orderRef: params.orderRef,
+        amount: params.amountLabel,
+        url,
+      },
+    },
+  });
+  if (sent.ok) return sent;
+  return { ...sent, ok: false, reason: "outside_window_or_failed" };
+}
+
+/**
  * WhatsApp the seller when a buyer requests a return.
  */
 export async function notifySellerOfReturnRequest(params: {

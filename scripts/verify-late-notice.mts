@@ -580,7 +580,25 @@ async function main() {
         return est.from >= day && est.to >= day;
       }),
     );
-    check("LATE_NOTICE_OFFERS_CANCEL is false", LATE_NOTICE_OFFERS_CANCEL === false);
+    check("LATE_NOTICE_OFFERS_CANCEL is true", LATE_NOTICE_OFFERS_CANCEL === true);
+    const julyFr = formatEstimateWindow("2026-07-17", "2026-07-20", "fr");
+    const julyNotice = lateNoticeText({
+      lang: "fr",
+      orderRef: "TF-ABC123",
+      shopName: "Example Shop",
+      window: julyFr,
+      url: "https://jelillow.com/t/TF-ABC123",
+      offersCancel: true,
+    });
+    check(
+      "FR July window keeps a single stop after juil.",
+      julyFr.includes("juil.") &&
+        !julyFr.includes("juil..") &&
+        julyNotice.includes("juil.") &&
+        !julyNotice.includes("juil..") &&
+        !julyNotice.includes(".."),
+      `${julyFr} | ${julyNotice}`,
+    );
 
     const r2 = packReminderText({
       kind: "overdue",
@@ -678,7 +696,9 @@ async function main() {
           (toldA[0] ?? "").includes(shopA.name) &&
           (toldA[0] ?? "").includes(windowEn) &&
           (toldA[0] ?? "").includes(urlA) &&
-          !/cancel this order/i.test(toldA[0] ?? "") &&
+          (toldA[0] ?? "").includes(
+            "If you would rather cancel and be refunded in full, reply CANCEL.",
+          ) &&
           noInternalLeak(toldA[0] ?? "", [shopA.sellerPhone, lateOrder.id as string]),
         JSON.stringify({ first, lateAfter, toldA }),
       );
@@ -706,7 +726,7 @@ async function main() {
       check(
         "notice has cancel sentence when injected true",
         cancelRun.lateNoticesSent === 1 &&
-          /If you prefer, you can cancel this order and receive a refund/.test(
+          /If you would rather cancel and be refunded in full, reply CANCEL/.test(
             toldCancel[1] ?? "",
           ),
         toldCancel[1] ?? "",
@@ -720,7 +740,7 @@ async function main() {
             shopName: shopA.name,
             window: windowEn,
             url: urlA,
-            offersCancel: false,
+            offersCancel: true,
           }),
         toldA[0] ?? "",
       );
@@ -735,7 +755,7 @@ async function main() {
       const toldB = await buyerTexts(buyerB.id);
       const windowFr = formatEstimateWindow(expected.from, expected.to, "fr");
       check(
-        "FR notice text is correct and has no cancel sentence",
+        "FR notice text is correct and offers cancel",
         frRun.lateNoticesSent === 1 &&
           (toldB[0] ?? "") ===
             lateNoticeText({
@@ -744,9 +764,12 @@ async function main() {
               shopName: shopB.name,
               window: windowFr,
               url: orderTrackingUrl(String(frOrder.order_ref)),
-              offersCancel: false,
+              offersCancel: true,
             }) &&
-          !/annuler cette commande/.test(toldB[0] ?? "") &&
+          (toldB[0] ?? "").includes(
+            "Si vous préférez annuler et être remboursé intégralement, répondez ANNULER.",
+          ) &&
+          !(toldB[0] ?? "").includes("..") &&
           noInternalLeak(toldB[0] ?? "", [shopB.sellerPhone, frOrder.id as string]),
         toldB[0] ?? "",
       );
@@ -978,6 +1001,9 @@ async function main() {
         "tracking page for a late order shows the Running late line with the new window",
         Boolean(trackingLateLine) &&
           /Running late — we are sorry/.test(trackingLateLine) &&
+          trackingLateLine.includes(
+            "To cancel and be refunded, reply CANCEL to the shop on WhatsApp.",
+          ) &&
           trackingLateLine.includes(
             formatEstimateWindow(
               trackingLate!.estimatedDeliveryFrom!,

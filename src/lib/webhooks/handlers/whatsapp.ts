@@ -44,6 +44,7 @@ import {
   maybeUpdatePreferredLanguage,
 } from "@/lib/i18n/language";
 import { canAcceptOrders } from "@/lib/stripe/billing-gate";
+import { tryHandleBuyerLateCancel } from "@/lib/orders/buyer-cancel-inbound";
 import { handleInboundProcessingFailure } from "@/lib/channels/inbound-crash";
 import { cancelPendingReplaysForThread } from "@/lib/channels/pending-replay";
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
@@ -87,7 +88,7 @@ async function classifyInboundReply(
  * AWAITING_PAYMENT: a clear cancel expires Checkout + releases the hold;
  * a change request falls through so Step 9 can supersede the unpaid order.
  */
-async function tryHandleDraftReply(params: {
+export async function tryHandleDraftReply(params: {
   businessId: string;
   customerId: string;
   customerPhoneE164: string;
@@ -711,11 +712,11 @@ async function processPersistedInbound(
         });
       }
 
-      // Intercept yes/no on PENDING_CONFIRMATION, and cancel on
-      // AWAITING_PAYMENT, BEFORE order_parse so corrections still parse.
+      // Buyer late-cancel (34b-3c-1) runs BEFORE draft-reply so CONFIRM can
+      // finish a pending cancel. YES/OUI and unrelated messages are unchanged.
       let replyHandled = false;
       try {
-        const reply = await tryHandleDraftReply({
+        const lateCancel = await tryHandleBuyerLateCancel({
           businessId: result.message.businessId,
           customerId: result.message.customerId,
           customerPhoneE164: result.message.customerPhone,
@@ -723,14 +724,46 @@ async function processPersistedInbound(
           messageText,
           supabase,
         });
-        if (reply.handled) {
+        if (lateCancel.handled) {
           replyHandled = true;
-          replyOutcome = reply.outcome;
-          console.info("[whatsapp] draft-reply handled", {
+          replyOutcome = lateCancel.outcome;
+          console.info("[whatsapp] buyer late-cancel handled", {
             messageId: result.messageId,
-            replyAction: reply.outcome.replyAction,
-            usedAi: reply.outcome.usedAi,
+            replyAction: lateCancel.outcome.replyAction,
           });
+        }
+      } catch (lateCancelError) {
+        const message =
+          lateCancelError instanceof Error
+            ? lateCancelError.message
+            : String(lateCancelError);
+        console.error("[whatsapp] buyer late-cancel failed — falling through", {
+          messageId: result.messageId,
+          error: message,
+        });
+      }
+
+      // Intercept yes/no on PENDING_CONFIRMATION, and cancel on
+      // AWAITING_PAYMENT, BEFORE order_parse so corrections still parse.
+      try {
+        if (!replyHandled) {
+          const reply = await tryHandleDraftReply({
+            businessId: result.message.businessId,
+            customerId: result.message.customerId,
+            customerPhoneE164: result.message.customerPhone,
+            threadId: result.message.threadId,
+            messageText,
+            supabase,
+          });
+          if (reply.handled) {
+            replyHandled = true;
+            replyOutcome = reply.outcome;
+            console.info("[whatsapp] draft-reply handled", {
+              messageId: result.messageId,
+              replyAction: reply.outcome.replyAction,
+              usedAi: reply.outcome.usedAi,
+            });
+          }
         }
       } catch (replyError) {
         const message =

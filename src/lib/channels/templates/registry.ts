@@ -30,7 +30,8 @@ export type TemplateKey =
   | "seller_dispute_closed"
   | "seller_dispute_reminder"
   | "seller_dispute_charge"
-  | "seller_fraud_warning";
+  | "seller_fraud_warning"
+  | "seller_order_cancelled";
 
 export interface TemplateVariableDef {
   /** Logical name used by callers (mapped to {{n}} by position). */
@@ -347,6 +348,22 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "A card network early fraud warning was raised for order {{1}}. Refunding now usually avoids a dispute fee. Open the order in your Jelillow dashboard to decide.",
       fr: "Une alerte fraude précoce du réseau de cartes a été émise pour la commande {{1}}. Un remboursement maintenant évite souvent des frais de litige. Ouvrez la commande dans votre tableau de bord Jelillow pour décider.",
+    },
+  },
+  {
+    key: "seller_order_cancelled",
+    category: "utility",
+    variables: [
+      { name: "orderRef", sample: "TF-ABC123" },
+      { name: "amount", sample: "£19.49" },
+      {
+        name: "url",
+        sample: "https://jelillow.com/dashboard/orders",
+      },
+    ],
+    bodies: {
+      en: "The buyer cancelled late order {{1}} for a full refund of {{2}}. Open {{3}} for details. Thank you.",
+      fr: "L'acheteur a annulé la commande en retard {{1}} avec un remboursement intégral de {{2}}. Ouvrez {{3}} pour les détails. Merci.",
     },
   },
 ] as const;

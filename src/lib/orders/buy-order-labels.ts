@@ -76,7 +76,7 @@ function isMissingClaimColumn(message: string | undefined): boolean {
   return Boolean(message && /labels_claimed_at/i.test(message));
 }
 
-async function claimOrderForLabels(
+export async function claimOrderForLabels(
   supabase: SupabaseClient,
   orderId: string,
 ): Promise<"claimed" | "busy" | "skipped"> {
@@ -96,7 +96,7 @@ async function claimOrderForLabels(
   return data?.id ? "claimed" : "busy";
 }
 
-async function releaseOrderLabelClaim(
+export async function releaseOrderLabelClaim(
   supabase: SupabaseClient,
   orderId: string,
 ): Promise<void> {
