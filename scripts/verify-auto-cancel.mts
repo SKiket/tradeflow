@@ -835,11 +835,34 @@ async function main() {
         businessIds: [busyShop.businessId],
         enabled: true,
       });
+      const retryAfter = await readOrder(busyOrder.id as string);
+      const { data: retryRefunds, error: retryRefundErr } = await admin
+        .from("order_refunds")
+        .select("id, status")
+        .eq("order_id", busyOrder.id);
+      if (retryRefundErr) throw retryRefundErr;
       check(
         "busy claim retried next run",
         retry.cancelled >= 1 &&
-          (await readOrder(busyOrder.id as string))?.status === "REFUND_PENDING",
-        JSON.stringify(retry),
+          (retryAfter?.status === "REFUND_PENDING" ||
+            retryAfter?.status === "REFUNDED") &&
+          (retryRefunds ?? []).length === 1 &&
+          Boolean(retryAfter?.auto_cancelled_at) &&
+          Boolean(retryAfter?.restocked_at) &&
+          retryAfter?.labels_claimed_at == null,
+        JSON.stringify({
+          retry,
+          status: retryAfter?.status ?? null,
+          auto_cancelled_at: retryAfter?.auto_cancelled_at ?? null,
+          cancelled_late_at: retryAfter?.cancelled_late_at ?? null,
+          restocked_at: retryAfter?.restocked_at ?? null,
+          labels_claimed_at: retryAfter?.labels_claimed_at ?? null,
+          refundCount: (retryRefunds ?? []).length,
+          refunds: (retryRefunds ?? []).map((row) => ({
+            id: row.id,
+            status: row.status,
+          })),
+        }),
       );
 
       const failShop = await createShop("fail");
