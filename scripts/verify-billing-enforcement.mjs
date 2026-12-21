@@ -358,7 +358,7 @@ async function provisionSeller() {
       stripe_transfers_capability_active: chargesEnabled,
       stripe_payouts_enabled: Boolean(account.payouts_enabled),
       stripe_details_submitted: true,
-      whatsapp_phone_e164: `+4477${String(Date.now()).slice(-8)}`,
+      whatsapp_phone_e164: `+447700900${String(Date.now() % 1000).padStart(3, "0")}`,
     })
     .select("id, slug, name, whatsapp_phone_e164")
     .single();

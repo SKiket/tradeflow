@@ -91,9 +91,10 @@ function counts(partial: Partial<ShopMessageCounts>): ShopMessageCounts {
   return { ...emptyShopMessageCounts(true), ...partial };
 }
 
+let fakePhoneSeq = 0;
 function fakePhone(): string {
-  const n = Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) % 100000;
-  return `+4477009${String(n).padStart(5, "0")}`;
+  fakePhoneSeq += 1;
+  return `+447700900${String(fakePhoneSeq % 1000).padStart(3, "0")}`;
 }
 
 async function main() {

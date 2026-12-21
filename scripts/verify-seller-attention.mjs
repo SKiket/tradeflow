@@ -45,7 +45,7 @@ function uniqueMockPhone(slot) {
       randomUUID().replace(/-/g, "").slice(0, 5),
       16,
     ) % 100000;
-  return `+4477009${String((n + slot * 1117) % 100000).padStart(5, "0")}`;
+  return `+447700900${String((n + slot) % 1000).padStart(3, "0")}`;
 }
 
 async function createShop(tag, phoneSlot) {

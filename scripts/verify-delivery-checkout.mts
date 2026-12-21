@@ -100,9 +100,7 @@ async function createShop(settings: {
   });
   if (uErr) throw uErr;
   const userId = created.user.id;
-  const phone = `+4477009${String(
-    Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) % 100000,
-  ).padStart(5, "0")}`;
+  const phone = `+447700900${String(Date.now() % 1000).padStart(3, "0")}`;
   const { data: business, error: bErr } = await admin
     .from("businesses")
     .insert({
@@ -152,9 +150,7 @@ async function deleteShop(shop: Shop) {
 }
 
 async function createAwaitingOrder(businessId: string, goodsPence: number) {
-  const phone = `+4477009${String(
-    Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) % 100000,
-  ).padStart(5, "0")}`;
+  const phone = `+447700900${String(Date.now() % 1000).padStart(3, "0")}`;
   const { data: customer, error: cErr } = await admin
     .from("customers")
     .insert({

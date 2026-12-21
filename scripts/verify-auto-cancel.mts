@@ -100,10 +100,10 @@ function skip(name: string) {
   console.log(`SKIP  ${name}`);
 }
 
+let fakePhoneSeq = 0;
 function fakePhone(): string {
-  return `+4477009${String(
-    Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) % 100000,
-  ).padStart(5, "0")}`;
+  fakePhoneSeq += 1;
+  return `+447700900${String(fakePhoneSeq % 1000).padStart(3, "0")}`;
 }
 
 type HeartbeatRow = Record<string, unknown>;

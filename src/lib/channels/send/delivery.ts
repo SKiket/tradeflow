@@ -2,9 +2,9 @@ import {
   allowSimulationHooks,
   warnSimHookIgnoredInProduction,
 } from "@/lib/api/runtime-env";
+import { isReservedTestNumber } from "@/lib/channels/send/reserved-test-number";
 
-/** Reserved UK test numbers (Ofcom 07700 900xxx) — never burn Twilio quota. */
-const TEST_NUMBER_RE = /^\+447700900\d{3}$/;
+export { isReservedTestNumber };
 
 export type DeliveryStatus =
   | "sent"
@@ -43,10 +43,6 @@ export function isStateDependentRetryContext(
 
 export const RETRY_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 export const APOLOGY_COOLDOWN_MS = 10 * 60 * 1000;
-
-export function isReservedTestNumber(phoneE164: string): boolean {
-  return TEST_NUMBER_RE.test(phoneE164.trim());
-}
 
 export function shouldSkipRealTwilioSend(phoneE164: string): boolean {
   // Reserved UK test numbers are always simulated (fictional — never a real handset).

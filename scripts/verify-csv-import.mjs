@@ -55,7 +55,7 @@ const MAIN_SLUG = `csv-imp-main-${stamp}`;
 const MAIN_EMAIL = `csv-import-main-${stamp}@tradeflow-test.local`;
 const MAIN_PASSWORD = "CsvImportMain!123";
 /** Dedicated inbound WhatsApp To-number for the main test shop (not the pilot sandbox). */
-const MAIN_WHATSAPP = `+4477008${String(stamp).slice(-5)}`;
+const MAIN_WHATSAPP = `+447700900${String(stamp % 1000).padStart(3, "0")}`;
 
 const results = [];
 function record(name, passed, detail) {

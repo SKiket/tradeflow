@@ -442,7 +442,7 @@ async function main() {
         .from("customers")
         .insert({
           business_id: shop.businessId,
-          phone_e164: `+4477009${String(Date.now()).slice(-6)}`,
+          phone_e164: `+447700900${String(Date.now() % 1000).padStart(3, "0")}`,
           name: "Est Buyer",
         })
         .select("id")

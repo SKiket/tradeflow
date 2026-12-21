@@ -56,7 +56,7 @@ const SHOP_A = {
   slug: `cedar-co-${stamp}`,
   product: `Cedar mug ${stamp}`,
   customer: `Cedar buyer ${stamp}`,
-  phone: `+44771${String(stamp).slice(-7)}`,
+  phone: `+447700900${String(stamp % 1000).padStart(3, "0")}`,
   orderRef: `MS${stamp}A`,
   threadPreview: `cedar inbox ${stamp}`,
 };
@@ -65,7 +65,7 @@ const SHOP_B = {
   slug: `willow-works-${stamp}`,
   product: `Willow vase ${stamp}`,
   customer: `Willow buyer ${stamp}`,
-  phone: `+44772${String(stamp).slice(-7)}`,
+  phone: `+447700900${String((stamp + 1) % 1000).padStart(3, "0")}`,
   orderRef: `MS${stamp}B`,
   threadPreview: `willow inbox ${stamp}`,
 };

@@ -14,7 +14,6 @@ import {
   nextRetryAtIso,
   plainDeliveryReason,
   retryBackoffMinutes,
-  shouldSkipRealTwilioSend,
   type DeliveryAudience,
   type DeliveryStatus,
   type RetryContext,
@@ -30,6 +29,11 @@ import {
   lookupApprovedTemplate,
 } from "@/lib/channels/templates/lookup";
 import type { TemplateKey } from "@/lib/channels/templates/registry";
+import {
+  isReservedTestNumber,
+  isZzTestShopSlug,
+  lastThreeDigits,
+} from "@/lib/channels/send/reserved-test-number";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type SendMode = "freeform" | "template";
@@ -163,7 +167,7 @@ export async function sendWhatsAppMessage(
 
   const { data: business, error: businessError } = await supabase
     .from("businesses")
-    .select("id, whatsapp_phone_e164")
+    .select("id, slug, whatsapp_phone_e164")
     .eq("id", params.businessId)
     .is("deleted_at", null)
     .maybeSingle();
@@ -299,7 +303,15 @@ export async function sendWhatsAppMessage(
           body: text,
         };
 
-  if (shouldSkipRealTwilioSend(toPhoneE164)) {
+  const guardRule = isReservedTestNumber(fromPhoneE164)
+    ? "reserved_from"
+    : isReservedTestNumber(toPhoneE164)
+      ? "reserved_to"
+      : isZzTestShopSlug(business.slug)
+        ? "zz_test_slug"
+        : null;
+
+  if (guardRule) {
     lastTwilioRequest = null;
     const messageId = await persistOutbound(supabase, {
       existingMessageId: params.existingMessageId,
@@ -315,7 +327,7 @@ export async function sendWhatsAppMessage(
       rawPayload: withRetryContext({
         provider: "twilio",
         simulated: true,
-        reason: "reserved_test_number",
+        reason: guardRule,
         from: fromPhoneE164,
         to: toPhoneE164,
         send_mode: sendMode,
@@ -328,13 +340,9 @@ export async function sendWhatsAppMessage(
           : {}),
       }),
     });
-    console.info("[whatsapp-send] Simulated send (test number)", {
-      messageId,
-      to: toPhoneE164,
-      businessId: params.businessId,
-      sendMode,
-      templateKey,
-    });
+    console.info(
+      `[whatsapp-send] Guard blocked send business=${params.businessId} rule=${guardRule} from=***${lastThreeDigits(fromPhoneE164)} to=***${lastThreeDigits(toPhoneE164)}`,
+    );
     return {
       sid: `SIMULATED_${messageId}`,
       status: "simulated",

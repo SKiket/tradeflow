@@ -187,13 +187,8 @@ async function createThrowawayShop(suffix) {
   if (uErr) throw uErr;
   const userId = created.user.id;
 
-  const sellerPhone = `+4477009${String(
-    Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) % 100000,
-  ).padStart(5, "0")}`;
-  const waPhone = `+4477009${String(
-    (Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) + 41) %
-      100000,
-  ).padStart(5, "0")}`;
+  const sellerPhone = `+447700900${String(Date.now() % 1000).padStart(3, "0")}`;
+  const waPhone = `+447700900${String((Date.now() + 41) % 1000).padStart(3, "0")}`;
 
   const { data: business, error: bErr } = await admin
     .from("businesses")
@@ -228,10 +223,7 @@ async function createPaidOrder(shop, { suffix }) {
     .from("customers")
     .insert({
       business_id: shop.business.id,
-      phone_e164: `+4477009${String(
-        Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) %
-          100000,
-      ).padStart(5, "0")}`,
+      phone_e164: `+447700900${String((Date.now() + 7) % 1000).padStart(3, "0")}`,
       name: `Shippo Buyer ${suffix}`,
       preferred_language: "en",
     })

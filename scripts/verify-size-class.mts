@@ -393,10 +393,7 @@ async function main() {
         .from("customers")
         .insert({
           business_id: shop.businessId,
-          phone_e164: `+4477009${String(
-            Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) %
-              100000,
-          ).padStart(5, "0")}`,
+          phone_e164: `+447700900${String(Date.now() % 1000).padStart(3, "0")}`,
           name: "Size Buyer",
         })
         .select("id")

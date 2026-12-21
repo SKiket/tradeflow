@@ -127,10 +127,10 @@ export function hashTag(runId) {
   return createHash("sha1").update(runId).digest("hex").slice(0, 10);
 }
 
-/** Mock UK phone in +4477009xxxxx from a run id (stable within the run). */
+/** Mock UK phone in the reserved range +447700900000–+447700900999. */
 export function phoneFromRunId(runId, slot = 0) {
-  const n = Number.parseInt(hashTag(`${runId}:${slot}`).slice(0, 5), 16) % 100000;
-  return `+4477009${String(n).padStart(5, "0")}`;
+  const n = Number.parseInt(hashTag(`${runId}:${slot}`).slice(0, 6), 16);
+  return `+447700900${String(n % 1000).padStart(3, "0")}`;
 }
 
 /** Cascade-delete orders (and refunds/fraud/items/history); null out disputes. */

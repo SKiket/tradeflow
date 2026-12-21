@@ -103,8 +103,7 @@ function check(name: string, ok: boolean, detail = "") {
 
 function fakePhone(): string {
   phoneSeq += 1;
-  const n = (Date.now() % 1000) * 1000 + phoneSeq;
-  return `+4477009${String(n % 100000).padStart(5, "0")}`;
+  return `+447700900${String(phoneSeq % 1000).padStart(3, "0")}`;
 }
 
 async function createShop(suffix: string): Promise<Shop> {

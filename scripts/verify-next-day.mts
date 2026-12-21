@@ -166,9 +166,7 @@ async function createShop(): Promise<Shop> {
   if (uErr) throw uErr;
   const userId = created.user.id;
   // Same fake Ofcom drama range other throwaway scripts use: 07700 900xxx.
-  const phone = `+4477009${String(
-    Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) % 100000,
-  ).padStart(5, "0")}`;
+  const phone = `+447700900${String(Date.now() % 1000).padStart(3, "0")}`;
   const { data: business, error: bErr } = await admin
     .from("businesses")
     .insert({
@@ -682,7 +680,7 @@ async function main() {
         pass("settings toggle saves next_day_enabled");
       } else fail("settings toggle save", toggleErr?.message ?? JSON.stringify(savedOn));
 
-      const phone = `+4477009${String(Date.now()).slice(-6)}`;
+      const phone = `+447700900${String((Date.now() + 1) % 1000).padStart(3, "0")}`;
       const { data: customer, error: cErr } = await admin
         .from("customers")
         .insert({

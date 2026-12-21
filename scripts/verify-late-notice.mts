@@ -108,10 +108,10 @@ function check(name: string, ok: boolean, detail = "") {
   else fail(name, detail);
 }
 
+let fakePhoneSeq = 0;
 function fakePhone(): string {
-  return `+4477009${String(
-    Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 5), 16) % 100000,
-  ).padStart(5, "0")}`;
+  fakePhoneSeq += 1;
+  return `+447700900${String(fakePhoneSeq % 1000).padStart(3, "0")}`;
 }
 
 const HEARTBEAT_COLS = [
