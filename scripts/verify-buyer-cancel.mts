@@ -220,7 +220,7 @@ async function createCustomer(
     .insert({
       business_id: businessId,
       phone_e164: phone,
-      name: "Buyer Cancel Test",
+      name: `ZZ-TEST-BUYCAN ${tag}`,
       preferred_language: lang,
       last_customer_message_at: new Date().toISOString(),
     })
@@ -228,6 +228,41 @@ async function createCustomer(
     .single();
   if (error) throw error;
   return { id: data.id as string, phone: data.phone_e164 as string };
+}
+
+type HeartbeatRow = Record<string, unknown>;
+
+async function snapshotHeartbeats(): Promise<HeartbeatRow[]> {
+  const { data, error } = await admin
+    .from("cron_heartbeats")
+    .select("*")
+    .order("job_name");
+  if (error) throw error;
+  return (data ?? []) as HeartbeatRow[];
+}
+
+async function restoreHeartbeats(rows: HeartbeatRow[]) {
+  const { data: current, error: readError } = await admin
+    .from("cron_heartbeats")
+    .select("job_name");
+  if (readError) throw readError;
+  const keep = new Set(rows.map((row) => String(row.job_name)));
+  for (const row of current ?? []) {
+    const job = String(row.job_name);
+    if (!keep.has(job)) {
+      await admin.from("cron_heartbeats").delete().eq("job_name", job);
+    }
+  }
+  for (const row of rows) {
+    const { error } = await admin.from("cron_heartbeats").upsert(row, {
+      onConflict: "job_name",
+    });
+    if (error) throw error;
+  }
+}
+
+function heartbeatsMatch(before: HeartbeatRow[], after: HeartbeatRow[]): boolean {
+  return JSON.stringify(before) === JSON.stringify(after);
 }
 
 async function openSellerWindow(shop: Shop) {
@@ -437,6 +472,8 @@ async function inbound(params: {
 async function main() {
   let exitCode = 0;
   const shops: Shop[] = [];
+  let heartbeatBefore: HeartbeatRow[] = [];
+  let heartbeatCaptured = false;
 
   const today = londonClock(new Date()).ymd;
   const lateBy = addCalendarDays(today, -2);
@@ -612,6 +649,9 @@ async function main() {
       `${julyFr} | ${julyNotice}`,
     );
 
+    heartbeatBefore = await snapshotHeartbeats();
+    heartbeatCaptured = true;
+
     if (!(await columnsReady())) {
       skipped.push(
         "DB buyer-cancel checks skipped until 20261220260000_buyer_cancel.sql is applied",
@@ -763,15 +803,16 @@ async function main() {
         JSON.stringify(noReqConfirm),
       );
 
+      const notLateBuyer = await createCustomer(shop.businessId, "en");
       const notLate = await createOrder(
         shop.businessId,
-        buyer.id,
+        notLateBuyer.id,
         catalog.variantId,
         { dispatchBy: notLateBy },
       );
       const notLateCancel = await inbound({
         shop,
-        buyer,
+        buyer: notLateBuyer,
         threadId: String(notLate.thread_id),
         text: "CANCEL",
       });
@@ -824,6 +865,66 @@ async function main() {
         JSON.stringify(multiPick),
       );
 
+      const twoBuyer = await createCustomer(shop.businessId, "en");
+      const twoA = await createOrder(
+        shop.businessId,
+        twoBuyer.id,
+        catalog.variantId,
+        { dispatchBy: lateBy },
+      );
+      const twoB = await createOrder(
+        shop.businessId,
+        twoBuyer.id,
+        catalog.variantId,
+        { dispatchBy: lateBy },
+      );
+      const twoAsk = await inbound({
+        shop,
+        buyer: twoBuyer,
+        threadId: String(twoA.thread_id),
+        text: "CANCEL",
+      });
+      const twoTexts = await buyerTexts(twoBuyer.id);
+      const twoAskAction =
+        twoAsk.handled === true
+          ? String((twoAsk.outcome as { replyAction?: string }).replyAction ?? "")
+          : "";
+      check(
+        "two late PAID orders + bare CANCEL → ask for a ref, no request, no refund",
+        twoAsk.handled === true &&
+          twoAskAction === "late_cancel_need_ref" &&
+          (twoTexts.at(-1) ?? "").includes(String(twoA.order_ref)) &&
+          (twoTexts.at(-1) ?? "").includes(String(twoB.order_ref)) &&
+          (await readOrder(twoA.id as string))?.cancel_requested_at == null &&
+          (await readOrder(twoB.id as string))?.cancel_requested_at == null &&
+          (await refundCount(twoA.id as string)) === 0 &&
+          (await refundCount(twoB.id as string)) === 0,
+        JSON.stringify({ twoAsk, last: twoTexts.at(-1) }),
+      );
+      const twoPick = await inbound({
+        shop,
+        buyer: twoBuyer,
+        threadId: String(twoA.thread_id),
+        text: `CANCEL ${twoA.order_ref}`,
+      });
+      const twoPickTexts = await buyerTexts(twoBuyer.id);
+      const twoPickAction =
+        twoPick.handled === true
+          ? String((twoPick.outcome as { replyAction?: string }).replyAction ?? "")
+          : "";
+      check(
+        "same buyer CANCEL <ref> → step 1 for that order only",
+        twoPick.handled === true &&
+          twoPickAction === "late_cancel_step1" &&
+          (twoPickTexts.at(-1) ?? "").includes(String(twoA.order_ref)) &&
+          (twoPickTexts.at(-1) ?? "").includes("Reply CONFIRM") &&
+          Boolean((await readOrder(twoA.id as string))?.cancel_requested_at) &&
+          (await readOrder(twoB.id as string))?.cancel_requested_at == null &&
+          (await refundCount(twoA.id as string)) === 0 &&
+          (await refundCount(twoB.id as string)) === 0,
+        JSON.stringify({ twoPick, last: twoPickTexts.at(-1) }),
+      );
+
       const foreign = await createOrder(
         other.businessId,
         otherBuyer.id,
@@ -844,15 +945,16 @@ async function main() {
         JSON.stringify({ foreignAsk, last: buyerNow.at(-1) }),
       );
 
+      const raceBuyer = await createCustomer(shop.businessId, "en");
       const race = await createOrder(
         shop.businessId,
-        buyer.id,
+        raceBuyer.id,
         catalog.variantId,
         { dispatchBy: lateBy },
       );
       await inbound({
         shop,
-        buyer,
+        buyer: raceBuyer,
         threadId: String(race.thread_id),
         text: "CANCEL",
       });
@@ -863,11 +965,11 @@ async function main() {
       const stockRace = await readStock(catalog.variantId);
       const raceConfirm = await inbound({
         shop,
-        buyer,
+        buyer: raceBuyer,
         threadId: String(race.thread_id),
         text: "CONFIRM",
       });
-      const raceTexts = await buyerTexts(buyer.id);
+      const raceTexts = await buyerTexts(raceBuyer.id);
       check(
         "dispatched between CANCEL and CONFIRM → truthful reply, no refund, no restock",
         raceConfirm.handled === true &&
@@ -882,15 +984,16 @@ async function main() {
         JSON.stringify({ raceConfirm, last: raceTexts.at(-1) }),
       );
 
+      const busyBuyer = await createCustomer(shop.businessId, "en");
       const busy = await createOrder(
         shop.businessId,
-        buyer.id,
+        busyBuyer.id,
         catalog.variantId,
         { dispatchBy: lateBy },
       );
       await inbound({
         shop,
-        buyer,
+        buyer: busyBuyer,
         threadId: String(busy.thread_id),
         text: "CANCEL",
       });
@@ -901,11 +1004,11 @@ async function main() {
       const stockBusy = await readStock(catalog.variantId);
       const busyConfirm = await inbound({
         shop,
-        buyer,
+        buyer: busyBuyer,
         threadId: String(busy.thread_id),
         text: "CONFIRM",
       });
-      const busyTexts = await buyerTexts(buyer.id);
+      const busyTexts = await buyerTexts(busyBuyer.id);
       const busyAfter = await readOrder(busy.id as string);
       check(
         "label purchase claim held → try again, nothing changed",
@@ -922,9 +1025,10 @@ async function main() {
         .update({ labels_claimed_at: null })
         .eq("id", busy.id);
 
+      const disputeBuyer = await createCustomer(shop.businessId, "en");
       const disputed = await createOrder(
         shop.businessId,
-        buyer.id,
+        disputeBuyer.id,
         catalog.variantId,
         { dispatchBy: lateBy },
       );
@@ -942,7 +1046,7 @@ async function main() {
       if (dErr) throw dErr;
       const disputeCancel = await inbound({
         shop,
-        buyer,
+        buyer: disputeBuyer,
         threadId: String(disputed.thread_id),
         text: "CANCEL",
       });
@@ -953,15 +1057,16 @@ async function main() {
         JSON.stringify(disputeCancel),
       );
 
+      const failBuyerRow = await createCustomer(shop.businessId, "en");
       const failOrder = await createOrder(
         shop.businessId,
-        buyer.id,
+        failBuyerRow.id,
         catalog.variantId,
         { dispatchBy: lateBy },
       );
       await inbound({
         shop,
-        buyer,
+        buyer: failBuyerRow,
         threadId: String(failOrder.thread_id),
         text: "CANCEL",
       });
@@ -969,7 +1074,7 @@ async function main() {
       const sellerBeforeFail = (await sellerTexts(shop)).length;
       const failConfirm = await inbound({
         shop,
-        buyer,
+        buyer: failBuyerRow,
         threadId: String(failOrder.thread_id),
         text: "CONFIRM",
         cancelDeps: {
@@ -979,7 +1084,7 @@ async function main() {
         },
       });
       const failAfter = await readOrder(failOrder.id as string);
-      const failBuyer = await buyerTexts(buyer.id);
+      const failBuyer = await buyerTexts(failBuyerRow.id);
       const failSeller = await sellerTexts(shop);
       check(
         "refund failure → buyer told, seller alerted, stock not restocked, claim released",
@@ -1082,6 +1187,32 @@ async function main() {
     for (const shop of shops) {
       await deleteShop(shop).catch((e) =>
         console.error("cleanup failed", e instanceof Error ? e.message : e),
+      );
+    }
+    if (heartbeatCaptured) {
+      try {
+        await restoreHeartbeats(heartbeatBefore);
+      } catch (e) {
+        console.error(
+          "heartbeat restore failed",
+          e instanceof Error ? e.message : e,
+        );
+      }
+    }
+  }
+
+  if (heartbeatCaptured) {
+    try {
+      const heartbeatAfter = await snapshotHeartbeats();
+      check(
+        "cron_heartbeats rows left unchanged",
+        heartbeatsMatch(heartbeatBefore, heartbeatAfter),
+        JSON.stringify({ before: heartbeatBefore, after: heartbeatAfter }),
+      );
+    } catch (e) {
+      fail(
+        "cron_heartbeats rows left unchanged",
+        e instanceof Error ? e.message : String(e),
       );
     }
   }
