@@ -8,7 +8,11 @@ import {
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
 import { t } from "@/lib/i18n";
 import { cancelAwaitingPaymentOrder } from "@/lib/orders/confirm-draft-order";
-import { expireStaleDrafts } from "@/lib/orders/draft-lifecycle";
+import {
+  expireStaleDrafts,
+  nudgeQuietDrafts,
+  type DraftNudgeCounts,
+} from "@/lib/orders/draft-lifecycle";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { getOpenCheckoutUrl } from "@/lib/stripe/checkout";
 import { notifySellerOfPaymentReminderFailed } from "@/lib/support/notify-seller";
@@ -85,7 +89,13 @@ export interface PaymentChaseRunResult {
     cancelled: number;
     cancelErrors: number;
     draftsExpired: number;
+    draftNudges: DraftNudgeCounts;
   };
+}
+
+/** Ships dark. Default off until DRAFT_NUDGE_ENABLED=true. */
+export function isDraftNudgeEnabled(): boolean {
+  return process.env.DRAFT_NUDGE_ENABLED === "true";
 }
 
 interface CustomerRow {
@@ -191,7 +201,18 @@ export async function runPaymentChase(
     cancelled: cancelled.filter((c) => c.action !== "error").length,
     cancelErrors: cancelled.filter((c) => c.action === "error").length,
     draftsExpired,
+    draftNudges: { sent: 0, skipped: 0, failed: 0 },
   };
+
+  if (isDraftNudgeEnabled()) {
+    try {
+      counts.draftNudges = await nudgeQuietDrafts(supabase);
+    } catch (error) {
+      console.error("[payment-chase] draft nudge pass failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
 
   return { reminders12h, reminders23h, cancelled, counts };
 }

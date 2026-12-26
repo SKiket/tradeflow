@@ -29,7 +29,12 @@ import { ORDER_STATUS } from "@/lib/orders/status";
 
 export const STALE_DRAFT_AFTER_HOURS = 2;
 export const DRAFT_EXPIRES_AFTER_HOURS = 24;
+export const DRAFT_NUDGE_AFTER_HOURS = 4;
+export const DRAFT_NUDGE_MAX_AGE_HOURS = 20;
+export const DRAFT_NUDGE_MAX_ATTEMPTS = 3;
 const LAST_TIME_WINDOW_DAYS = 7;
+const NUDGE_HOUR_START = 9;
+const NUDGE_HOUR_END = 20;
 
 const STALE_MS = STALE_DRAFT_AFTER_HOURS * 60 * 60 * 1000;
 
@@ -87,6 +92,34 @@ function isMissingExpiryColumn(message: string | undefined): boolean {
     isMissingColumnError(message, "draft_expired_at") ||
     isMissingColumnError(message, "draft_last_time_shown_at")
   );
+}
+
+function isMissingNudgeColumn(message: string | undefined): boolean {
+  return (
+    isMissingColumnError(message, "draft_nudge_sent_at") ||
+    isMissingColumnError(message, "draft_nudge_attempts")
+  );
+}
+
+function londonHourMinute(now: Date): { hour: number; minute: number } {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    Number.parseInt(parts.find((part) => part.type === type)?.value ?? "", 10);
+  return {
+    hour: Number.isFinite(get("hour")) ? get("hour") : 0,
+    minute: Number.isFinite(get("minute")) ? get("minute") : 0,
+  };
+}
+
+export function isDraftNudgeHoursOpen(now: Date = new Date()): boolean {
+  const { hour, minute } = londonHourMinute(now);
+  const mins = hour * 60 + minute;
+  return mins >= NUDGE_HOUR_START * 60 && mins <= NUDGE_HOUR_END * 60;
 }
 
 type DraftLifecycleRow = {
@@ -726,4 +759,186 @@ export async function markDraftLastTimeShown(
       error: error.message,
     });
   }
+}
+
+export type DraftNudgeCounts = {
+  sent: number;
+  skipped: number;
+  failed: number;
+};
+
+const EMPTY_NUDGE_COUNTS: DraftNudgeCounts = { sent: 0, skipped: 0, failed: 0 };
+
+/**
+ * One gentle buyer nudge after 4h quiet, only inside 09:00–20:00 London
+ * and while the last inbound is still under 20h old.
+ * Missing nudge columns → zeros (today's behaviour).
+ */
+export async function nudgeQuietDrafts(
+  supabase: SupabaseClient,
+  opts?: { businessId?: string; now?: Date },
+): Promise<DraftNudgeCounts> {
+  const now = opts?.now ?? new Date();
+  if (!isDraftNudgeHoursOpen(now)) return { ...EMPTY_NUDGE_COUNTS };
+
+  let query = supabase
+    .from("orders")
+    .select(
+      "id, business_id, customer_id, thread_id, total_pence, draft_nudge_sent_at, draft_nudge_attempts, stale_prompt_at",
+    )
+    .eq("status", ORDER_STATUS.PENDING_CONFIRMATION)
+    .is("deleted_at", null)
+    .is("draft_nudge_sent_at", null)
+    .lt("draft_nudge_attempts", DRAFT_NUDGE_MAX_ATTEMPTS)
+    .is("stale_prompt_at", null);
+  if (opts?.businessId) {
+    query = query.eq("business_id", opts.businessId);
+  }
+  const { data, error } = await query;
+  if (error) {
+    if (isMissingNudgeColumn(error.message) || isMissingStaleColumn(error.message)) {
+      return { ...EMPTY_NUDGE_COUNTS };
+    }
+    console.error("[draft-lifecycle] nudge lookup failed", error.message);
+    return { ...EMPTY_NUDGE_COUNTS };
+  }
+
+  const counts = { ...EMPTY_NUDGE_COUNTS };
+  const minAgeMs = DRAFT_NUDGE_AFTER_HOURS * 60 * 60 * 1000;
+  const maxAgeMs = DRAFT_NUDGE_MAX_AGE_HOURS * 60 * 60 * 1000;
+
+  for (const row of data ?? []) {
+    const orderId = row.id as string;
+    try {
+      const threadId = (row.thread_id as string | null) ?? "";
+      const customerId = (row.customer_id as string | null) ?? "";
+      if (!threadId || !customerId) {
+        counts.skipped += 1;
+        continue;
+      }
+
+      const lastInboundAt = await loadLastInboundAt(supabase, threadId);
+      if (!lastInboundAt) {
+        counts.skipped += 1;
+        continue;
+      }
+      const ageMs = now.getTime() - lastInboundAt.getTime();
+      if (ageMs < minAgeMs || ageMs >= maxAgeMs) {
+        counts.skipped += 1;
+        continue;
+      }
+
+      const lines = await loadDraftItemLines(supabase, orderId);
+      if (!lines.length) {
+        counts.skipped += 1;
+        continue;
+      }
+
+      const customer = await loadNudgeCustomer(supabase, customerId);
+      if (!customer?.phone) {
+        counts.skipped += 1;
+        continue;
+      }
+
+      const goodsPence = lines.reduce(
+        (sum, line) => sum + line.quantity * line.unitPricePence,
+        0,
+      );
+      const text = t("draft.nudge", customer.lang, {
+        items: formatDraftItemLines(lines),
+        goods: formatDraftPence(goodsPence || Number(row.total_pence ?? 0)),
+      });
+
+      try {
+        await sendWhatsAppMessage({
+          businessId: row.business_id as string,
+          toPhoneE164: customer.phone,
+          text,
+          threadId,
+          customerId,
+          supabase,
+          audience: "buyer",
+          scheduleOutboundRetry: false,
+          templateLanguage: customer.lang,
+        });
+        const sentAt = now.toISOString();
+        const { error: saveError } = await supabase
+          .from("orders")
+          .update({ draft_nudge_sent_at: sentAt })
+          .eq("id", orderId)
+          .is("draft_nudge_sent_at", null);
+        if (saveError) {
+          console.error("[draft-lifecycle] nudge sent flag save failed", {
+            orderId,
+            error: saveError.message,
+          });
+        }
+        counts.sent += 1;
+      } catch (sendError) {
+        const attempts = Number(row.draft_nudge_attempts ?? 0) + 1;
+        const { error: attemptError } = await supabase
+          .from("orders")
+          .update({ draft_nudge_attempts: attempts })
+          .eq("id", orderId);
+        if (attemptError) {
+          console.error("[draft-lifecycle] nudge attempts save failed", {
+            orderId,
+            error: attemptError.message,
+          });
+        }
+        console.error("[draft-lifecycle] nudge send failed", {
+          orderId,
+          attempts,
+          error:
+            sendError instanceof Error ? sendError.message : String(sendError),
+        });
+        counts.failed += 1;
+      }
+    } catch (nudgeError) {
+      console.error("[draft-lifecycle] nudge order failed", {
+        orderId,
+        error:
+          nudgeError instanceof Error
+            ? nudgeError.message
+            : String(nudgeError),
+      });
+      counts.failed += 1;
+    }
+  }
+  return counts;
+}
+
+async function loadLastInboundAt(
+  supabase: SupabaseClient,
+  threadId: string,
+): Promise<Date | null> {
+  const { data, error } = await supabase
+    .from("messages")
+    .select("created_at")
+    .eq("thread_id", threadId)
+    .eq("direction", "inbound")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error || !data?.created_at) return null;
+  const at = new Date(data.created_at as string);
+  return Number.isFinite(at.getTime()) ? at : null;
+}
+
+async function loadNudgeCustomer(
+  supabase: SupabaseClient,
+  customerId: string,
+): Promise<{ phone: string; lang: string } | null> {
+  const { data, error } = await supabase
+    .from("customers")
+    .select("phone_e164, preferred_language")
+    .eq("id", customerId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const phone = String(data.phone_e164 ?? "").trim();
+  if (!phone) return null;
+  return {
+    phone,
+    lang: (data.preferred_language as string | null) ?? "en",
+  };
 }
