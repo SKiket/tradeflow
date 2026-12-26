@@ -28,6 +28,8 @@ import {
 import { ORDER_STATUS } from "@/lib/orders/status";
 
 export const STALE_DRAFT_AFTER_HOURS = 2;
+export const DRAFT_EXPIRES_AFTER_HOURS = 24;
+const LAST_TIME_WINDOW_DAYS = 7;
 
 const STALE_MS = STALE_DRAFT_AFTER_HOURS * 60 * 60 * 1000;
 
@@ -77,6 +79,13 @@ function isMissingStaleColumn(message: string | undefined): boolean {
   return (
     isMissingColumnError(message, "stale_prompt_at") ||
     isMissingColumnError(message, "stale_prompt_parse")
+  );
+}
+
+function isMissingExpiryColumn(message: string | undefined): boolean {
+  return (
+    isMissingColumnError(message, "draft_expired_at") ||
+    isMissingColumnError(message, "draft_last_time_shown_at")
   );
 }
 
@@ -550,4 +559,171 @@ export async function maybeHandleStaleDraftAfterParse(params: {
       message: recap.message,
     },
   };
+}
+
+/**
+ * Quietly cancel PENDING_CONFIRMATION drafts with no activity for 24h.
+ * Sends nothing. Missing expiry columns → 0 (today's behaviour).
+ */
+export async function expireStaleDrafts(
+  supabase: SupabaseClient,
+  opts?: { businessId?: string; now?: Date },
+): Promise<number> {
+  const now = opts?.now ?? new Date();
+  const cutoff = new Date(
+    now.getTime() - DRAFT_EXPIRES_AFTER_HOURS * 60 * 60 * 1000,
+  ).toISOString();
+
+  let query = supabase
+    .from("orders")
+    .select("id, business_id, draft_expired_at")
+    .eq("status", ORDER_STATUS.PENDING_CONFIRMATION)
+    .is("deleted_at", null)
+    .lt("updated_at", cutoff);
+  if (opts?.businessId) {
+    query = query.eq("business_id", opts.businessId);
+  }
+  const { data, error } = await query;
+  if (error) {
+    if (isMissingExpiryColumn(error.message)) return 0;
+    console.error("[draft-lifecycle] expire lookup failed", error.message);
+    return 0;
+  }
+
+  let expired = 0;
+  for (const row of data ?? []) {
+    const orderId = row.id as string;
+    const businessId = row.business_id as string;
+    try {
+      const claimed = await claimExpireDraft(
+        supabase,
+        orderId,
+        now.toISOString(),
+      );
+      if (!claimed) continue;
+      const { error: historyError } = await supabase
+        .from("order_status_history")
+        .insert({
+          order_id: orderId,
+          business_id: businessId,
+          from_status: ORDER_STATUS.PENDING_CONFIRMATION,
+          to_status: ORDER_STATUS.CANCELLED,
+        });
+      if (historyError) {
+        console.error("[draft-lifecycle] expire history insert failed", {
+          orderId,
+          error: historyError.message,
+        });
+      }
+      expired += 1;
+    } catch (expireError) {
+      console.error("[draft-lifecycle] expire order failed", {
+        orderId,
+        error:
+          expireError instanceof Error
+            ? expireError.message
+            : String(expireError),
+      });
+    }
+  }
+  return expired;
+}
+
+async function claimExpireDraft(
+  supabase: SupabaseClient,
+  orderId: string,
+  expiredAt: string,
+): Promise<boolean> {
+  const fullUpdate = {
+    status: ORDER_STATUS.CANCELLED,
+    draft_expired_at: expiredAt,
+    stale_prompt_at: null,
+    stale_prompt_parse: null,
+  };
+  let { data, error } = await supabase
+    .from("orders")
+    .update(fullUpdate)
+    .eq("id", orderId)
+    .eq("status", ORDER_STATUS.PENDING_CONFIRMATION)
+    .select("id")
+    .maybeSingle();
+  if (error && isMissingStaleColumn(error.message)) {
+    const retry = await supabase
+      .from("orders")
+      .update({
+        status: ORDER_STATUS.CANCELLED,
+        draft_expired_at: expiredAt,
+      })
+      .eq("id", orderId)
+      .eq("status", ORDER_STATUS.PENDING_CONFIRMATION)
+      .select("id")
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
+  if (error) {
+    if (isMissingExpiryColumn(error.message)) return false;
+    throw new Error(error.message);
+  }
+  return Boolean(data?.id);
+}
+
+export async function buildLastTimePrefix(params: {
+  supabase: SupabaseClient;
+  businessId: string;
+  threadId: string;
+  lang: string;
+  newVariantIds: string[];
+  now?: Date;
+}): Promise<{ orderId: string; line: string } | null> {
+  const now = params.now ?? new Date();
+  const since = new Date(
+    now.getTime() - LAST_TIME_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+  ).toISOString();
+  const { data, error } = await params.supabase
+    .from("orders")
+    .select("id, created_at, draft_expired_at, draft_last_time_shown_at")
+    .eq("business_id", params.businessId)
+    .eq("thread_id", params.threadId)
+    .not("draft_expired_at", "is", null)
+    .gte("draft_expired_at", since)
+    .is("draft_last_time_shown_at", null)
+    .order("draft_expired_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    if (isMissingExpiryColumn(error.message)) return null;
+    console.error("[draft-lifecycle] last-time lookup failed", error.message);
+    return null;
+  }
+  if (!data?.id) return null;
+
+  const oldLines = await loadDraftItemLines(params.supabase, data.id as string);
+  const keep = new Set(params.newVariantIds);
+  const leftover = oldLines.filter((line) => !keep.has(line.variantId));
+  if (!leftover.length) return null;
+
+  return {
+    orderId: data.id as string,
+    line: t("draft.last_time_line", params.lang, {
+      day: draftWeekdayName(data.created_at as string, params.lang),
+      items: formatDraftItemLines(leftover),
+    }),
+  };
+}
+
+export async function markDraftLastTimeShown(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from("orders")
+    .update({ draft_last_time_shown_at: new Date().toISOString() })
+    .eq("id", orderId);
+  if (error && !isMissingExpiryColumn(error.message)) {
+    console.error("[draft-lifecycle] last-time shown save failed", {
+      orderId,
+      error: error.message,
+    });
+  }
 }

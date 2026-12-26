@@ -57,7 +57,12 @@ import {
   resolveShopLinkShare,
 } from "@/lib/support/shop-link-share";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { draftWeekdayName, isDraftStale } from "@/lib/orders/draft-lifecycle";
+import {
+  buildLastTimePrefix,
+  draftWeekdayName,
+  isDraftStale,
+  markDraftLastTimeShown,
+} from "@/lib/orders/draft-lifecycle";
 
 /**
  * Minimum per-item match_confidence (and overall gate) required before we
@@ -596,27 +601,39 @@ export async function createDraftOrderFromParse(
     throw new Error(`Failed to insert order items: ${itemsError.message}`);
   }
 
-  const confirmationMessage = withReplyPrefix(
-    replyPrefix,
-    formatConfirmationMessage(
-      gate.lines,
-      totalPence,
-      lang,
-      orderSettings,
-      draftDeliveryMethod,
-      draftSizeClass,
-      draftParcels,
-      liveStandardEstimate(
-        await loadDispatchSchedule(supabase, params.businessId),
-      ),
-      liveServiceEstimate(
-        await loadDispatchSchedule(supabase, params.businessId),
-        "next_day",
-      ),
-      null,
-      welcomeBackCreatedAt,
+  let lastTimeOrderId: string | null = null;
+  let confirmationBody = formatConfirmationMessage(
+    gate.lines,
+    totalPence,
+    lang,
+    orderSettings,
+    draftDeliveryMethod,
+    draftSizeClass,
+    draftParcels,
+    liveStandardEstimate(
+      await loadDispatchSchedule(supabase, params.businessId),
     ),
+    liveServiceEstimate(
+      await loadDispatchSchedule(supabase, params.businessId),
+      "next_day",
+    ),
+    null,
+    welcomeBackCreatedAt,
   );
+  if (action === "draft_created") {
+    const lastTime = await buildLastTimePrefix({
+      supabase,
+      businessId: params.businessId,
+      threadId: params.threadId,
+      lang,
+      newVariantIds: gate.lines.map((line) => line.variantId),
+    });
+    if (lastTime) {
+      lastTimeOrderId = lastTime.orderId;
+      confirmationBody = `${lastTime.line}\n\n${confirmationBody}`;
+    }
+  }
+  const confirmationMessage = withReplyPrefix(replyPrefix, confirmationBody);
   const templateItems = gate.lines
     .map((line) => {
       const label = line.variantLabel ? ` (${line.variantLabel})` : "";
@@ -659,6 +676,9 @@ export async function createDraftOrderFromParse(
       },
     });
     outboundMessageId = sent.messageId;
+    if (lastTimeOrderId) {
+      await markDraftLastTimeShown(supabase, lastTimeOrderId);
+    }
     console.info("[orders] Draft confirmation sent", {
       action,
       orderId,

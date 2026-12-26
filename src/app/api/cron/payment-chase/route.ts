@@ -20,6 +20,7 @@ export async function POST(request: NextRequest) {
       failed: result.counts.failed,
       cancelled: result.counts.cancelled,
       cancelErrors: result.counts.cancelErrors,
+      draftsExpired: result.counts.draftsExpired,
       reminders12h: result.reminders12h.length,
       reminders23h: result.reminders23h.length,
     });
@@ -28,7 +29,7 @@ export async function POST(request: NextRequest) {
       reminders12h: result.reminders12h,
       reminders23h: result.reminders23h,
       cancelled: result.cancelled,
-      runSummary: `sent=${result.counts.sent} skipped=${result.counts.skipped} failed=${result.counts.failed} cancelled=${result.counts.cancelled}`,
+      runSummary: `sent=${result.counts.sent} skipped=${result.counts.skipped} failed=${result.counts.failed} cancelled=${result.counts.cancelled} draftsExpired=${result.counts.draftsExpired}`,
     };
   });
 }

@@ -7,6 +7,7 @@ export type MessageId =
   | "draft.stale_choice_add"
   | "draft.stale_choice_new"
   | "draft.welcome_back_line"
+  | "draft.last_time_line"
   | "draft.confirmation_with_breakdown"
   | "draft.delivery_line_paid"
   | "draft.delivery_line_paid_parcels"

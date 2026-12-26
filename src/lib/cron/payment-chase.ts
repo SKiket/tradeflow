@@ -8,6 +8,7 @@ import {
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
 import { t } from "@/lib/i18n";
 import { cancelAwaitingPaymentOrder } from "@/lib/orders/confirm-draft-order";
+import { expireStaleDrafts } from "@/lib/orders/draft-lifecycle";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { getOpenCheckoutUrl } from "@/lib/stripe/checkout";
 import { notifySellerOfPaymentReminderFailed } from "@/lib/support/notify-seller";
@@ -83,6 +84,7 @@ export interface PaymentChaseRunResult {
     failed: number;
     cancelled: number;
     cancelErrors: number;
+    draftsExpired: number;
   };
 }
 
@@ -167,6 +169,15 @@ export async function runPaymentChase(
   }
 
   const allReminders = [...reminders12h, ...reminders23h];
+  let draftsExpired = 0;
+  try {
+    draftsExpired = await expireStaleDrafts(supabase);
+  } catch (error) {
+    console.error("[payment-chase] draft expiry pass failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+
   const counts = {
     sent: allReminders.filter((r) => r.sent).length,
     skipped: allReminders.filter(
@@ -179,6 +190,7 @@ export async function runPaymentChase(
     ).length,
     cancelled: cancelled.filter((c) => c.action !== "error").length,
     cancelErrors: cancelled.filter((c) => c.action === "error").length,
+    draftsExpired,
   };
 
   return { reminders12h, reminders23h, cancelled, counts };

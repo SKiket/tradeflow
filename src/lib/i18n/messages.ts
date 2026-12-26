@@ -26,6 +26,10 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Welcome back, here's your order from {day}.",
     fr: "Bon retour, voici votre commande de {day}.",
   },
+  "draft.last_time_line": {
+    en: "By the way, on {day} you were also looking at:\n{items}\nJust tell us if you'd like any of them too.",
+    fr: "Au fait, {day} vous regardiez aussi :\n{items}\nDites-nous si vous en voulez aussi.",
+  },
   "draft.confirmation_with_breakdown": {
     en: "Here's your draft order:\n{items}\n\nGoods: {goods}\n{delivery_line}\nTotal to pay: {total}\n\nReply YES to confirm and pay, or tell us what to change.",
     fr: "Voici le brouillon de votre commande :\n{items}\n\nMarchandises : {goods}\n{delivery_line}\nTotal à payer : {total}\n\nRépondez OUI pour confirmer et payer, ou dites-nous ce qu'il faut modifier.",
