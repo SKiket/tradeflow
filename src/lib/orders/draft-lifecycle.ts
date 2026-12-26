@@ -137,7 +137,7 @@ function coerceStoredParse(value: unknown): OrderParseResult | null {
   };
 }
 
-function weekdayName(iso: string, lang: string): string {
+export function draftWeekdayName(iso: string, lang: string): string {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return "";
   const locale = lang === "fr" ? "fr-GB" : "en-GB";
@@ -241,7 +241,7 @@ async function sendStaleRecap(params: {
     0,
   );
   const message = t("draft.stale_recap", lang, {
-    day: weekdayName(params.draft.created_at, lang),
+    day: draftWeekdayName(params.draft.created_at, lang),
     old_items: formatDraftItemLines(oldLines),
     goods: formatDraftPence(goodsPence || params.draft.total_pence),
     new_items: formatDraftItemLines(newLines.lines),

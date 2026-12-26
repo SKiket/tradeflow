@@ -57,6 +57,7 @@ import {
   resolveShopLinkShare,
 } from "@/lib/support/shop-link-share";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { draftWeekdayName, isDraftStale } from "@/lib/orders/draft-lifecycle";
 
 /**
  * Minimum per-item match_confidence (and overall gate) required before we
@@ -399,6 +400,8 @@ export async function createDraftOrderFromParse(
     params.businessId,
     params.threadId,
   );
+  const welcomeBackCreatedAt =
+    existing && isDraftStale(existing.updated_at) ? existing.created_at : null;
 
   let orderId: string;
   let orderRef: string;
@@ -610,6 +613,8 @@ export async function createDraftOrderFromParse(
         await loadDispatchSchedule(supabase, params.businessId),
         "next_day",
       ),
+      null,
+      welcomeBackCreatedAt,
     ),
   );
   const templateItems = gate.lines
@@ -960,14 +965,32 @@ async function resolveLine(
   };
 }
 
+function withWelcomeBackLine(
+  message: string,
+  lang: string,
+  createdAt?: string | null,
+): string {
+  if (!createdAt) return message;
+  const line = t("draft.welcome_back_line", lang, {
+    day: draftWeekdayName(createdAt, lang),
+  });
+  return `${line}\n\n${message}`;
+}
+
 async function findPendingDraft(
   supabase: SupabaseClient,
   businessId: string,
   threadId: string,
-): Promise<{ id: string; order_ref: string; total_pence: number } | null> {
+): Promise<{
+  id: string;
+  order_ref: string;
+  total_pence: number;
+  created_at: string;
+  updated_at: string;
+} | null> {
   const { data, error } = await supabase
     .from("orders")
-    .select("id, order_ref, total_pence")
+    .select("id, order_ref, total_pence, created_at, updated_at")
     .eq("business_id", businessId)
     .eq("thread_id", threadId)
     .eq("status", ORDER_STATUS.PENDING_CONFIRMATION)
@@ -977,7 +1000,14 @@ async function findPendingDraft(
   if (error) {
     throw new Error(`Draft lookup failed: ${error.message}`);
   }
-  return data;
+  if (!data) return null;
+  return {
+    id: data.id as string,
+    order_ref: data.order_ref as string,
+    total_pence: (data.total_pence as number) ?? 0,
+    created_at: data.created_at as string,
+    updated_at: data.updated_at as string,
+  };
 }
 
 async function insertStatusHistory(
@@ -1137,6 +1167,7 @@ export function buildDraftConfirmationText(
   estimate?: DeliveryEstimate | null,
   nextDayEstimate?: DeliveryEstimate | null,
   chosenService?: DeliveryService | null,
+  welcomeBackCreatedAt?: string | null,
 ): string {
   return formatConfirmationMessage(
     lines.map((line) => ({
@@ -1162,6 +1193,7 @@ export function buildDraftConfirmationText(
     nextDayEstimate ??
       liveServiceEstimate(defaultDispatchSchedule(), "next_day"),
     chosenService,
+    welcomeBackCreatedAt,
   );
 }
 
@@ -1176,6 +1208,7 @@ function formatConfirmationMessage(
   estimate?: DeliveryEstimate | null,
   nextDayEstimate?: DeliveryEstimate | null,
   chosenService?: DeliveryService | null,
+  welcomeBackCreatedAt?: string | null,
 ): string {
   const items = formatItemLines(lines);
   const packed = packParcels(
@@ -1216,20 +1249,24 @@ function formatConfirmationMessage(
         })}`
       : "";
     if (nextDayOffered(quoteSettings)) {
-      return t("draft.delivery_choice_pending_nextday", lang, {
-        items,
-        goods: formatPence(goodsTotalPence),
-        options: formatDeliveryChoiceList({
-          settings: quoteSettings,
-          goodsTotalPence,
-          sizeClass,
-          parcels,
-          lang,
-          standardEstimate: estimate,
-          nextDayEstimate,
+      return withWelcomeBackLine(
+        t("draft.delivery_choice_pending_nextday", lang, {
+          items,
+          goods: formatPence(goodsTotalPence),
+          options: formatDeliveryChoiceList({
+            settings: quoteSettings,
+            goodsTotalPence,
+            sizeClass,
+            parcels,
+            lang,
+            standardEstimate: estimate,
+            nextDayEstimate,
+          }),
+          threshold_gap: thresholdGap,
         }),
-        threshold_gap: thresholdGap,
-      });
+        lang,
+        welcomeBackCreatedAt,
+      );
     }
     const free = isDeliveryFree(quoteSettings, goodsTotalPence);
     const parcelCount = parcels?.length ?? 1;
@@ -1270,13 +1307,17 @@ function formatConfirmationMessage(
       ? t("draft.delivery_line_free", lang)
       : paidLine;
 
-    return t("draft.delivery_choice_pending", lang, {
-      items,
-      goods: formatPence(goodsTotalPence),
-      delivery_line: deliveryLine,
-      amount: amountDisplay,
-      threshold_gap: thresholdGap,
-    });
+    return withWelcomeBackLine(
+      t("draft.delivery_choice_pending", lang, {
+        items,
+        goods: formatPence(goodsTotalPence),
+        delivery_line: deliveryLine,
+        amount: amountDisplay,
+        threshold_gap: thresholdGap,
+      }),
+      lang,
+      welcomeBackCreatedAt,
+    );
   }
 
   // single option or choice already made
