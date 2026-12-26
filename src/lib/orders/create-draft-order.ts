@@ -765,10 +765,25 @@ async function revertUndeliveredDraft(
 
   if (params.action === "draft_created") {
     await supabase.from("order_items").delete().eq("order_id", params.orderId);
-    await supabase
+    const cancelUpdate = {
+      status: ORDER_STATUS.CANCELLED,
+      stale_prompt_at: null,
+      stale_prompt_parse: null,
+    };
+    let { error: cancelError } = await supabase
       .from("orders")
-      .update({ status: ORDER_STATUS.CANCELLED })
+      .update(cancelUpdate)
       .eq("id", params.orderId);
+    if (
+      cancelError &&
+      (isMissingColumnError(cancelError.message, "stale_prompt_at") ||
+        isMissingColumnError(cancelError.message, "stale_prompt_parse"))
+    ) {
+      await supabase
+        .from("orders")
+        .update({ status: ORDER_STATUS.CANCELLED })
+        .eq("id", params.orderId);
+    }
     await insertStatusHistory(supabase, {
       orderId: params.orderId,
       businessId: params.businessId,
@@ -1035,7 +1050,19 @@ function formatPence(pence: number): string {
   return `£${(pence / 100).toFixed(2)}`;
 }
 
-function formatItemLines(lines: ResolvedLine[]): string {
+/** Same item lines as draft.confirmation. */
+export function formatDraftPence(pence: number): string {
+  return formatPence(pence);
+}
+
+function formatItemLines(
+  lines: Array<{
+    productName: string;
+    variantLabel: string | null;
+    quantity: number;
+    unitPricePence: number;
+  }>,
+): string {
   return lines
     .map((line) => {
       const label = line.variantLabel ? ` (${line.variantLabel})` : "";
@@ -1043,6 +1070,53 @@ function formatItemLines(lines: ResolvedLine[]): string {
       return `• ${line.quantity}× ${line.productName}${label} — ${lineTotal}`;
     })
     .join("\n");
+}
+
+export function formatDraftItemLines(
+  lines: Array<{
+    productName: string;
+    variantLabel: string | null;
+    quantity: number;
+    unitPricePence: number;
+  }>,
+): string {
+  return formatItemLines(lines);
+}
+
+export async function resolveConfirmableDraftLines(
+  supabase: SupabaseClient,
+  businessId: string,
+  parse: OrderParseResult,
+  lang: string,
+): Promise<
+  | {
+      ok: true;
+      lines: Array<{
+        productId: string;
+        variantId: string;
+        productName: string;
+        variantLabel: string | null;
+        quantity: number;
+        unitPricePence: number;
+        matchConfidence: number;
+      }>;
+    }
+  | { ok: false; fallbackMessage: string }
+> {
+  const gate = await evaluateConfirmGate(supabase, businessId, parse, lang);
+  if (!gate.ok) return gate;
+  return {
+    ok: true,
+    lines: gate.lines.map((line) => ({
+      productId: line.productId,
+      variantId: line.variantId,
+      productName: line.productName,
+      variantLabel: line.variantLabel,
+      quantity: line.quantity,
+      unitPricePence: line.unitPricePence,
+      matchConfidence: line.matchConfidence,
+    })),
+  };
 }
 
 /** Exposed for tests / verify scripts. */

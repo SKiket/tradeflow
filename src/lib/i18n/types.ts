@@ -3,6 +3,9 @@ export type SupportedLang = "en" | "fr";
 
 export type MessageId =
   | "draft.confirmation"
+  | "draft.stale_recap"
+  | "draft.stale_choice_add"
+  | "draft.stale_choice_new"
   | "draft.confirmation_with_breakdown"
   | "draft.delivery_line_paid"
   | "draft.delivery_line_paid_parcels"

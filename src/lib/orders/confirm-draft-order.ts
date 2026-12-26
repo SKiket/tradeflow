@@ -80,6 +80,10 @@ async function cancelDraftOrder(
     .from("orders")
     .update({ status: ORDER_STATUS.CANCELLED, reserved_until: null })
     .eq("id", orderId);
+  await supabase
+    .from("orders")
+    .update({ stale_prompt_at: null, stale_prompt_parse: null })
+    .eq("id", orderId);
 
   await supabase.from("order_status_history").insert({
     order_id: orderId,
@@ -454,6 +458,10 @@ export async function cancelPendingDraft(
   await supabase
     .from("orders")
     .update({ status: ORDER_STATUS.CANCELLED })
+    .eq("id", params.orderId);
+  await supabase
+    .from("orders")
+    .update({ stale_prompt_at: null, stale_prompt_parse: null })
     .eq("id", params.orderId);
 
   await supabase.from("order_status_history").insert({

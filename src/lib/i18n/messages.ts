@@ -10,6 +10,18 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Here's your draft order:\n{items}\n\nTotal: {total}\n\nReply YES to confirm and pay, or tell us what to change.",
     fr: "Voici le brouillon de votre commande :\n{items}\n\nTotal : {total}\n\nRépondez OUI pour confirmer et payer, ou dites-nous ce qu'il faut modifier.",
   },
+  "draft.stale_recap": {
+    en: "Welcome back.\nYour draft from {day}:\n{old_items}\nGoods: {goods}\nNew request:\n{new_items}\nReply ADD to add it to that order, or NEW to start a new order with just these items. CANCEL drops the old order.",
+    fr: "Bon retour.\nVotre brouillon de {day} :\n{old_items}\nMarchandises : {goods}\nNouvelle demande :\n{new_items}\nRépondez AJOUTER pour l'ajouter à cette commande, ou NOUVELLE pour une nouvelle commande avec seulement ces articles. ANNULER abandonne l'ancienne commande.",
+  },
+  "draft.stale_choice_add": {
+    en: "ADD",
+    fr: "AJOUTER",
+  },
+  "draft.stale_choice_new": {
+    en: "NEW",
+    fr: "NOUVELLE",
+  },
   "draft.confirmation_with_breakdown": {
     en: "Here's your draft order:\n{items}\n\nGoods: {goods}\n{delivery_line}\nTotal to pay: {total}\n\nReply YES to confirm and pay, or tell us what to change.",
     fr: "Voici le brouillon de votre commande :\n{items}\n\nMarchandises : {goods}\n{delivery_line}\nTotal à payer : {total}\n\nRépondez OUI pour confirmer et payer, ou dites-nous ce qu'il faut modifier.",

@@ -17,6 +17,10 @@ import {
 } from "@/lib/orders/confirm-draft-order";
 import { createDraftOrderFromParse } from "@/lib/orders/create-draft-order";
 import {
+  maybeHandleStaleDraftAfterParse,
+  tryHandleStaleDraftChoiceReply,
+} from "@/lib/orders/draft-lifecycle";
+import {
   detectDeliveryChoiceReply,
   handleUnclearDeliveryChoice,
   loadShopDeliverySettings,
@@ -159,6 +163,21 @@ export async function tryHandleDraftReply(params: {
           };
         }
       }
+    }
+
+    const staleChoice = await tryHandleStaleDraftChoiceReply({
+      supabase: params.supabase,
+      businessId: params.businessId,
+      customerId: params.customerId,
+      customerPhoneE164: params.customerPhoneE164,
+      threadId: params.threadId,
+      messageText: params.messageText,
+    });
+    if (staleChoice.handled) {
+      return {
+        handled: true,
+        outcome: staleChoice.outcome,
+      };
     }
 
     const { classification, usedAi } = await classifyInboundReply(
@@ -883,7 +902,37 @@ async function processPersistedInbound(
               }
             }
 
-            if (parseResult.intent === "order") {
+            let staleHandled = false;
+            try {
+              const stale = await maybeHandleStaleDraftAfterParse({
+                supabase,
+                businessId: result.message.businessId,
+                customerId: result.message.customerId,
+                customerPhoneE164: result.message.customerPhone,
+                threadId: result.message.threadId,
+                messageText,
+                parseResult,
+              });
+              if (stale.handled) {
+                staleHandled = true;
+                draftOutcome = { ...stale.outcome };
+                console.info("[whatsapp] stale-draft outcome", {
+                  messageId: result.messageId,
+                  replyAction: stale.outcome.replyAction,
+                });
+              }
+            } catch (staleError) {
+              const message =
+                staleError instanceof Error
+                  ? staleError.message
+                  : String(staleError);
+              console.error("[whatsapp] stale-draft check failed", {
+                messageId: result.messageId,
+                error: message,
+              });
+            }
+
+            if (!staleHandled && parseResult.intent === "order") {
               // Step 9: draft confirmation / clarification. Failures are logged
               // but must not fail the inbound webhook.
               try {
@@ -913,7 +962,7 @@ async function processPersistedInbound(
                 });
                 draftOutcome = { action: "error", error: message };
               }
-            } else if (parseResult.intent === "question") {
+            } else if (!staleHandled && parseResult.intent === "question") {
               try {
                 const outcome = await handleQuestionReply({
                   businessId: result.message.businessId,
@@ -958,7 +1007,7 @@ async function processPersistedInbound(
                 });
                 supportOutcome = { action: "error", error: message };
               }
-            } else {
+            } else if (!staleHandled) {
               try {
                 const outcome = await handleOtherFallback({
                   businessId: result.message.businessId,

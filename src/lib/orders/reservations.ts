@@ -92,16 +92,36 @@ export async function releaseOrderReservation(
     return false;
   }
 
-  const { data: claimed } = await supabase
+  const releaseUpdate = {
+    status: finalStatus,
+    reserved_until: null,
+    stale_prompt_at: null,
+    stale_prompt_parse: null,
+  };
+  let { data: claimed, error: releaseError } = await supabase
     .from("orders")
-    .update({
-      status: finalStatus,
-      reserved_until: null,
-    })
+    .update(releaseUpdate)
     .eq("id", orderId)
     .eq("status", order.status)
     .select("id")
     .maybeSingle();
+  if (
+    releaseError &&
+    /stale_prompt_at|stale_prompt_parse/i.test(releaseError.message)
+  ) {
+    const retry = await supabase
+      .from("orders")
+      .update({
+        status: finalStatus,
+        reserved_until: null,
+      })
+      .eq("id", orderId)
+      .eq("status", order.status)
+      .select("id")
+      .maybeSingle();
+    claimed = retry.data;
+    releaseError = retry.error;
+  }
 
   if (!claimed) {
     return false;
@@ -252,13 +272,34 @@ export async function reserveOrderStock(
     .eq("id", orderId)
     .single();
 
-  await supabase
+  const awaitingUpdate = {
+    status: ORDER_STATUS.AWAITING_PAYMENT,
+    reserved_until: reservedUntilIso,
+    stale_prompt_at: null,
+    stale_prompt_parse: null,
+  };
+  let { error: awaitingError } = await supabase
     .from("orders")
-    .update({
-      status: ORDER_STATUS.AWAITING_PAYMENT,
-      reserved_until: reservedUntilIso,
-    })
+    .update(awaitingUpdate)
     .eq("id", orderId);
+  if (
+    awaitingError &&
+    /stale_prompt_at|stale_prompt_parse/i.test(awaitingError.message)
+  ) {
+    const retry = await supabase
+      .from("orders")
+      .update({
+        status: ORDER_STATUS.AWAITING_PAYMENT,
+        reserved_until: reservedUntilIso,
+      })
+      .eq("id", orderId);
+    awaitingError = retry.error;
+  }
+  if (awaitingError) {
+    throw new Error(
+      `Failed to mark order awaiting payment: ${awaitingError.message}`,
+    );
+  }
 
   await supabase.from("order_status_history").insert({
     order_id: orderId,
