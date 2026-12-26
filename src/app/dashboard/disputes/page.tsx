@@ -7,32 +7,36 @@ import {
   isOpenDisputeStatus,
 } from "@/lib/disputes/constants";
 import { formatDateTime, formatPence } from "@/lib/orders/display";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { cn } from "@/lib/utils";
 
 import { requireSeller } from "../require-seller";
 
 export default async function DisputesPage() {
   const { supabase, businessId } = await requireSeller();
-  const { data, error } = await supabase
-    .from("disputes")
-    .select(
-      "id, amount_pence, currency, reason, status, evidence_due_by, evidence_status, outcome, created_at, closed_at, unrecovered_pence, orders(id, order_ref)",
-    )
-    .eq("business_id", businessId)
-    .order("created_at", { ascending: false });
+  const { rows, error } = await fetchAllRows<Record<string, unknown>>(
+    (from, to) =>
+      supabase
+        .from("disputes")
+        .select(
+          "id, amount_pence, currency, reason, status, evidence_due_by, evidence_status, outcome, created_at, closed_at, unrecovered_pence, orders(id, order_ref)",
+        )
+        .eq("business_id", businessId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+  );
 
   if (error) {
     return (
       <div className="space-y-2">
         <h1 className="tf-page-heading">Disputes</h1>
         <p className="text-sm text-destructive">
-          Couldn&apos;t load disputes. {error.message}
+          Couldn&apos;t load disputes. {error}
         </p>
       </div>
     );
   }
-
-  const rows = data ?? [];
 
   return (
     <div className="space-y-6">

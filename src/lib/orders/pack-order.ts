@@ -12,6 +12,7 @@ import { londonClock } from "@/lib/orders/delivery-estimate";
 import { SIZE_CLASSES, type SizeClass } from "@/lib/orders/delivery-rates";
 import { parseStoredParcels } from "@/lib/orders/parcel-packing";
 import { ORDER_STATUS } from "@/lib/orders/status";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 export type PackedParcelRecord = {
   size: SizeClass;
@@ -413,43 +414,57 @@ export async function listToPackOrders(
   packed = false,
 ): Promise<{ ok: true; orders: ToPackOrder[] } | { ok: false; error: string }> {
   const listed = packed
-    ? await supabase
-        .from("orders")
-        .select(
-          "id, order_ref, dispatch_by, packed_at, status, delivery_method, label_auto_failure",
-        )
-        .eq("business_id", businessId)
-        .eq("status", ORDER_STATUS.PAID)
-        .eq("delivery_method", "delivery")
-        .is("deleted_at", null)
-        .not("packed_at", "is", null)
-    : await supabase
+    ? await fetchAllRows<Record<string, unknown>>((from, to) =>
+        supabase
+          .from("orders")
+          .select(
+            "id, order_ref, dispatch_by, packed_at, status, delivery_method, label_auto_failure",
+          )
+          .eq("business_id", businessId)
+          .eq("status", ORDER_STATUS.PAID)
+          .eq("delivery_method", "delivery")
+          .is("deleted_at", null)
+          .not("packed_at", "is", null)
+          .order("id", { ascending: true })
+          .range(from, to),
+      )
+    : await fetchAllRows<Record<string, unknown>>((from, to) =>
+        supabase
+          .from("orders")
+          .select(
+            "id, order_ref, dispatch_by, packed_at, status, delivery_method",
+          )
+          .eq("business_id", businessId)
+          .eq("status", ORDER_STATUS.PAID)
+          .eq("delivery_method", "delivery")
+          .is("deleted_at", null)
+          .is("packed_at", null)
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
+  let data = listed.rows;
+  let error = listed.error;
+  if (error && packed && /label_auto_failure/i.test(error)) {
+    const retry = await fetchAllRows<Record<string, unknown>>((from, to) =>
+      supabase
         .from("orders")
         .select("id, order_ref, dispatch_by, packed_at, status, delivery_method")
         .eq("business_id", businessId)
         .eq("status", ORDER_STATUS.PAID)
         .eq("delivery_method", "delivery")
         .is("deleted_at", null)
-        .is("packed_at", null);
-  let data = (listed.data ?? []) as Array<Record<string, unknown>>;
-  let error = listed.error;
-  if (error && packed && /label_auto_failure/i.test(error.message)) {
-    const retry = await supabase
-      .from("orders")
-      .select("id, order_ref, dispatch_by, packed_at, status, delivery_method")
-      .eq("business_id", businessId)
-      .eq("status", ORDER_STATUS.PAID)
-      .eq("delivery_method", "delivery")
-      .is("deleted_at", null)
-      .not("packed_at", "is", null);
-    data = (retry.data ?? []) as Array<Record<string, unknown>>;
+        .not("packed_at", "is", null)
+        .order("id", { ascending: true })
+        .range(from, to),
+    );
+    data = retry.rows;
     error = retry.error;
   }
   if (error) {
-    if (isMissingPackedColumn(error.message)) {
+    if (isMissingPackedColumn(error)) {
       return { ok: true, orders: [] };
     }
-    return { ok: false, error: error.message };
+    return { ok: false, error };
   }
 
   const rows = [...data].sort((a, b) => {
@@ -461,12 +476,24 @@ export async function listToPackOrders(
   const ids = rows.map((row) => row.id as string);
   const summaries = new Map<string, string>();
   if (ids.length) {
-    const { data: items } = await supabase
-      .from("order_items")
-      .select("order_id, quantity, product_variants(products(name))")
-      .in("order_id", ids);
+    const items: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const slice = ids.slice(i, i + 100);
+      const itemPage = await fetchAllRows<Record<string, unknown>>((from, to) =>
+        supabase
+          .from("order_items")
+          .select("id, order_id, quantity, product_variants(products(name))")
+          .in("order_id", slice)
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
+      if (itemPage.error) {
+        return { ok: false, error: itemPage.error };
+      }
+      items.push(...itemPage.rows);
+    }
     const grouped = new Map<string, string[]>();
-    for (const item of items ?? []) {
+    for (const item of items) {
       const orderId = String(item.order_id);
       const variantRaw = item.product_variants as unknown;
       const variant = (Array.isArray(variantRaw) ? variantRaw[0] : variantRaw) as {

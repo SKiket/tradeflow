@@ -13,6 +13,7 @@ import { resolveAttentionLang } from "@/lib/dashboard/seller-attention-copy";
 import { unwrapRelation } from "@/lib/orders/display";
 import { resolvePackLang } from "@/lib/orders/pack-copy";
 import { listReadyToBuyOrders, listToPackOrders } from "@/lib/orders/pack-order";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 import { PerformanceHomeLink } from "../performance-home-link";
 import { ShareHomeLink } from "../share-home-link";
@@ -37,20 +38,25 @@ export default async function OrdersPage({
   const ordersSelect =
     "id, order_ref, status, total_pence, created_at, delivery_method, customers(phone_e164, name)";
 
-  let ordersResult: {
-    data: Array<Record<string, unknown>> | null;
-    error: { message: string } | null;
-  } = await supabase
-    .from("orders")
-    .select(ordersSelectWithPacked)
-    .eq("business_id", businessId)
-    .order("created_at", { ascending: false });
-  if (ordersResult.error && /packed_at/i.test(ordersResult.error.message)) {
-    ordersResult = await supabase
+  let ordersResult = await fetchAllRows<Record<string, unknown>>((from, to) =>
+    supabase
       .from("orders")
-      .select(ordersSelect)
+      .select(ordersSelectWithPacked)
       .eq("business_id", businessId)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to),
+  );
+  if (ordersResult.error && /packed_at/i.test(ordersResult.error)) {
+    ordersResult = await fetchAllRows<Record<string, unknown>>((from, to) =>
+      supabase
+        .from("orders")
+        .select(ordersSelect)
+        .eq("business_id", businessId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    );
   }
 
   const [
@@ -96,7 +102,7 @@ export default async function OrdersPage({
         }),
     ]);
 
-  const { data, error } = ordersResult;
+  const { rows: data, error } = ordersResult;
   const lang = resolveAttentionLang(sellerLang);
   const packLang = resolvePackLang(sellerLang);
   const toPack = toPackResult.ok ? toPackResult.orders : [];
@@ -123,13 +129,13 @@ export default async function OrdersPage({
       <div className="space-y-2">
         <h1 className="tf-page-heading">Orders</h1>
         <p className="text-sm text-destructive">
-          Couldn&apos;t load orders. {error.message}
+          Couldn&apos;t load orders. {error}
         </p>
       </div>
     );
   }
 
-  const orders: OrderListRow[] = (data ?? []).map((row) => {
+  const orders: OrderListRow[] = data.map((row) => {
     const customer = unwrapRelation(
       row.customers as
         | { phone_e164: string; name: string | null }

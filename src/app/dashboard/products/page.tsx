@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { isVariantLowStock } from "@/lib/products/stock";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 import { requireSeller } from "../require-seller";
 import { ProductsList, type ProductListRow } from "./products-list";
@@ -16,27 +17,32 @@ type VariantStockRow = {
 
 export default async function ProductsPage() {
   const { supabase, businessId } = await requireSeller();
-  const { data, error } = await supabase
-    .from("products")
-    .select(
-      "id, name, price_pence, active, updated_at, photo_url, product_images(image_url, sort_order), product_variants(id, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)",
-    )
-    .eq("business_id", businessId)
-    .is("deleted_at", null)
-    .order("updated_at", { ascending: false });
+  const { rows: data, error } = await fetchAllRows<Record<string, unknown>>(
+    (from, to) =>
+      supabase
+        .from("products")
+        .select(
+          "id, name, price_pence, active, updated_at, photo_url, product_images(image_url, sort_order), product_variants(id, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)",
+        )
+        .eq("business_id", businessId)
+        .is("deleted_at", null)
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+  );
 
   if (error) {
     return (
       <div className="space-y-2">
         <h1 className="tf-page-heading">Products</h1>
         <p className="text-sm text-destructive">
-          Couldn&apos;t load products. {error.message}
+          Couldn&apos;t load products. {error}
         </p>
       </div>
     );
   }
 
-  const products: ProductListRow[] = (data ?? []).map((row) => {
+  const products: ProductListRow[] = data.map((row) => {
     const variants = (
       Array.isArray(row.product_variants) ? row.product_variants : []
     ) as VariantStockRow[];

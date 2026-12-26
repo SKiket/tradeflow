@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { CSV_COLUMNS } from "@/lib/products/csv-import";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 type VariantRow = {
   label: string | null;
@@ -132,15 +133,19 @@ export async function loadCatalogForExport(
   supabase: SupabaseClient,
   businessId: string,
 ): Promise<ProductRow[]> {
-  const { data, error } = await supabase
-    .from("products")
-    .select(
-      "name, description, price_pence, photo_url, active, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_status, allergens_text, product_faqs, product_variants(label, stock_quantity, low_stock_threshold, track_inventory, weight_grams, deleted_at)",
-    )
-    .eq("business_id", businessId)
-    .is("deleted_at", null)
-    .order("name", { ascending: true });
+  const { rows, error } = await fetchAllRows<ProductRow>((from, to) =>
+    supabase
+      .from("products")
+      .select(
+        "id, name, description, price_pence, photo_url, active, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_status, allergens_text, product_faqs, product_variants(label, stock_quantity, low_stock_threshold, track_inventory, weight_grams, deleted_at)",
+      )
+      .eq("business_id", businessId)
+      .is("deleted_at", null)
+      .order("name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
 
-  if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as ProductRow[];
+  if (error) throw new Error(error);
+  return rows;
 }

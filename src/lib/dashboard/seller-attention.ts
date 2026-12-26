@@ -4,6 +4,7 @@ import { OPEN_DISPUTE_STATUSES } from "@/lib/disputes/constants";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { countReturnsNeedingDecision } from "@/lib/returns/count-pending";
 import { countReturnedAwaitingRefund } from "@/lib/returns/count-returned-awaiting-refund";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { canTakeCardPayments } from "@/lib/stripe/connect-capabilities";
 
 export type SellerAttentionKind =
@@ -154,12 +155,20 @@ export async function fetchSellerAttention(
         .is("delivery_acknowledged_at", null),
       "delivery_failed",
     ),
-    supabase
-      .from("product_variants")
-      .select("stock_quantity, reserved_quantity, low_stock_threshold")
-      .eq("business_id", businessId)
-      .eq("track_inventory", true)
-      .is("deleted_at", null),
+    fetchAllRows<{
+      stock_quantity: number | null;
+      reserved_quantity: number | null;
+      low_stock_threshold: number | null;
+    }>((from, to) =>
+      supabase
+        .from("product_variants")
+        .select("id, stock_quantity, reserved_quantity, low_stock_threshold")
+        .eq("business_id", businessId)
+        .eq("track_inventory", true)
+        .is("deleted_at", null)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
     countHead(
       supabase
         .from("ai_knowledge_gaps")
@@ -191,9 +200,9 @@ export async function fetchSellerAttention(
 
   let lowStockCount = 0;
   if (lowStockVariants.error) {
-    console.error("[seller-attention] low_stock", lowStockVariants.error.message);
+    console.error("[seller-attention] low_stock", lowStockVariants.error);
   } else {
-    for (const row of lowStockVariants.data ?? []) {
+    for (const row of lowStockVariants.rows) {
       const left =
         Number(row.stock_quantity ?? 0) - Number(row.reserved_quantity ?? 0);
       const threshold = Number(row.low_stock_threshold ?? 0);

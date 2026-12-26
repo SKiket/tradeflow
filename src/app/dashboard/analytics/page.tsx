@@ -7,6 +7,7 @@ import {
   thisPeriodLabel,
 } from "@/components/dashboard/range-toggle";
 import { fetchPaidOrderFacts, fetchPaidOrderItems } from "@/lib/analytics/paid-orders";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { parseAnalyticsRange } from "@/lib/analytics/ranges";
 import { summarizeLiveAnalytics, topProductsByRevenue } from "@/lib/analytics/summarize";
 import {
@@ -30,21 +31,30 @@ export default async function AnalyticsPage({
   const range = parseAnalyticsRange(rangeParam);
   const { supabase, businessId } = await requireSeller();
 
-  const [{ facts, error }, { data: customerRows }] = await Promise.all([
+  const [{ facts, error }, customerResult] = await Promise.all([
     fetchPaidOrderFacts(supabase, businessId),
-    supabase.from("customers").select("id, created_at").eq("business_id", businessId),
+    fetchAllRows<{ id: string; created_at: string }>((from, to) =>
+      supabase
+        .from("customers")
+        .select("id, created_at")
+        .eq("business_id", businessId)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
   ]);
 
-  if (error) {
+  if (error || customerResult.error) {
     return (
       <div className="space-y-2">
         <h1 className="tf-page-heading">Analytics</h1>
         <p className="text-sm text-destructive">
-          Couldn&apos;t load analytics. {error}
+          Couldn&apos;t load analytics. {error ?? customerResult.error}
         </p>
       </div>
     );
   }
+  const customerRows = customerResult.rows;
 
   const summary = summarizeLiveAnalytics(facts, range);
   const { items, error: itemsError } = await fetchPaidOrderItems(
@@ -54,21 +64,44 @@ export default async function AnalyticsPage({
   );
   const topProducts = topProductsByRevenue(summary.currentFacts, items);
 
-  const { data: orderRows } = await supabase
-    .from("orders")
-    .select("customer_id, status, total_pence, refunded_amount_pence, created_at")
-    .eq("business_id", businessId);
+  const orderResult = await fetchAllRows<{
+    customer_id: string | null;
+    status: string;
+    total_pence: number | null;
+    refunded_amount_pence: number | null;
+    created_at: string;
+  }>((from, to) =>
+    supabase
+      .from("orders")
+      .select(
+        "customer_id, status, total_pence, refunded_amount_pence, created_at",
+      )
+      .eq("business_id", businessId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  if (orderResult.error) {
+    return (
+      <div className="space-y-2">
+        <h1 className="tf-page-heading">Analytics</h1>
+        <p className="text-sm text-destructive">
+          Couldn&apos;t load analytics. {orderResult.error}
+        </p>
+      </div>
+    );
+  }
   const lifetime = lifetimeByCustomerId(
-    (orderRows ?? []).map((row) => ({
-      customer_id: (row.customer_id as string | null) ?? null,
-      status: row.status as string,
-      total_pence: (row.total_pence as number) ?? 0,
-      refunded_amount_pence: (row.refunded_amount_pence as number | null) ?? 0,
-      created_at: row.created_at as string,
+    orderResult.rows.map((row) => ({
+      customer_id: row.customer_id ?? null,
+      status: row.status,
+      total_pence: row.total_pence ?? 0,
+      refunded_amount_pence: row.refunded_amount_pence ?? 0,
+      created_at: row.created_at,
     })),
   );
-  const lapsedCount = (customerRows ?? []).filter((row) => {
-    const stats = lifetime.get(row.id as string) ?? EMPTY_CUSTOMER_LIFETIME;
+  const lapsedCount = customerRows.filter((row) => {
+    const stats = lifetime.get(row.id) ?? EMPTY_CUSTOMER_LIFETIME;
     return customerMatchesSegment(stats, "lapsed");
   }).length;
 

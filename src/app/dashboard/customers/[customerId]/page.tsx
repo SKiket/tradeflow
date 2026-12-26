@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { summarizeCustomerLifetime } from "@/lib/customers/lifetime";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { formatDateTime, formatPence } from "@/lib/orders/display";
 
 import { OrdersTable, type OrderListRow } from "../../orders/orders-table";
@@ -31,17 +32,23 @@ export default async function CustomerDetailPage({
 
   const isErased = Boolean(customer.deleted_at);
 
-  const { data: orderRows, error: ordersError } = await supabase
-    .from("orders")
-    .select(
-      "id, order_ref, status, total_pence, refunded_amount_pence, created_at, delivery_method",
-    )
-    .eq("customer_id", customerId)
-    .eq("business_id", businessId)
-    .order("created_at", { ascending: false });
+  const { rows: orderRows, error: ordersError } = await fetchAllRows<
+    Record<string, unknown>
+  >((from, to) =>
+    supabase
+      .from("orders")
+      .select(
+        "id, order_ref, status, total_pence, refunded_amount_pence, created_at, delivery_method",
+      )
+      .eq("customer_id", customerId)
+      .eq("business_id", businessId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to),
+  );
 
   const lifetime = summarizeCustomerLifetime(
-    (orderRows ?? []).map((row) => ({
+    orderRows.map((row) => ({
       status: row.status as string,
       total_pence: (row.total_pence as number) ?? 0,
       refunded_amount_pence: (row.refunded_amount_pence as number | null) ?? 0,
@@ -49,7 +56,7 @@ export default async function CustomerDetailPage({
     })),
   );
 
-  const orders: OrderListRow[] = (orderRows ?? []).map((row) => ({
+  const orders: OrderListRow[] = orderRows.map((row) => ({
     id: row.id as string,
     order_ref: row.order_ref as string,
     status: row.status as string,
@@ -144,7 +151,7 @@ export default async function CustomerDetailPage({
         </h2>
         {ordersError ? (
           <p className="text-sm text-destructive">
-            Couldn&apos;t load orders. {ordersError.message}
+            Couldn&apos;t load orders. {ordersError}
           </p>
         ) : (
           <OrdersTable orders={orders} />

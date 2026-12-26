@@ -18,6 +18,7 @@ import {
 } from "@/lib/analytics/performance-summarize";
 import { formatPence } from "@/lib/orders/display";
 import { ORDER_STATUS } from "@/lib/orders/status";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { cn } from "@/lib/utils";
 
 import { requireSeller } from "../require-seller";
@@ -68,17 +69,32 @@ export default async function PerformancePage({
       .map((f) => f.orderId),
   );
 
-  const { data: cancelledRows } = await supabase
-    .from("orders")
-    .select("id")
-    .eq("business_id", businessId)
-    .eq("status", ORDER_STATUS.CANCELLED)
-    .is("deleted_at", null)
-    .gte("created_at", window.start.toISOString())
-    .lt("created_at", window.end.toISOString());
+  const cancelledResult = await fetchAllRows<{ id: string }>((from, to) =>
+    supabase
+      .from("orders")
+      .select("id")
+      .eq("business_id", businessId)
+      .eq("status", ORDER_STATUS.CANCELLED)
+      .is("deleted_at", null)
+      .gte("created_at", window.start.toISOString())
+      .lt("created_at", window.end.toISOString())
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  if (cancelledResult.error) {
+    return (
+      <div className="space-y-2">
+        <h1 className="tf-page-heading">{copy.title}</h1>
+        <p className="text-sm text-destructive">
+          Couldn&apos;t load performance. {cancelledResult.error}
+        </p>
+      </div>
+    );
+  }
 
-  const cancelledUnpaid = (cancelledRows ?? []).filter(
-    (row) => !paidIds.has(row.id as string),
+  const cancelledUnpaid = cancelledResult.rows.filter(
+    (row) => !paidIds.has(row.id),
   ).length;
 
   const periodPaidIds = [...paidIds];

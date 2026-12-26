@@ -5,6 +5,7 @@ import {
   buildCatalogCsv,
   loadCatalogForExport,
 } from "@/lib/products/csv-export";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 function csvEscape(value: string): string {
   if (/[",\n\r]/.test(value) || /^[=+\-@]/.test(value)) {
@@ -32,12 +33,19 @@ export async function buildSellerDataExport(
   const products = await loadCatalogForExport(supabase, businessId);
   const catalogCsv = buildCatalogCsv(products);
 
-  const { data: customers } = await supabase
-    .from("customers")
-    .select("id, name, phone_e164, notes, tags, broadcast_opt_in, created_at")
-    .eq("business_id", businessId)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: true });
+  const { rows: customers, error: customersError } = await fetchAllRows<
+    Record<string, unknown>
+  >((from, to) =>
+    supabase
+      .from("customers")
+      .select("id, name, phone_e164, notes, tags, broadcast_opt_in, created_at")
+      .eq("business_id", businessId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  if (customersError) throw new Error(customersError);
 
   const customersCsv = toCsv(
     [
@@ -48,7 +56,7 @@ export async function buildSellerDataExport(
       "broadcast_opt_in",
       "created_at",
     ],
-    (customers ?? []).map((c) => [
+    customers.map((c) => [
       (c.name as string | null) ?? "",
       (c.phone_e164 as string) ?? "",
       (c.notes as string | null) ?? "",
@@ -58,14 +66,21 @@ export async function buildSellerDataExport(
     ]),
   );
 
-  const { data: orders } = await supabase
-    .from("orders")
-    .select(
-      "id, order_ref, status, total_pence, refunded_amount_pence, notes, shipping_address, created_at, customer_id, anonymised_at",
-    )
-    .eq("business_id", businessId)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: true });
+  const { rows: orders, error: ordersError } = await fetchAllRows<
+    Record<string, unknown>
+  >((from, to) =>
+    supabase
+      .from("orders")
+      .select(
+        "id, order_ref, status, total_pence, refunded_amount_pence, notes, shipping_address, created_at, customer_id, anonymised_at",
+      )
+      .eq("business_id", businessId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  if (ordersError) throw new Error(ordersError);
 
   const ordersCsv = toCsv(
     [
@@ -80,7 +95,7 @@ export async function buildSellerDataExport(
       "created_at",
       "anonymised",
     ],
-    (orders ?? []).map((o) => {
+    orders.map((o) => {
       const addr =
         o.shipping_address && typeof o.shipping_address === "object"
           ? (o.shipping_address as Record<string, string>)
@@ -136,8 +151,8 @@ export async function buildSellerDataExport(
     ],
     counts: {
       products: products.length,
-      customers: (customers ?? []).length,
-      orders: (orders ?? []).length,
+      customers: customers.length,
+      orders: orders.length,
       messages: (messages ?? []).length,
     },
   };
