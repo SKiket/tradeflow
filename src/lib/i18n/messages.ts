@@ -458,6 +458,10 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Ready to collect",
     fr: "Prête à retirer",
   },
+  "tracking.paid_awaiting_collection": {
+    en: "Paid. We'll message you when it's ready to collect.",
+    fr: "Payé. Nous vous écrirons quand elle sera prête à retirer.",
+  },
   "tracking.collected": {
     en: "Collected",
     fr: "Retirée",

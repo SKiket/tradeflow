@@ -18,6 +18,10 @@ import { resolveOgImageUrl, shareMetadata } from "@/lib/seo/open-graph";
 import { orderTrackingUrl } from "@/lib/storefront/url";
 import { waMeOrderHelpUrl } from "@/lib/storefront/whatsapp-order";
 import { cn } from "@/lib/utils";
+import {
+  collectMilestoneSteps,
+  collectStatusLine,
+} from "@/lib/tracking/collect-tracking";
 import { carrierTrackingUrl } from "@/lib/tracking/carrier";
 import {
   carrierTrackingLabel,
@@ -107,30 +111,6 @@ const DELIVERY_MILESTONES: Array<{
   },
 ];
 
-function collectMilestones(lang: SupportedLang): Array<{
-  label: string;
-  reached: ReadonlySet<string>;
-}> {
-  return [
-    {
-      label: "Order placed",
-      reached: new Set([
-        ORDER_STATUS.PENDING_CONFIRMATION,
-        ORDER_STATUS.AWAITING_PAYMENT,
-        ...AFTER_PAID,
-      ]),
-    },
-    {
-      label: t("tracking.ready_to_collect", lang),
-      reached: AFTER_PAID,
-    },
-    {
-      label: t("tracking.collected", lang),
-      reached: AFTER_DELIVERED,
-    },
-  ];
-}
-
 export async function generateMetadata({
   params,
 }: TrackingPageProps): Promise<Metadata> {
@@ -198,15 +178,16 @@ function TrackingView({
     !isCollect &&
     Boolean(carrierStatus) &&
     AFTER_DISPATCHED.has(order.status);
-  const milestones = isCollect
-    ? collectMilestones(lang)
-    : DELIVERY_MILESTONES;
+  const collectSteps = isCollect
+    ? collectMilestoneSteps(
+        lang,
+        order.status,
+        order.readyForCollectionAt,
+      )
+    : null;
+  const milestones = collectSteps ?? DELIVERY_MILESTONES;
   const statusLine = isCollect
-    ? order.status === ORDER_STATUS.PAID
-      ? t("tracking.ready_to_collect", lang)
-      : order.status === ORDER_STATUS.DELIVERED
-        ? t("tracking.collected", lang)
-        : statusLabel(order.status)
+    ? collectStatusLine(lang, order.status, order.readyForCollectionAt)
     : statusLabel(order.status);
   const collectedLabel = t("tracking.collected", lang);
 
@@ -372,7 +353,8 @@ function TrackingView({
         }
       >
         {milestones.map((step) => {
-          const done = step.reached.has(order.status);
+          const done =
+            "done" in step ? step.done : step.reached.has(order.status);
           const isCollectedStep =
             step.label === "Delivered" || step.label === collectedLabel;
           const dotClass = !done
@@ -431,8 +413,13 @@ function TrackingView({
             {t("checkout.shipping_collect", lang)}
           </p>
           <p className="mt-2 text-sm text-[var(--tf-text-secondary)]">
-            {order.status === ORDER_STATUS.DELIVERED
-              ? t("tracking.collected", lang)
+            {order.status === ORDER_STATUS.PAID ||
+            order.status === ORDER_STATUS.DELIVERED
+              ? collectStatusLine(
+                  lang,
+                  order.status,
+                  order.readyForCollectionAt,
+                )
               : t("tracking.ready_to_collect", lang)}
           </p>
         </section>

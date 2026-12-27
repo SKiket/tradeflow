@@ -115,6 +115,7 @@ export type MessageId =
   | "collect.thanks"
   | "collect.ready"
   | "tracking.ready_to_collect"
+  | "tracking.paid_awaiting_collection"
   | "tracking.collected"
   | "tracking.expected_delivery"
   | "tracking.running_late"

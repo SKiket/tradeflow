@@ -2,9 +2,11 @@ import { cache } from "react";
 
 import { parseAccentHex } from "@/lib/brand/accent";
 import { unwrapRelation } from "@/lib/orders/display";
+import { isMissingColumnError } from "@/lib/orders/delivery-options";
 import type { OrderStatus } from "@/lib/orders/status";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+import { readyForCollectionAtOrNull } from "./collect-tracking";
 import { carrierTrackingUrl } from "./carrier";
 import {
   parseCarrierTrackingStatus,
@@ -55,6 +57,8 @@ export type PublicTrackingOrder = {
   whatsappPhoneE164: string | null;
   /** Buyer delivery choice from checkout (collect | delivery | null). */
   deliveryMethod: string | null;
+  /** When the seller marked a collect order ready. Null if not ready or column missing. */
+  readyForCollectionAt: string | null;
   deliveryService: string | null;
   estimatedDeliveryFrom: string | null;
   estimatedDeliveryTo: string | null;
@@ -128,6 +132,30 @@ export const fetchPublicTrackingOrder = cache(
     if (!order) return null;
 
     const orderId = order.id as string;
+
+    let readyForCollectionAt: string | null = null;
+    const readyLookup = await supabase
+      .from("orders")
+      .select("ready_for_collection_at")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (readyLookup.error) {
+      if (
+        !isMissingColumnError(
+          readyLookup.error.message,
+          "ready_for_collection_at",
+        )
+      ) {
+        throw new Error(
+          `tracking ready lookup failed: ${readyLookup.error.message}`,
+        );
+      }
+    } else {
+      readyForCollectionAt = readyForCollectionAtOrNull(
+        (readyLookup.data as { ready_for_collection_at?: unknown } | null)
+          ?.ready_for_collection_at,
+      );
+    }
 
     const [{ data: itemRows, error: itemError }, { data: historyRows, error: historyError }] =
       await Promise.all([
@@ -265,6 +293,7 @@ export const fetchPublicTrackingOrder = cache(
       accentColor: parseAccentHex(business?.storefront_accent_color),
       whatsappPhoneE164: phone,
       deliveryMethod,
+      readyForCollectionAt,
       deliveryService:
         typeof (order as { delivery_service?: unknown }).delivery_service ===
         "string"
