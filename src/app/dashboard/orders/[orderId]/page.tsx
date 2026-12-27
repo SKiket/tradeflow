@@ -8,6 +8,7 @@ import { isOpenDisputeStatus } from "@/lib/disputes/constants";
 import {
   deliveryMethodLabel,
   deliveryServiceLabel,
+  isMissingColumnError,
 } from "@/lib/orders/delivery-options";
 import {
   formatDispatchByDate,
@@ -181,6 +182,27 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   const restockLabels = returnsCopy(returnsLang);
   const packLang = resolvePackLang(sellerLang);
   const packLabels = packCopy(packLang);
+  let readyForCollectionAt: string | null = null;
+  let readyForCollectionAvailable = false;
+  const readyLookup = await supabase
+    .from("orders")
+    .select("ready_for_collection_at")
+    .eq("id", orderId)
+    .eq("business_id", businessId)
+    .maybeSingle();
+  if (!readyLookup.error) {
+    readyForCollectionAvailable = true;
+    readyForCollectionAt =
+      ((readyLookup.data as { ready_for_collection_at?: string | null } | null)
+        ?.ready_for_collection_at as string | null) ?? null;
+  } else if (
+    !isMissingColumnError(readyLookup.error.message, "ready_for_collection_at")
+  ) {
+    console.error("[orders] ready_for_collection_at lookup failed", {
+      orderId,
+      error: readyLookup.error.message,
+    });
+  }
   const quotedParcels =
     parcelsFromQuote(
       (order as { delivery_parcels?: unknown }).delivery_parcels,
@@ -465,6 +487,9 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
         returnAutoApproved={Boolean(order.return_auto_approved)}
         deliveryMethod={(order.delivery_method as string | null) ?? null}
         deliveredAt={(order.delivered_at as string | null) ?? null}
+        readyForCollectionAt={readyForCollectionAt}
+        readyForCollectionAvailable={readyForCollectionAvailable}
+        lang={packLang}
         hasTrackedInventory={hasTrackedInventory}
         restockCopy={{
           addBackToStock: restockLabels.addBackToStock,

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatPence, poundsToPence, penceToPoundsInput } from "@/lib/orders/display";
+import { canShowReadyForCollectionButton } from "@/lib/orders/ready-for-collection";
 import { RETURN_REASON_LABEL, parseReturnReason } from "@/lib/orders/return-reasons";
 import { ORDER_STATUS, REFUNDABLE_STATUSES } from "@/lib/orders/status";
 
@@ -35,6 +36,11 @@ export type OrderActionsProps = {
   deliveryMethod?: string | null;
   /** When the order was marked delivered/collected. */
   deliveredAt?: string | null;
+  /** When the buyer was told the collect order is ready. */
+  readyForCollectionAt?: string | null;
+  /** False when the ready_for_collection_at column is not applied yet. */
+  readyForCollectionAvailable?: boolean;
+  lang?: "en" | "fr";
   /** Show restock checkbox when the order has at least one tracked variant. */
   hasTrackedInventory?: boolean;
   restockCopy?: {
@@ -106,6 +112,9 @@ export function OrderActions({
   returnAutoApproved,
   deliveryMethod = null,
   deliveredAt = null,
+  readyForCollectionAt = null,
+  readyForCollectionAvailable = false,
+  lang = "en",
   hasTrackedInventory = false,
   restockCopy = {
     addBackToStock: "Add back to stock",
@@ -120,6 +129,24 @@ export function OrderActions({
   const isCollect = deliveryMethod === "collect";
   const canDispatch = status === ORDER_STATUS.PAID && !isCollect;
   const canCollect = status === ORDER_STATUS.PAID && isCollect;
+  const canReadyForCollection = canShowReadyForCollectionButton({
+    status,
+    deliveryMethod,
+    readyForCollectionAt,
+    columnAvailable: readyForCollectionAvailable,
+  });
+  const readyCopy =
+    lang === "fr"
+      ? {
+          button: "Prêt pour le retrait",
+          sending: "Envoi…",
+          sent: "Message prêt envoyé",
+        }
+      : {
+          button: "Ready for collection",
+          sending: "Sending…",
+          sent: "Ready message sent",
+        };
   const canDeliver = status === ORDER_STATUS.DISPATCHED && !isCollect;
   const canDecideReturn = status === ORDER_STATUS.RETURN_REQUESTED;
   const canMarkReturned = status === ORDER_STATUS.RETURN_APPROVED;
@@ -148,6 +175,7 @@ export function OrderActions({
     | "dispatch"
     | "deliver"
     | "collect"
+    | "ready"
     | "refund"
     | "approve"
     | "decline"
@@ -221,6 +249,7 @@ export function OrderActions({
       | "dispatch"
       | "deliver"
       | "collect"
+      | "ready"
       | "refund"
       | "approve"
       | "decline"
@@ -276,6 +305,42 @@ export function OrderActions({
               This order is for collection. No shipping label is required.
               Mark it as collected when the buyer picks it up.
             </p>
+            {canReadyForCollection ? (
+              <Button
+                type="button"
+                disabled={pending !== null}
+                onClick={() => {
+                  void run("ready", async () => {
+                    await postAction(
+                      `/api/orders/${orderId}/ready-for-collection`,
+                    );
+                    setSuccess(readyCopy.sent);
+                  });
+                }}
+                data-tf-ready-collection-button
+              >
+                {pending === "ready" ? readyCopy.sending : readyCopy.button}
+              </Button>
+            ) : readyForCollectionAvailable && readyForCollectionAt ? (
+              <p
+                className="text-sm text-[var(--tf-text-secondary)]"
+                data-tf-ready-collection-sent
+              >
+                {readyCopy.sent}
+                {" · "}
+                {new Date(readyForCollectionAt).toLocaleString(
+                  lang === "fr" ? "fr-FR" : "en-GB",
+                  {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    timeZone: "Europe/London",
+                  },
+                )}
+              </p>
+            ) : null}
             <Button
               type="button"
               disabled={pending !== null}

@@ -3,6 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
 import { t } from "@/lib/i18n";
 import { clearAutoLabelFailure } from "@/lib/orders/auto-label-failure";
+import {
+  isMissingColumnError,
+  type DeliveryMethod,
+} from "@/lib/orders/delivery-options";
+import { canShowReadyForCollectionButton } from "@/lib/orders/ready-for-collection";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { orderTrackingUrl } from "@/lib/storefront/url";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -52,6 +57,28 @@ export type CollectOrderOutcome =
   | { action: "already_collected"; orderId: string; orderRef: string }
   | { action: "not_collect_order"; orderId: string; deliveryMethod: string | null }
   | { action: "invalid_status"; orderId: string; status: string };
+
+export type ReadyForCollectionOutcome =
+  | {
+      action: "ready";
+      orderId: string;
+      orderRef: string;
+      outboundMessageId: string;
+      readyForCollectionAt: string;
+    }
+  | {
+      action: "already_ready";
+      orderId: string;
+      orderRef: string;
+      readyForCollectionAt: string;
+    }
+  | { action: "not_collect_order"; orderId: string; deliveryMethod: string | null }
+  | { action: "invalid_status"; orderId: string; status: string }
+  | { action: "unavailable"; orderId: string };
+
+const COLLECT_METHOD: DeliveryMethod = "collect";
+
+export { canShowReadyForCollectionButton };
 
 async function formatItemLines(
   supabase: SupabaseClient,
@@ -655,6 +682,125 @@ export async function collectOrder(
     orderId,
     orderRef: row.order_ref,
     outboundMessageId,
+  };
+}
+
+/**
+ * Tell the buyer a PAID collect-in-person order is ready to collect.
+ * Status stays PAID. Sends first; sets ready_for_collection_at only after send.
+ * A second call is a no-op and does not send again.
+ */
+export async function markReadyForCollection(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<ReadyForCollectionOutcome> {
+  const { data: order, error } = await supabase
+    .from("orders")
+    .select(
+      "id, order_ref, business_id, customer_id, thread_id, status, delivery_method, ready_for_collection_at",
+    )
+    .eq("id", orderId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingColumnError(error.message, "ready_for_collection_at")) {
+      return { action: "unavailable", orderId };
+    }
+    throw new Error(error.message);
+  }
+  if (!order) {
+    throw new Error("ORDER_NOT_FOUND");
+  }
+
+  const row = order as OrderRow & {
+    delivery_method: string | null;
+    ready_for_collection_at: string | null;
+  };
+  const deliveryMethod = row.delivery_method?.trim() || null;
+
+  if (deliveryMethod !== COLLECT_METHOD) {
+    return {
+      action: "not_collect_order",
+      orderId,
+      deliveryMethod,
+    };
+  }
+
+  if (row.status !== ORDER_STATUS.PAID) {
+    return { action: "invalid_status", orderId, status: row.status };
+  }
+
+  if (row.ready_for_collection_at) {
+    return {
+      action: "already_ready",
+      orderId,
+      orderRef: row.order_ref,
+      readyForCollectionAt: row.ready_for_collection_at,
+    };
+  }
+
+  const lang = await customerLang(row.customer_id);
+  const message = t("collect.ready", lang, { orderRef: row.order_ref });
+
+  let outboundMessageId = "";
+  try {
+    outboundMessageId = await sendBuyerUpdate({
+      order: row,
+      text: message,
+      template: {
+        key: "order_ready_for_collection",
+        variables: { orderRef: row.order_ref },
+      },
+    });
+  } catch (sendError) {
+    const messageText =
+      sendError instanceof Error ? sendError.message : String(sendError);
+    throw new Error(messageText);
+  }
+
+  const readyAt = new Date().toISOString();
+  const { data: updated, error: updateError } = await supabase
+    .from("orders")
+    .update({ ready_for_collection_at: readyAt })
+    .eq("id", orderId)
+    .eq("status", ORDER_STATUS.PAID)
+    .eq("delivery_method", COLLECT_METHOD)
+    .is("ready_for_collection_at", null)
+    .select("id, ready_for_collection_at")
+    .maybeSingle();
+
+  if (updateError) {
+    if (isMissingColumnError(updateError.message, "ready_for_collection_at")) {
+      return { action: "unavailable", orderId };
+    }
+    throw new Error(updateError.message);
+  }
+
+  if (!updated) {
+    const { data: current } = await supabase
+      .from("orders")
+      .select("order_ref, ready_for_collection_at, status, delivery_method")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (current?.ready_for_collection_at) {
+      return {
+        action: "already_ready",
+        orderId,
+        orderRef: (current.order_ref as string) ?? row.order_ref,
+        readyForCollectionAt: current.ready_for_collection_at as string,
+      };
+    }
+    throw new Error("Could not record the ready-for-collection message");
+  }
+
+  return {
+    action: "ready",
+    orderId,
+    orderRef: row.order_ref,
+    outboundMessageId,
+    readyForCollectionAt:
+      (updated.ready_for_collection_at as string | null) ?? readyAt,
   };
 }
 

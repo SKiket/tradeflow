@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import { t } from "@/lib/i18n";
+import type { DeliveryMethod } from "@/lib/orders/delivery-options";
 import {
   persistOrderShippingAddress,
   type OrderShippingAddress,
@@ -30,7 +31,10 @@ interface OrderRow {
   thread_id: string | null;
   total_pence: number;
   status: string;
+  delivery_method: string | null;
 }
+
+const COLLECT_METHOD: DeliveryMethod = "collect";
 
 function formatPence(pence: number): string {
   return `£${(pence / 100).toFixed(2)}`;
@@ -51,7 +55,7 @@ export async function fulfilPaidOrder(
   const { data: order, error: orderError } = await supabase
     .from("orders")
     .select(
-      "id, order_ref, business_id, customer_id, thread_id, total_pence, status",
+      "id, order_ref, business_id, customer_id, thread_id, total_pence, status, delivery_method",
     )
     .eq("id", orderId)
     .maybeSingle();
@@ -133,7 +137,11 @@ export async function fulfilPaidOrder(
   if (!buyerPhone) {
     console.error("[orders] fulfil: buyer phone missing", { orderId });
   } else {
-    const buyerText = t("fulfil.payment_received", customer?.preferred_language, {
+    const paymentKey =
+      row.delivery_method?.trim() === COLLECT_METHOD
+        ? "fulfil.payment_received_collect"
+        : "fulfil.payment_received";
+    const buyerText = t(paymentKey, customer?.preferred_language, {
       orderRef: row.order_ref,
       total: formatPence(row.total_pence),
       url: orderTrackingUrl(row.order_ref),

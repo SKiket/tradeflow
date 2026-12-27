@@ -230,6 +230,10 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Payment received! Your order {orderRef} is confirmed.\nTotal: {total}.\n\nTrack your order: {url}\nWe'll be in touch about dispatch. Thanks for your order!",
     fr: "Paiement reçu ! Votre commande {orderRef} est confirmée.\nTotal : {total}.\n\nSuivez votre commande : {url}\nNous vous recontacterons pour l'expédition. Merci pour votre commande !",
   },
+  "fulfil.payment_received_collect": {
+    en: "Payment received! Your order {orderRef} is confirmed.\nTotal: {total}.\n\nTrack your order: {url}\nWe'll message you when it's ready to collect. Thanks for your order!",
+    fr: "Paiement reçu ! Votre commande {orderRef} est confirmée.\nTotal : {total}.\n\nSuivez votre commande : {url}\nNous vous écrirons quand elle sera prête à retirer. Merci pour votre commande !",
+  },
   "fulfil.payment_failed": {
     en: "Sorry — your payment for order {orderRef} didn't go through. We've released the items back to stock. Reply anytime if you'd like to order again.",
     fr: "Désolé — le paiement pour la commande {orderRef} n'a pas abouti. Nous avons remis les articles en stock. Répondez quand vous voulez pour commander à nouveau.",
@@ -445,6 +449,10 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
   "collect.thanks": {
     en: "Thanks, your order {orderRef} has been collected.",
     fr: "Merci, votre commande {orderRef} a été retirée.",
+  },
+  "collect.ready": {
+    en: "Good news, your order {orderRef} is ready to collect. Reply here to arrange a time.",
+    fr: "Bonne nouvelle, votre commande {orderRef} est prête à retirer. Répondez ici pour convenir d'un horaire.",
   },
   "tracking.ready_to_collect": {
     en: "Ready to collect",

@@ -33,7 +33,8 @@ export type TemplateKey =
   | "seller_fraud_warning"
   | "seller_order_cancelled"
   | "seller_autocancel_warning"
-  | "order_late_auto_cancelled";
+  | "order_late_auto_cancelled"
+  | "order_ready_for_collection";
 
 export interface TemplateVariableDef {
   /** Logical name used by callers (mapped to {{n}} by position). */
@@ -390,6 +391,15 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "Sorry, order {{1}} was not sent by the seller in time, so we have cancelled it. Your full refund of {{2}} is on its way and can take 5 to 10 working days.",
       fr: "Désolé, la commande {{1}} n'a pas été envoyée à temps par le vendeur, nous l'avons donc annulée. Votre remboursement intégral de {{2}} est en route et peut prendre 5 à 10 jours ouvrés.",
+    },
+  },
+  {
+    key: "order_ready_for_collection",
+    category: "utility",
+    variables: [{ name: "orderRef", sample: "TF-ABC123" }],
+    bodies: {
+      en: "Good news, your order {{1}} is ready to collect. Reply here to arrange a time.",
+      fr: "Bonne nouvelle, votre commande {{1}} est prête à retirer. Répondez ici pour convenir d'un horaire.",
     },
   },
 ] as const;
