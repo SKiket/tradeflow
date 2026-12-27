@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { run } from "@/lib/ai/gateway";
 import { buyerLanguageInstruction } from "@/lib/i18n/language";
+import { STALE_DRAFT_AFTER_HOURS } from "@/lib/orders/draft-lifecycle";
+import { ORDER_STATUS } from "@/lib/orders/status";
 import {
   fetchActiveCatalog,
   type CatalogProduct,
@@ -107,13 +109,97 @@ Rules:
 - For nullable fields (variant_query, matched_product_id, matched_variant_id, clarification_message) use null or an empty string when absent.
 - Respond with JSON matching the schema exactly.`;
 
-interface ThreadMessage {
+export interface ThreadMessage {
   direction: string;
   normalised_text: string | null;
   created_at: string;
 }
 
 const THREAD_CONTEXT_LIMIT = 8;
+const SESSION_GAP_MS = STALE_DRAFT_AFTER_HOURS * 60 * 60 * 1000;
+
+/** Statuses that end the current order conversation on a thread. */
+const THREAD_TERMINAL_STATUSES = [
+  ORDER_STATUS.CANCELLED,
+  ORDER_STATUS.EXPIRED,
+  ORDER_STATUS.PAID,
+  ORDER_STATUS.PAYMENT_FAILED,
+  ORDER_STATUS.DISPATCHED,
+  ORDER_STATUS.DELIVERED,
+  ORDER_STATUS.RETURN_REQUESTED,
+  ORDER_STATUS.RETURN_APPROVED,
+  ORDER_STATUS.RETURN_DECLINED,
+  ORDER_STATUS.RETURNED,
+  ORDER_STATUS.REFUND_PENDING,
+  ORDER_STATUS.REFUNDED,
+  ORDER_STATUS.PARTIALLY_REFUNDED,
+] as const;
+
+function messageTime(message: ThreadMessage): number {
+  return Date.parse(message.created_at);
+}
+
+function sameMessage(a: ThreadMessage, b: ThreadMessage): boolean {
+  return (
+    a.created_at === b.created_at &&
+    a.direction === b.direction &&
+    a.normalised_text === b.normalised_text
+  );
+}
+
+/**
+ * Keep only the current conversation from an oldest-to-newest thread slice.
+ * Drops messages before a gap longer than STALE_DRAFT_AFTER_HOURS, then
+ * messages at or before boundaryAt. The latest inbound message is always kept.
+ */
+export function trimThreadToCurrentConversation(
+  messages: ThreadMessage[],
+  boundaryAt: string | null,
+): ThreadMessage[] {
+  if (messages.length === 0) return [];
+
+  let latestInbound: ThreadMessage | undefined;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i]?.direction === "inbound") {
+      latestInbound = messages[i];
+      break;
+    }
+  }
+
+  let start = 0;
+  for (let i = messages.length - 1; i > 0; i -= 1) {
+    const newer = messageTime(messages[i]!);
+    const older = messageTime(messages[i - 1]!);
+    if (
+      Number.isFinite(newer) &&
+      Number.isFinite(older) &&
+      newer - older > SESSION_GAP_MS
+    ) {
+      start = i;
+      break;
+    }
+  }
+
+  let trimmed = messages.slice(start);
+  const boundaryMs = boundaryAt ? Date.parse(boundaryAt) : NaN;
+  if (Number.isFinite(boundaryMs)) {
+    trimmed = trimmed.filter((message) => {
+      const at = messageTime(message);
+      return Number.isFinite(at) && at > boundaryMs;
+    });
+  }
+
+  if (
+    latestInbound &&
+    !trimmed.some((message) => sameMessage(message, latestInbound!))
+  ) {
+    trimmed = [...trimmed, latestInbound].sort(
+      (a, b) => messageTime(a) - messageTime(b),
+    );
+  }
+
+  return trimmed;
+}
 
 /**
  * Parse an inbound customer message into a catalog-grounded structured result.
@@ -149,7 +235,42 @@ export async function parseOrder(params: {
   return normaliseParseResult(gatewayResult.data);
 }
 
-async function fetchThreadContext(
+async function loadThreadOrderBoundaryAt(
+  supabase: SupabaseClient,
+  businessId: string,
+  threadId: string,
+): Promise<string | null> {
+  try {
+    const { data, error } = await supabase
+      .from("order_status_history")
+      .select("changed_at, orders!inner(thread_id, business_id)")
+      .eq("business_id", businessId)
+      .eq("orders.business_id", businessId)
+      .eq("orders.thread_id", threadId)
+      .in("to_status", [...THREAD_TERMINAL_STATUSES])
+      .order("changed_at", { ascending: false })
+      .limit(1);
+
+    if (error) {
+      console.error("[order_parse] conversation boundary lookup failed", {
+        threadId,
+        error: error.message,
+      });
+      return null;
+    }
+
+    const changedAt = data?.[0]?.changed_at;
+    return typeof changedAt === "string" ? changedAt : null;
+  } catch (err) {
+    console.error("[order_parse] conversation boundary lookup failed", {
+      threadId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
+}
+
+export async function fetchThreadContext(
   supabase: SupabaseClient,
   businessId: string,
   threadId: string,
@@ -168,7 +289,13 @@ async function fetchThreadContext(
   }
 
   // Oldest → newest so the model reads chronologically.
-  return ((data as ThreadMessage[] | null) ?? []).reverse();
+  const chronological = ((data as ThreadMessage[] | null) ?? []).reverse();
+  const boundaryAt = await loadThreadOrderBoundaryAt(
+    supabase,
+    businessId,
+    threadId,
+  );
+  return trimThreadToCurrentConversation(chronological, boundaryAt);
 }
 
 function buildUserPrompt(input: {
