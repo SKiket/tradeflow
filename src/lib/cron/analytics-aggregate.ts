@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
+
 /** Trailing UTC days the hourly job rewrites (today + previous 2) so late
  *  refund.updated webhooks correct recent days.
  *
@@ -38,16 +40,28 @@ function utcDayStart(daysAgo: number, from = new Date()): Date {
  * not orders.created_at or current status (a later refund must not drop
  * the order from that day's count).
  */
+const IN_CHUNK = 200;
+
 export async function runAnalyticsAggregate(
   supabase: SupabaseClient,
   days = ANALYTICS_RECOMPUTE_DAYS,
+  businessId?: string,
 ): Promise<AnalyticsRunResult> {
-  const { data: businesses, error: bizError } = await supabase
-    .from("businesses")
-    .select("id")
-    .is("deleted_at", null);
+  const { rows: businesses, error: bizError } = await fetchAllRows<{ id: string }>(
+    (from, to) => {
+      let query = supabase
+        .from("businesses")
+        .select("id")
+        .is("deleted_at", null)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to);
+      if (businessId) query = query.eq("id", businessId);
+      return query;
+    },
+  );
   if (bizError) {
-    throw new Error(`analytics business lookup failed: ${bizError.message}`);
+    throw new Error(`analytics business lookup failed: ${bizError}`);
   }
 
   const windowStart = utcDayStart(days - 1);
@@ -56,46 +70,61 @@ export async function runAnalyticsAggregate(
     utcPeriodKey(utcDayStart(i)),
   );
 
-  const { data: history, error: histError } = await supabase
-    .from("order_status_history")
-    .select("order_id, business_id, changed_at")
-    .eq("to_status", "PAID")
-    .gte("changed_at", windowStart.toISOString())
-    .lt("changed_at", windowEnd.toISOString())
-    .order("changed_at", { ascending: true });
+  const { rows: history, error: histError } = await fetchAllRows<{
+    order_id: string;
+    business_id: string;
+    changed_at: string;
+  }>((from, to) => {
+    let query = supabase
+      .from("order_status_history")
+      .select("order_id, business_id, changed_at")
+      .eq("to_status", "PAID")
+      .gte("changed_at", windowStart.toISOString())
+      .lt("changed_at", windowEnd.toISOString())
+      .order("changed_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to);
+    if (businessId) query = query.eq("business_id", businessId);
+    return query;
+  });
   if (histError) {
-    throw new Error(`analytics PAID-history lookup failed: ${histError.message}`);
+    throw new Error(`analytics PAID-history lookup failed: ${histError}`);
   }
 
   const firstPaid = new Map<
     string,
     { businessId: string; period: string }
   >();
-  for (const row of history ?? []) {
-    const orderId = row.order_id as string;
+  for (const row of history) {
+    const orderId = row.order_id;
     if (firstPaid.has(orderId)) continue;
     firstPaid.set(orderId, {
-      businessId: row.business_id as string,
-      period: utcPeriodKey(new Date(row.changed_at as string)),
+      businessId: row.business_id,
+      period: utcPeriodKey(new Date(row.changed_at)),
     });
   }
 
   const orderIds = [...firstPaid.keys()];
   const amounts = new Map<string, { total: number; refunded: number }>();
   if (orderIds.length) {
-    const { data: orders, error: orderError } = await supabase
-      .from("orders")
-      .select("id, total_pence, refunded_amount_pence")
-      .in("id", orderIds)
-      .is("deleted_at", null);
-    if (orderError) {
-      throw new Error(`analytics order lookup failed: ${orderError.message}`);
-    }
-    for (const order of orders ?? []) {
-      amounts.set(order.id as string, {
-        total: (order.total_pence as number) ?? 0,
-        refunded: (order.refunded_amount_pence as number) ?? 0,
-      });
+    for (let i = 0; i < orderIds.length; i += IN_CHUNK) {
+      const slice = orderIds.slice(i, i + IN_CHUNK);
+      const { data: orders, error: orderError } = await supabase
+        .from("orders")
+        .select("id, total_pence, refunded_amount_pence")
+        .in("id", slice)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true });
+      if (orderError) {
+        throw new Error(`analytics order lookup failed: ${orderError.message}`);
+      }
+      for (const order of orders ?? []) {
+        amounts.set(order.id as string, {
+          total: (order.total_pence as number) ?? 0,
+          refunded: (order.refunded_amount_pence as number) ?? 0,
+        });
+      }
     }
   }
 
@@ -120,15 +149,15 @@ export async function runAnalyticsAggregate(
     deleted_at: null;
   }> = [];
 
-  for (const business of businesses ?? []) {
-    const businessId = business.id as string;
+  for (const business of businesses) {
+    const shopId = business.id;
     for (const period of periods) {
-      const bucket = buckets.get(`${businessId}|${period}`) ?? {
+      const bucket = buckets.get(`${shopId}|${period}`) ?? {
         orderCount: 0,
         revenuePence: 0,
       };
       rows.push({
-        business_id: businessId,
+        business_id: shopId,
         period,
         order_count: bucket.orderCount,
         revenue_pence: bucket.revenuePence,
@@ -149,13 +178,13 @@ export async function runAnalyticsAggregate(
   }
 
   console.info("[analytics] aggregate complete", {
-    businesses: businesses?.length ?? 0,
+    businesses: businesses.length,
     days,
     rows: rows.length,
   });
 
   return {
-    businesses: businesses?.length ?? 0,
+    businesses: businesses.length,
     days,
     rowsUpserted: rows.length,
   };

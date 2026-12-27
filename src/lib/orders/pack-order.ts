@@ -340,31 +340,59 @@ export async function unpackOrder(params: {
   return { ok: true, action: "unpacked", orderId: params.orderId };
 }
 
+const IN_CHUNK = 200;
+
+async function loadPackAllRows(
+  supabase: SupabaseClient,
+  orderIds?: string[],
+): Promise<{ rows: Array<Record<string, unknown>>; error: string | null }> {
+  if (orderIds?.length) {
+    const rows: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < orderIds.length; i += IN_CHUNK) {
+      const slice = orderIds.slice(i, i + IN_CHUNK);
+      const page = await fetchAllRows<Record<string, unknown>>((from, to) =>
+        supabase
+          .from("orders")
+          .select(ORDER_PACK_SELECT)
+          .is("deleted_at", null)
+          .in("id", slice)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
+      if (page.error) return { rows: [], error: page.error };
+      rows.push(...page.rows);
+    }
+    return { rows, error: null };
+  }
+
+  return fetchAllRows<Record<string, unknown>>((from, to) =>
+    supabase
+      .from("orders")
+      .select(ORDER_PACK_SELECT)
+      .is("deleted_at", null)
+      .eq("status", ORDER_STATUS.PAID)
+      .eq("delivery_method", "delivery")
+      .is("packed_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+}
+
 export async function packAll(params: {
   supabase: SupabaseClient;
   orderIds?: string[];
 }): Promise<PackAllResult> {
-  let query = params.supabase
-    .from("orders")
-    .select(ORDER_PACK_SELECT)
-    .is("deleted_at", null);
-  if (params.orderIds?.length) {
-    query = query.in("id", params.orderIds);
-  } else {
-    query = query
-      .eq("status", ORDER_STATUS.PAID)
-      .eq("delivery_method", "delivery")
-      .is("packed_at", null);
-  }
-  const { data, error } = await query;
-  if (error) {
-    if (isMissingPackedColumn(error.message)) {
+  const listed = await loadPackAllRows(params.supabase, params.orderIds);
+  if (listed.error) {
+    if (isMissingPackedColumn(listed.error)) {
       return { ok: false, error: "Packing is not available yet." };
     }
-    return { ok: false, error: error.message };
+    return { ok: false, error: listed.error };
   }
 
-  const rows = (data ?? []) as Array<Record<string, unknown>>;
+  const rows = listed.rows;
   const foundIds = new Set(rows.map((row) => String(row.id)));
   const skippedOrders: PackAllSkip[] = [];
   if (params.orderIds?.length) {

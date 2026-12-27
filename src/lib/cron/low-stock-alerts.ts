@@ -7,8 +7,10 @@ import {
   availableQuantity,
   isVariantLowStock,
 } from "@/lib/products/stock";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 const ALERT_COOLDOWN_MS = 20 * 60 * 60 * 1000;
+const IN_CHUNK = 200;
 
 interface VariantRow {
   id: string;
@@ -34,20 +36,34 @@ export interface LowStockRunResult {
  * Dedup via low_stock_alerted_at (null or older than ~20h). Restocked
  * variants have the timestamp cleared so a later dip alerts again.
  */
+export async function loadLowStockVariants(
+  supabase: SupabaseClient,
+  businessId?: string,
+): Promise<VariantRow[]> {
+  const { rows, error } = await fetchAllRows<VariantRow>((from, to) => {
+    let query = supabase
+      .from("product_variants")
+      .select(
+        "id, business_id, label, stock_quantity, reserved_quantity, low_stock_threshold, track_inventory, low_stock_alerted_at, products(name)",
+      )
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to);
+    if (businessId) query = query.eq("business_id", businessId);
+    return query;
+  });
+  if (error) {
+    throw new Error(`low-stock variant lookup failed: ${error}`);
+  }
+  return rows;
+}
+
 export async function runLowStockAlerts(
   supabase: SupabaseClient,
 ): Promise<LowStockRunResult> {
   const skipped: string[] = [];
-  const { data: variants, error } = await supabase
-    .from("product_variants")
-    .select(
-      "id, business_id, label, stock_quantity, reserved_quantity, low_stock_threshold, track_inventory, low_stock_alerted_at, products(name)",
-    )
-    .is("deleted_at", null);
-
-  if (error) {
-    throw new Error(`low-stock variant lookup failed: ${error.message}`);
-  }
+  const variants = await loadLowStockVariants(supabase);
 
   const cutoffIso = new Date(Date.now() - ALERT_COOLDOWN_MS).toISOString();
   const claimedAt = new Date().toISOString();
@@ -55,8 +71,8 @@ export async function runLowStockAlerts(
   const toClear: string[] = [];
   const byBusiness = new Map<string, VariantRow[]>();
 
-  for (const raw of variants ?? []) {
-    const row = raw as VariantRow;
+  for (const raw of variants) {
+    const row = raw;
     const low = isVariantLowStock(row);
     if (!low) {
       if (row.low_stock_alerted_at) toClear.push(row.id);
@@ -71,16 +87,23 @@ export async function runLowStockAlerts(
 
   let variantsCleared = 0;
   if (toClear.length) {
-    const { data: cleared, error: clearError } = await supabase
-      .from("product_variants")
-      .update({ low_stock_alerted_at: null })
-      .in("id", toClear)
-      .not("low_stock_alerted_at", "is", null)
-      .select("id");
+    let clearError: string | null = null;
+    for (let i = 0; i < toClear.length; i += IN_CHUNK) {
+      const slice = toClear.slice(i, i + IN_CHUNK);
+      const { data: cleared, error } = await supabase
+        .from("product_variants")
+        .update({ low_stock_alerted_at: null })
+        .in("id", slice)
+        .not("low_stock_alerted_at", "is", null)
+        .select("id");
+      if (error) {
+        clearError = error.message;
+        break;
+      }
+      variantsCleared += cleared?.length ?? 0;
+    }
     if (clearError) {
-      console.error("[low-stock] clear restocked variants failed", clearError.message);
-    } else {
-      variantsCleared = cleared?.length ?? 0;
+      console.error("[low-stock] clear restocked variants failed", clearError);
     }
   }
 
@@ -209,11 +232,13 @@ async function unclaim(
 ): Promise<void> {
   const ids = claimed.map((row) => row.id);
   if (!ids.length) return;
-  await supabase
-    .from("product_variants")
-    .update({ low_stock_alerted_at: null })
-    .in("id", ids)
-    .eq("low_stock_alerted_at", claimedAt);
+  for (let i = 0; i < ids.length; i += IN_CHUNK) {
+    await supabase
+      .from("product_variants")
+      .update({ low_stock_alerted_at: null })
+      .in("id", ids.slice(i, i + IN_CHUNK))
+      .eq("low_stock_alerted_at", claimedAt);
+  }
 }
 
 function productName(row: VariantRow): string {

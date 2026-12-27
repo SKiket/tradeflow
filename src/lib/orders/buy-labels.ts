@@ -11,6 +11,7 @@ import {
   type LabelLang,
 } from "@/lib/orders/label-copy";
 import { ORDER_STATUS } from "@/lib/orders/status";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 export const BUY_ALL_CAP = 25;
 
@@ -143,16 +144,20 @@ export async function buyLabelsForOrder(params: {
 export async function listPackedReadyOrderIds(
   supabase: SupabaseClient,
 ): Promise<string[]> {
-  const { data, error } = await supabase
-    .from("orders")
-    .select("id")
-    .eq("status", ORDER_STATUS.PAID)
-    .eq("delivery_method", "delivery")
-    .not("packed_at", "is", null)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: true });
+  const { rows, error } = await fetchAllRows<{ id: string }>((from, to) =>
+    supabase
+      .from("orders")
+      .select("id")
+      .eq("status", ORDER_STATUS.PAID)
+      .eq("delivery_method", "delivery")
+      .not("packed_at", "is", null)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
   if (error) return [];
-  return (data ?? []).map((row) => String(row.id));
+  return rows.map((row) => String(row.id));
 }
 
 export async function buyAllOrderLabels(params: {

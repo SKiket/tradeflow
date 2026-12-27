@@ -23,6 +23,7 @@ import { validateSellerParcels } from "@/lib/orders/pack-order";
 import { resolvePackLang } from "@/lib/orders/pack-copy";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { publicAppOrigin } from "@/lib/storefront/url";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { notifySellerOfAutoLabels } from "@/lib/support/notify-seller";
 
 export type AutoLabelsResult = {
@@ -286,25 +287,29 @@ async function bumpNotifyAttempts(
   }
 }
 
-async function listPendingOrders(
+export async function listPendingOrders(
   admin: SupabaseClient,
   businessId: string,
 ): Promise<OrderRow[]> {
-  const { data, error } = await admin
-    .from("orders")
-    .select(
-      "id, order_ref, packed_at, packed_parcels, label_auto_failure, label_auto_notified_at",
-    )
-    .eq("business_id", businessId)
-    .eq("status", ORDER_STATUS.PAID)
-    .eq("delivery_method", "delivery")
-    .not("packed_at", "is", null)
-    .is("deleted_at", null)
-    .order("packed_at", { ascending: true });
+  const { rows, error } = await fetchAllRows<OrderRow>((from, to) =>
+    admin
+      .from("orders")
+      .select(
+        "id, order_ref, packed_at, packed_parcels, label_auto_failure, label_auto_notified_at",
+      )
+      .eq("business_id", businessId)
+      .eq("status", ORDER_STATUS.PAID)
+      .eq("delivery_method", "delivery")
+      .not("packed_at", "is", null)
+      .is("deleted_at", null)
+      .order("packed_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
   if (error) {
-    throw new Error(`auto-labels order lookup failed: ${error.message}`);
+    throw new Error(`auto-labels order lookup failed: ${error}`);
   }
-  return ((data ?? []) as OrderRow[]).filter((order) => {
+  return rows.filter((order) => {
     if (!isPermanentAutoLabelFailure(order.label_auto_failure)) return true;
     return canRetryNotify(order);
   });

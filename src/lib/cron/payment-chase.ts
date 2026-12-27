@@ -15,6 +15,7 @@ import {
 } from "@/lib/orders/draft-lifecycle";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { getOpenCheckoutUrl } from "@/lib/stripe/checkout";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { notifySellerOfPaymentReminderFailed } from "@/lib/support/notify-seller";
 
 const MS_PER_HOUR = 60 * 60 * 1000;
@@ -217,41 +218,62 @@ export async function runPaymentChase(
   return { reminders12h, reminders23h, cancelled, counts };
 }
 
-async function loadPaymentChaseCandidates(
+const IN_CHUNK = 200;
+
+export async function loadPaymentChaseCandidates(
   supabase: SupabaseClient,
+  businessId?: string,
 ): Promise<ChaseOrder[]> {
-  const { data: orders, error } = await supabase
-    .from("orders")
-    .select(
-      "id, business_id, customer_id, thread_id, order_ref, status, stripe_checkout_session_id, payment_reminder_12h_sent_at, payment_reminder_23h_sent_at, payment_reminder_12h_outcome, payment_reminder_23h_outcome, payment_reminder_12h_attempts, payment_reminder_23h_attempts, payment_reminder_seller_alerted_at",
-    )
-    .in("status", [ORDER_STATUS.AWAITING_PAYMENT, ORDER_STATUS.EXPIRED])
-    .is("deleted_at", null);
+  const { rows: orders, error } = await fetchAllRows<Record<string, unknown>>(
+    (from, to) => {
+      let query = supabase
+        .from("orders")
+        .select(
+          "id, business_id, customer_id, thread_id, order_ref, status, stripe_checkout_session_id, payment_reminder_12h_sent_at, payment_reminder_23h_sent_at, payment_reminder_12h_outcome, payment_reminder_23h_outcome, payment_reminder_12h_attempts, payment_reminder_23h_attempts, payment_reminder_seller_alerted_at",
+        )
+        .in("status", [ORDER_STATUS.AWAITING_PAYMENT, ORDER_STATUS.EXPIRED])
+        .is("deleted_at", null)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to);
+      if (businessId) query = query.eq("business_id", businessId);
+      return query;
+    },
+  );
 
   if (error) {
-    throw new Error(`payment-chase order lookup failed: ${error.message}`);
+    throw new Error(`payment-chase order lookup failed: ${error}`);
   }
-  if (!orders?.length) return [];
+  if (!orders.length) return [];
 
   const ids = orders.map((row) => row.id as string);
-  const { data: history, error: historyError } = await supabase
-    .from("order_status_history")
-    .select("order_id, changed_at")
-    .in("order_id", ids)
-    .eq("to_status", ORDER_STATUS.AWAITING_PAYMENT)
-    .order("changed_at", { ascending: false });
-
-  if (historyError) {
-    throw new Error(
-      `payment-chase status-history lookup failed: ${historyError.message}`,
+  const history: Array<{ order_id: string; changed_at: string }> = [];
+  for (let i = 0; i < ids.length; i += IN_CHUNK) {
+    const slice = ids.slice(i, i + IN_CHUNK);
+    const page = await fetchAllRows<{ order_id: string; changed_at: string }>(
+      (from, to) =>
+        supabase
+          .from("order_status_history")
+          .select("order_id, changed_at")
+          .in("order_id", slice)
+          .eq("to_status", ORDER_STATUS.AWAITING_PAYMENT)
+          .order("changed_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
     );
+    if (page.error) {
+      throw new Error(
+        `payment-chase status-history lookup failed: ${page.error}`,
+      );
+    }
+    history.push(...page.rows);
   }
 
   const latestIntoAwaiting = new Map<string, Date>();
-  for (const row of history ?? []) {
-    const orderId = row.order_id as string;
+  for (const row of history) {
+    const orderId = row.order_id;
     if (latestIntoAwaiting.has(orderId)) continue;
-    latestIntoAwaiting.set(orderId, new Date(row.changed_at as string));
+    latestIntoAwaiting.set(orderId, new Date(row.changed_at));
   }
 
   const candidates: ChaseOrder[] = [];

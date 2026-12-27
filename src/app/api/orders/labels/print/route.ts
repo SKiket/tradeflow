@@ -2,16 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireUser } from "@/lib/api/auth";
 import { mergeLabelPdfs } from "@/lib/orders/merge-label-pdfs";
-import { ORDER_STATUS } from "@/lib/orders/status";
+import { loadTodayDispatchedOrderIds } from "@/lib/orders/today-dispatched-ids";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
-function londonYmd(date: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/London",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
+const IN_CHUNK = 200;
 
 export async function GET(request: NextRequest) {
   const auth = await requireUser(request);
@@ -28,22 +22,7 @@ export async function GET(request: NextRequest) {
     .filter(Boolean);
 
   if (all) {
-    const today = londonYmd(new Date());
-    const { data: history } = await auth.supabase
-      .from("order_status_history")
-      .select("order_id, changed_at")
-      .eq("to_status", ORDER_STATUS.DISPATCHED);
-    orderIds = [
-      ...new Set(
-        (history ?? [])
-          .filter((row) => {
-            const at =
-              typeof row.changed_at === "string" ? row.changed_at : "";
-            return at && londonYmd(new Date(at)) === today;
-          })
-          .map((row) => String(row.order_id)),
-      ),
-    ];
+    orderIds = await loadTodayDispatchedOrderIds(auth.supabase);
   }
 
   if (!orderIds.length) {
@@ -53,12 +32,16 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const { data: orders } = await auth.supabase
-    .from("orders")
-    .select("id")
-    .in("id", orderIds)
-    .is("deleted_at", null);
-  const allowed = new Set((orders ?? []).map((row) => String(row.id)));
+  const allowed = new Set<string>();
+  for (let i = 0; i < orderIds.length; i += IN_CHUNK) {
+    const slice = orderIds.slice(i, i + IN_CHUNK);
+    const { data: orders } = await auth.supabase
+      .from("orders")
+      .select("id")
+      .in("id", slice)
+      .is("deleted_at", null);
+    for (const row of orders ?? []) allowed.add(String(row.id));
+  }
   const visibleIds = orderIds.filter((id) => allowed.has(id));
   if (!visibleIds.length) {
     return NextResponse.json(
@@ -67,20 +50,37 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const { data: shipments, error } = await auth.supabase
-    .from("order_shipments")
-    .select("order_id, parcel_index, label_url")
-    .in("order_id", visibleIds)
-    .order("parcel_index", { ascending: true });
-  if (error) {
-    return NextResponse.json(
-      { ok: false, error: "No labels are ready to print." },
-      { status: 404 },
+  const shipments: Array<{
+    order_id: string;
+    parcel_index: number;
+    label_url: string | null;
+  }> = [];
+  for (let i = 0; i < visibleIds.length; i += IN_CHUNK) {
+    const slice = visibleIds.slice(i, i + IN_CHUNK);
+    const page = await fetchAllRows<{
+      order_id: string;
+      parcel_index: number;
+      label_url: string | null;
+    }>((from, to) =>
+      auth.supabase
+        .from("order_shipments")
+        .select("order_id, parcel_index, label_url")
+        .in("order_id", slice)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
     );
+    if (page.error) {
+      return NextResponse.json(
+        { ok: false, error: "No labels are ready to print." },
+        { status: 404 },
+      );
+    }
+    shipments.push(...page.rows);
   }
 
   const byOrder = new Map<string, Array<{ parcel_index: number; label_url: string | null }>>();
-  for (const row of shipments ?? []) {
+  for (const row of shipments) {
     const orderId = String(row.order_id);
     const list = byOrder.get(orderId) ?? [];
     list.push({

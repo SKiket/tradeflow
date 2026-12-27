@@ -41,6 +41,7 @@ import {
   type SellerNotifyResult,
 } from "@/lib/support/notify-seller";
 import { runAutoCancel } from "@/lib/orders/auto-cancel";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 export type PackRemindersResult = {
   shopsChecked: number;
@@ -362,43 +363,53 @@ async function lateNoticeColumnsReady(admin: SupabaseClient): Promise<boolean> {
   return true;
 }
 
-async function listShopOrders(
+export async function listShopOrders(
   admin: SupabaseClient,
   businessId: string,
 ): Promise<OrderRow[]> {
-  const { data, error } = await admin
-    .from("orders")
-    .select(
-      "id, status, delivery_method, packed_at, deleted_at, dispatch_by, pack_reminder_1_at, pack_reminder_2_at",
-    )
-    .eq("business_id", businessId)
-    .eq("status", "PAID")
-    .eq("delivery_method", "delivery")
-    .is("packed_at", null)
-    .is("deleted_at", null);
+  const { rows, error } = await fetchAllRows<OrderRow>((from, to) =>
+    admin
+      .from("orders")
+      .select(
+        "id, status, delivery_method, packed_at, deleted_at, dispatch_by, pack_reminder_1_at, pack_reminder_2_at",
+      )
+      .eq("business_id", businessId)
+      .eq("status", "PAID")
+      .eq("delivery_method", "delivery")
+      .is("packed_at", null)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
   if (error) {
-    throw new Error(`pack-reminders order lookup failed: ${error.message}`);
+    throw new Error(`pack-reminders order lookup failed: ${error}`);
   }
-  return (data ?? []) as OrderRow[];
+  return rows;
 }
 
-async function listLateOrders(
+export async function listLateOrders(
   admin: SupabaseClient,
   businessId: string,
 ): Promise<LateOrderRow[]> {
-  const { data, error } = await admin
-    .from("orders")
-    .select(
-      "id, order_ref, status, delivery_method, deleted_at, dispatch_by, packed_at, delivery_service, estimated_delivery_from, estimated_delivery_to, late_notice_at, late_notice_attempts, customer_id, thread_id",
-    )
-    .eq("business_id", businessId)
-    .eq("status", "PAID")
-    .eq("delivery_method", "delivery")
-    .is("deleted_at", null);
+  const { rows, error } = await fetchAllRows<LateOrderRow>((from, to) =>
+    admin
+      .from("orders")
+      .select(
+        "id, order_ref, status, delivery_method, deleted_at, dispatch_by, packed_at, delivery_service, estimated_delivery_from, estimated_delivery_to, late_notice_at, late_notice_attempts, customer_id, thread_id",
+      )
+      .eq("business_id", businessId)
+      .eq("status", "PAID")
+      .eq("delivery_method", "delivery")
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
   if (error) {
-    throw new Error(`late-notice order lookup failed: ${error.message}`);
+    throw new Error(`late-notice order lookup failed: ${error}`);
   }
-  return (data ?? []) as LateOrderRow[];
+  return rows;
 }
 
 async function runShopLateNotices(params: {
