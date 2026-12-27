@@ -22,6 +22,7 @@ import {
   collectMilestoneSteps,
   collectStatusLine,
 } from "@/lib/tracking/collect-tracking";
+import { deliveryStatusLine } from "@/lib/tracking/delivery-tracking";
 import { carrierTrackingUrl } from "@/lib/tracking/carrier";
 import {
   carrierTrackingLabel,
@@ -188,7 +189,7 @@ function TrackingView({
   const milestones = collectSteps ?? DELIVERY_MILESTONES;
   const statusLine = isCollect
     ? collectStatusLine(lang, order.status, order.readyForCollectionAt)
-    : statusLabel(order.status);
+    : deliveryStatusLine(lang, order.status);
   const collectedLabel = t("tracking.collected", lang);
 
   return (

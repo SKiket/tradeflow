@@ -19,6 +19,7 @@ import {
   collectStatusLine,
   readyForCollectionAtOrNull,
 } from "../src/lib/tracking/collect-tracking.ts";
+import { deliveryStatusLine } from "../src/lib/tracking/delivery-tracking.ts";
 import { fetchPublicTrackingOrder } from "../src/lib/tracking/public-order.ts";
 import { createAdminClient } from "../src/lib/supabase/admin.ts";
 
@@ -414,6 +415,30 @@ async function main() {
         `got=${fetched?.readyForCollectionAt ?? "null"} want=${readyAt}`,
       );
     });
+
+    await withCap("h", "delivery PAID awaiting dispatch EN/FR", () => {
+      const paidEn = deliveryStatusLine("en", ORDER_STATUS.PAID);
+      const paidFr = deliveryStatusLine("fr", ORDER_STATUS.PAID);
+      const dispatched = deliveryStatusLine("en", ORDER_STATUS.DISPATCHED);
+      const delivered = deliveryStatusLine("en", ORDER_STATUS.DELIVERED);
+      check(
+        "h",
+        "delivery PAID awaiting dispatch EN/FR",
+        paidEn === "Paid. We'll message you when it's on its way." &&
+          paidFr === "Payé. Nous vous écrirons quand elle sera en route." &&
+          paidEn === t("tracking.paid_awaiting_dispatch", "en") &&
+          paidFr === t("tracking.paid_awaiting_dispatch", "fr") &&
+          dispatched === statusLabel(ORDER_STATUS.DISPATCHED) &&
+          delivered === statusLabel(ORDER_STATUS.DELIVERED) &&
+          deliveryStepsReached(ORDER_STATUS.PAID).join(",") ===
+            "true,true,false,false" &&
+          deliveryStepsReached(ORDER_STATUS.DISPATCHED).join(",") ===
+            "true,true,true,false" &&
+          deliveryStepsReached(ORDER_STATUS.DELIVERED).join(",") ===
+            "true,true,true,true",
+        `en=${paidEn} fr=${paidFr} dispatched=${dispatched} delivered=${delivered}`,
+      );
+    });
   } finally {
     if (shop) {
       await deleteShop(shop);
@@ -438,7 +463,7 @@ async function main() {
   const passed = results.filter((r) => r.ok).length;
   const failed = results.filter((r) => !r.ok).length;
   console.log("");
-  for (const caseId of ["a", "b", "c", "d", "e", "f", "g"]) {
+  for (const caseId of ["a", "b", "c", "d", "e", "f", "g", "h"]) {
     const p = results.filter((r) => r.caseId === caseId && r.ok).length;
     const f = results.filter((r) => r.caseId === caseId && !r.ok).length;
     const s = skipped.filter((r) => r.caseId === caseId).length;
