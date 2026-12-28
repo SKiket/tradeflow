@@ -40,20 +40,22 @@ export function sellerNewOrderText(
   ].join("\n");
 }
 
-/** Uses seller_new_order_link only when approved in the seller's language. */
+/** Uses seller_new_order_alert only when approved in the seller's language. */
 export async function sellerNewOrderTemplate(
   supabase: SupabaseClient,
   businessId: string,
   order: SellerAlertOrder,
   buyer: string,
 ): Promise<WhatsAppTemplateParam> {
-  const variables = { ref: order.orderRef, buyer, total: order.total };
-  const fallback = { key: "seller_new_order", variables };
+  const fallback = {
+    key: "seller_new_order",
+    variables: { ref: order.orderRef, buyer, total: order.total },
+  };
   const lang = resolveLang(order.lang);
   try {
     const approved = await lookupApprovedTemplate({
       supabase,
-      key: "seller_new_order_link",
+      key: "seller_new_order_alert",
       language: lang,
       businessId,
     });
@@ -67,10 +69,11 @@ export async function sellerNewOrderTemplate(
     ? "seller.new_order_kind_collection"
     : "seller.new_order_kind_delivery";
   return {
-    key: "seller_new_order_link",
+    key: "seller_new_order_alert",
     variables: {
-      ...variables,
+      ref: order.orderRef,
       kind: t(kindKey, lang),
+      total: order.total,
       url: sellerOrderUrl(order.orderId),
     },
   };

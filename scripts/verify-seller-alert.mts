@@ -61,7 +61,7 @@ type Row = {
 function row(language: string, meta_status = "approved", sid: string | null = "HXzz"): Row {
   return {
     id: `zz-${language}`,
-    template_key: "seller_new_order_link",
+    template_key: "seller_new_order_alert",
     language,
     body: "",
     meta_status,
@@ -145,15 +145,19 @@ async function main() {
   });
 
   await withCap("e", "new template", async () => {
-    const def = getTemplateDefinition("seller_new_order_link");
+    const def = getTemplateDefinition("seller_new_order_alert");
     check(
       "e",
       "registry entry",
       def?.category === "utility" &&
-        def.variables.map((v) => v.name).join(",") === "ref,buyer,total,kind,url" &&
-        def.bodies.en === "New order {{1}} ({{4}}) from {{2}} for {{3}}. Open it here: {{5}} Thank you." &&
-        def.bodies.fr === "Nouvelle commande {{1}} ({{4}}) de {{2}} pour {{3}}. Ouvrez-la ici : {{5}} Merci.",
+        def.variables.map((v) => v.name).join(",") === "ref,kind,total,url" &&
+        def.bodies.en ===
+          "New paid {{2}} order {{1}} for {{3}}. Open it in your Jelillow dashboard to review and prepare it: {{4}} Thank you." &&
+        def.bodies.fr ===
+          "Nouvelle commande payée ({{2}}) {{1}} pour {{3}}. Ouvrez-la dans votre tableau de bord Jelillow pour la consulter et la préparer : {{4}} Merci.",
     );
+    check("e", "old key removed", getTemplateDefinition("seller_new_order_link") == null);
+    check("e", "fallback key kept", getTemplateDefinition("seller_new_order")?.variables.map((v) => v.name).join(",") === "ref,buyer,total");
     const client = fakeClient([row("en"), row("fr")]);
     const cases: Array<[string, string | null, string]> = [
       ["en", "collect", "collection"],
@@ -164,14 +168,14 @@ async function main() {
     ];
     for (const [lang, method, kind] of cases) {
       const got = await sellerNewOrderTemplate(client, "zz-biz", order(method, lang), "+447700900123");
-      const vars = toContentVariables("seller_new_order_link", got.variables);
+      const vars = toContentVariables("seller_new_order_alert", got.variables);
       check(
         "e",
         `${lang} ${method ?? "unset"}`,
-        got.key === "seller_new_order_link" &&
+        got.key === "seller_new_order_alert" &&
           JSON.stringify(vars) ===
-            JSON.stringify({ 1: "TF-ABC123", 2: "+447700900123", 3: "£34.50", 4: kind, 5: LINK }),
-        `${got.key} ${vars["4"]}`,
+            JSON.stringify({ 1: "TF-ABC123", 2: kind, 3: "£34.50", 4: LINK }),
+        `${got.key} ${vars["2"]}`,
       );
     }
   });

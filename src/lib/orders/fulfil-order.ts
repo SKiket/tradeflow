@@ -212,7 +212,7 @@ export async function fulfilPaidOrder(
       supabase,
       audience: "seller",
       templateLanguage:
-        template.key === "seller_new_order_link"
+        template.key === "seller_new_order_alert"
           ? resolveLang(sellerLang)
           : sellerLang,
       template,

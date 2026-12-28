@@ -35,7 +35,7 @@ export type TemplateKey =
   | "seller_autocancel_warning"
   | "order_late_auto_cancelled"
   | "order_ready_for_collection"
-  | "seller_new_order_link";
+  | "seller_new_order_alert";
 
 export interface TemplateVariableDef {
   /** Logical name used by callers (mapped to {{n}} by position). */
@@ -404,24 +404,26 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     },
   },
   {
-    key: "seller_new_order_link",
+    key: "seller_new_order_alert",
     category: "utility",
     variables: [
       { name: "ref", sample: "TF-ABC123" },
-      { name: "buyer", sample: "+447700900123" },
-      { name: "total", sample: "£34.50" },
       { name: "kind", sample: "collection" },
+      { name: "total", sample: "£34.50" },
       { name: "url", sample: "https://jelillow.com/dashboard/orders/abc123" },
     ],
     bodies: {
-      en: "New order {{1}} ({{4}}) from {{2}} for {{3}}. Open it here: {{5}} Thank you.",
-      fr: "Nouvelle commande {{1}} ({{4}}) de {{2}} pour {{3}}. Ouvrez-la ici : {{5}} Merci.",
+      en: "New paid {{2}} order {{1}} for {{3}}. Open it in your Jelillow dashboard to review and prepare it: {{4}} Thank you.",
+      fr: "Nouvelle commande payée ({{2}}) {{1}} pour {{3}}. Ouvrez-la dans votre tableau de bord Jelillow pour la consulter et la préparer : {{4}} Merci.",
     },
   },
 ] as const;
 
 /** Keys removed from the registry; draft DB rows may be deleted by the seed. */
-export const OBSOLETE_TEMPLATE_KEYS = ["return_update"] as const;
+export const OBSOLETE_TEMPLATE_KEYS = [
+  "return_update",
+  "seller_new_order_link",
+] as const;
 
 export function getTemplateDefinition(
   key: string,
