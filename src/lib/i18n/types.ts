@@ -170,6 +170,19 @@ export type MessageId =
   | "product.preset.boxed_teapot"
   | "product.preset.t_shirt"
   | "product.preset.jumper"
-  | "product.preset.small_box";
+  | "product.preset.small_box"
+  | "pay.order_confirmed"
+  | "pay.payment_cancelled"
+  | "pay.payment_submitted"
+  | "pay.thank_you_whatsapp"
+  | "pay.processing_payment"
+  | "pay.payment_received_details"
+  | "pay.bank_processing"
+  | "pay.status_fallback"
+  | "pay.includes_delivery"
+  | "pay.includes_free_delivery"
+  | "pay.track_order"
+  | "pay.cancelled_closed"
+  | "pay.cancelled_retry";
 
 export type MessageVars = Record<string, string | number>;

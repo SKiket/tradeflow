@@ -682,4 +682,56 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Small box",
     fr: "Petite boîte",
   },
+  "pay.order_confirmed": {
+    en: "Order confirmed",
+    fr: "Commande confirmée",
+  },
+  "pay.payment_cancelled": {
+    en: "Payment cancelled",
+    fr: "Paiement annulé",
+  },
+  "pay.payment_submitted": {
+    en: "Payment submitted",
+    fr: "Paiement envoyé",
+  },
+  "pay.thank_you_whatsapp": {
+    en: "Thank you — return to WhatsApp for your order confirmation.",
+    fr: "Merci — revenez sur WhatsApp pour la confirmation de votre commande.",
+  },
+  "pay.processing_payment": {
+    en: "We're processing your payment. You'll receive a WhatsApp confirmation shortly.",
+    fr: "Nous traitons votre paiement. Vous recevrez bientôt une confirmation sur WhatsApp.",
+  },
+  "pay.payment_received_details": {
+    en: "Payment received — your order is confirmed. Check WhatsApp for details.",
+    fr: "Paiement reçu — votre commande est confirmée. Consultez WhatsApp pour les détails.",
+  },
+  "pay.bank_processing": {
+    en: "Your bank payment is being processed. We'll confirm your order on WhatsApp once it clears.",
+    fr: "Votre paiement bancaire est en cours de traitement. Nous confirmerons votre commande sur WhatsApp dès qu'il sera validé.",
+  },
+  "pay.status_fallback": {
+    en: "Status: {status}. Return to WhatsApp if you need help.",
+    fr: "Statut : {status}. Revenez sur WhatsApp si vous avez besoin d'aide.",
+  },
+  "pay.includes_delivery": {
+    en: "Includes {fee} delivery",
+    fr: "Inclut {fee} de livraison",
+  },
+  "pay.includes_free_delivery": {
+    en: "Includes free delivery",
+    fr: "Livraison gratuite incluse",
+  },
+  "pay.track_order": {
+    en: "Track your order",
+    fr: "Suivez votre commande",
+  },
+  "pay.cancelled_closed": {
+    en: "You closed the payment page without completing checkout.",
+    fr: "Vous avez fermé la page de paiement sans terminer le règlement.",
+  },
+  "pay.cancelled_retry": {
+    en: "Return to WhatsApp if you'd like to try again.",
+    fr: "Revenez sur WhatsApp si vous souhaitez réessayer.",
+  },
 };

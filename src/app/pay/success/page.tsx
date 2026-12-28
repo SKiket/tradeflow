@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 
 import {
   PayResultShell,
@@ -6,12 +7,13 @@ import {
   PayTrackLink,
   type PayShopBrand,
 } from "@/components/brand/pay-result";
+import { t, type SupportedLang } from "@/lib/i18n";
+import {
+  preferredLanguageFromJoin,
+  resolvePayPageLang,
+} from "@/lib/i18n/pay-page";
 import { paidTotalDisplay } from "@/lib/orders/paid-total";
 import { createAdminClient } from "@/lib/supabase/admin";
-
-export const metadata: Metadata = {
-  title: "Order confirmed",
-};
 
 interface PaySuccessPageProps {
   searchParams: Promise<{ session_id?: string }>;
@@ -29,6 +31,10 @@ type OrderRow = {
   total_pence: number;
   delivery_fee_pence: number | null;
   delivery_method: string | null;
+  customers:
+    | { preferred_language: string | null }
+    | { preferred_language: string | null }[]
+    | null;
   businesses:
     | {
         name: string;
@@ -55,71 +61,99 @@ function shopFromOrder(order: OrderRow): PayShopBrand {
   };
 }
 
-export default async function PaySuccessPage({
-  searchParams,
-}: PaySuccessPageProps) {
-  const { session_id: sessionId } = await searchParams;
-
-  if (!sessionId) {
-    return (
-      <PayResultShell shop={DEFAULT_SHOP}>
-        <PayStatusIcon tone="neutral" />
-        <h1 className="font-[family-name:var(--font-heading)] text-2xl font-bold tracking-[-0.3px]">
-          Payment submitted
-        </h1>
-        <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
-          Thank you — return to WhatsApp for your order confirmation.
-        </p>
-      </PayResultShell>
-    );
-  }
-
+async function loadSuccessOrder(sessionId: string | undefined) {
+  if (!sessionId) return null;
   const supabase = createAdminClient();
   const { data: order } = await supabase
     .from("orders")
     .select(
-      "order_ref, status, total_pence, delivery_fee_pence, delivery_method, businesses(name, logo_url, storefront_accent_color)",
+      "order_ref, status, total_pence, delivery_fee_pence, delivery_method, customers(preferred_language), businesses(name, logo_url, storefront_accent_color)",
     )
     .eq("stripe_checkout_session_id", sessionId)
     .maybeSingle();
+  return (order as OrderRow | null) ?? null;
+}
 
-  if (!order) {
+async function successPageLang(
+  sessionId: string | undefined,
+): Promise<{ lang: SupportedLang; order: OrderRow | null }> {
+  const [order, headerList] = await Promise.all([
+    loadSuccessOrder(sessionId),
+    headers(),
+  ]);
+  return {
+    order,
+    lang: resolvePayPageLang({
+      customerPreferredLanguage: preferredLanguageFromJoin(order?.customers),
+      acceptLanguage: headerList.get("accept-language"),
+    }),
+  };
+}
+
+export async function generateMetadata({
+  searchParams,
+}: PaySuccessPageProps): Promise<Metadata> {
+  const { session_id: sessionId } = await searchParams;
+  const { lang } = await successPageLang(sessionId);
+  return { title: t("pay.order_confirmed", lang) };
+}
+
+export default async function PaySuccessPage({
+  searchParams,
+}: PaySuccessPageProps) {
+  const { session_id: sessionId } = await searchParams;
+  const { lang, order } = await successPageLang(sessionId);
+
+  if (!sessionId) {
     return (
-      <PayResultShell shop={DEFAULT_SHOP}>
-        <PayStatusIcon tone="warning" />
+      <PayResultShell shop={DEFAULT_SHOP} lang={lang}>
+        <PayStatusIcon tone="neutral" />
         <h1 className="font-[family-name:var(--font-heading)] text-2xl font-bold tracking-[-0.3px]">
-          Payment submitted
+          {t("pay.payment_submitted", lang)}
         </h1>
         <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
-          We&apos;re processing your payment. You&apos;ll receive a WhatsApp
-          confirmation shortly.
+          {t("pay.thank_you_whatsapp", lang)}
         </p>
       </PayResultShell>
     );
   }
 
-  const row = order as OrderRow;
-  const shop = shopFromOrder(row);
+  if (!order) {
+    return (
+      <PayResultShell shop={DEFAULT_SHOP} lang={lang}>
+        <PayStatusIcon tone="warning" />
+        <h1 className="font-[family-name:var(--font-heading)] text-2xl font-bold tracking-[-0.3px]">
+          {t("pay.payment_submitted", lang)}
+        </h1>
+        <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
+          {t("pay.processing_payment", lang)}
+        </p>
+      </PayResultShell>
+    );
+  }
+
+  const shop = shopFromOrder(order);
   const paid = paidTotalDisplay({
-    totalPence: row.total_pence,
-    deliveryFeePence: row.delivery_fee_pence,
-    deliveryMethod: row.delivery_method,
+    totalPence: order.total_pence,
+    deliveryFeePence: order.delivery_fee_pence,
+    deliveryMethod: order.delivery_method,
+    lang,
   });
-  const isPaid = row.status === "PAID";
+  const isPaid = order.status === "PAID";
   const isPending =
-    row.status === "AWAITING_PAYMENT" ||
-    row.status === "PENDING_CONFIRMATION";
+    order.status === "AWAITING_PAYMENT" ||
+    order.status === "PENDING_CONFIRMATION";
 
   return (
-    <PayResultShell shop={shop}>
+    <PayResultShell shop={shop} lang={lang}>
       <PayStatusIcon
         tone={isPaid ? "success" : isPending ? "warning" : "neutral"}
       />
       <h1 className="font-[family-name:var(--font-heading)] text-2xl font-bold tracking-[-0.3px]">
-        {isPaid ? "Order confirmed" : "Payment submitted"}
+        {isPaid ? t("pay.order_confirmed", lang) : t("pay.payment_submitted", lang)}
       </h1>
       <p className="mt-3 text-sm text-[var(--tf-text-primary)]">
-        <strong>{row.order_ref}</strong>
+        <strong>{order.order_ref}</strong>
         {" — "}
         {paid.paidLabel}
       </p>
@@ -130,20 +164,18 @@ export default async function PaySuccessPage({
       ) : null}
       {isPaid ? (
         <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
-          Payment received — your order is confirmed. Check WhatsApp for
-          details.
+          {t("pay.payment_received_details", lang)}
         </p>
       ) : isPending ? (
         <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
-          Your bank payment is being processed. We&apos;ll confirm your order
-          on WhatsApp once it clears.
+          {t("pay.bank_processing", lang)}
         </p>
       ) : (
         <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
-          Status: {row.status}. Return to WhatsApp if you need help.
+          {t("pay.status_fallback", lang, { status: order.status })}
         </p>
       )}
-      <PayTrackLink orderRef={row.order_ref} />
+      <PayTrackLink orderRef={order.order_ref} lang={lang} />
     </PayResultShell>
   );
 }
