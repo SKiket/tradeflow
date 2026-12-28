@@ -11,12 +11,6 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { tryHandleCollectTimeProposal } from "../src/lib/orders/collect-time-inbound.ts";
-import { looksLikeCollectionTime } from "../src/lib/orders/collect-time.ts";
-import { confirmCollectTime } from "../src/lib/orders/confirm-collect-time.ts";
-import { isMissingColumnError } from "../src/lib/orders/delivery-options.ts";
-import { createAdminClient } from "../src/lib/supabase/admin.ts";
-
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PILOT_SLUG = "herbal-tisane-shop";
 const CHECK_MS = 120_000;
@@ -49,6 +43,21 @@ for (const [k, v] of Object.entries(fileEnv)) {
   if (!process.env[k]) process.env[k] = v;
 }
 process.env.TWILIO_DRY_RUN = "true";
+process.env.TEMPLATES_ENABLED = "true";
+
+const { tryHandleCollectTimeProposal } = await import(
+  "../src/lib/orders/collect-time-inbound.ts"
+);
+const { looksLikeCollectionTime } = await import(
+  "../src/lib/orders/collect-time.ts"
+);
+const { confirmCollectTime } = await import(
+  "../src/lib/orders/confirm-collect-time.ts"
+);
+const { isMissingColumnError } = await import(
+  "../src/lib/orders/delivery-options.ts"
+);
+const { createAdminClient } = await import("../src/lib/supabase/admin.ts");
 
 const admin = createAdminClient();
 const tag = `${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
