@@ -1,13 +1,22 @@
 /**
- * Seller new-order alert. Pure functions and a mocked template lookup.
- * No database access and no sends.
+ * Seller new-order alert and payment-received totals.
+ * Pure checks, plus throwaway ZZ-TEST-ALERT-* fulfil sends that are stubbed.
+ * Never touches herbal-tisane-shop. No real Twilio sends.
  *
  *   npx --yes tsx scripts/verify-seller-alert.mts
  */
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type {
+  SendWhatsAppMessageParams,
+  SendWhatsAppMessageResult,
+} from "../src/lib/channels/send/twilio-whatsapp.ts";
+import { fulfilPaidOrder } from "../src/lib/orders/fulfil-order.ts";
+import { createAdminClient } from "../src/lib/supabase/admin.ts";
 
 import {
   getTemplateDefinition,
@@ -42,7 +51,16 @@ async function withCap(caseId: string, name: string, fn: () => unknown) {
       }),
     ]);
   } catch (err) {
-    check(caseId, name, false, err instanceof Error ? err.message : String(err));
+    check(
+      caseId,
+      name,
+      false,
+      err instanceof Error
+        ? err.message
+        : typeof err === "object" && err && "message" in err
+          ? String((err as { message: unknown }).message)
+          : String(err),
+    );
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -94,22 +112,30 @@ const order = (deliveryMethod: string | null, lang: string) => ({
   orderId: ORDER_ID,
   orderRef: "TF-ABC123",
   total: "£34.50",
+  goodsPence: deliveryMethod === "delivery" ? 3000 : 3450,
+  deliveryPence: deliveryMethod === "delivery" ? 450 : 0,
   deliveryMethod,
   lang,
 });
 
 function checkText(caseId: string, method: string, lang: string, kind: string, open: string) {
   const lines = sellerNewOrderText(order(method, lang), ["• 1× Tea"]).split("\n");
+  const collect = method === "collect";
+  const totalsOk = collect
+    ? lines[4] === (lang === "fr" ? "Total payé par l'acheteur : £34.50" : "Total paid by buyer: £34.50")
+    : lines[4] === (lang === "fr" ? "Articles : £30.00" : "Items: £30.00") &&
+      lines[5] === (lang === "fr" ? "Livraison payée par l'acheteur : £4.50" : "Delivery paid by buyer: £4.50") &&
+      lines[6] === (lang === "fr" ? "Total payé par l'acheteur : £34.50" : "Total paid by buyer: £34.50");
   check(
     caseId,
     `${lang} ${method} freeform`,
     lines[0] === "New paid order TF-ABC123!" &&
       lines[1] === kind &&
       lines[2] === "• 1× Tea" &&
-      lines[4] === "Total: £34.50" &&
+      totalsOk &&
       lines.at(-1) === `${open}${LINK}` &&
       lines.at(-1)!.endsWith(`/dashboard/orders/${ORDER_ID}`),
-    `${lines[1]} | ${lines.at(-1)}`,
+    `${lines[1]} | ${lines.slice(4, collect ? 5 : 7).join(" / ")}`,
   );
 }
 
@@ -195,8 +221,257 @@ async function main() {
     );
   });
 
+  await withCap("g", "stubbed fulfil totals", async () => {
+    for (const line of readFileSync(resolve(root, ".env.local"), "utf8").split("\n")) {
+      const l = line.trim();
+      const eq = l.indexOf("=");
+      if (!l || l.startsWith("#") || eq < 0) continue;
+      process.env[l.slice(0, eq)] ??= l.slice(eq + 1).replace(/^(["'])(.*)\1$/, "$2");
+    }
+    process.env.TWILIO_DRY_RUN = "true";
+    const admin = createAdminClient();
+    const tag = `${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
+    const slug = `zz-test-alert-${tag}`.slice(0, 48);
+    if (slug === "herbal-tisane-shop" || !slug.startsWith("zz-test-alert-")) {
+      throw new Error("refusing");
+    }
+    let userId = "";
+    let businessId = "";
+    const sends: SendWhatsAppMessageParams[] = [];
+    const stubSend = async (
+      params: SendWhatsAppMessageParams,
+    ): Promise<SendWhatsAppMessageResult> => {
+      sends.push(params);
+      return {
+        sid: "SMstub",
+        status: "queued",
+        messageId: `stub-${sends.length}`,
+        threadId: params.threadId ?? "stub-thread",
+        customerId: params.customerId ?? "stub-customer",
+        fromPhoneE164: "+447700900000",
+        deliveryStatus: "simulated",
+        simulated: true,
+        sendMode: "freeform",
+        templateKey: params.template?.key ?? null,
+      };
+    };
+    try {
+      const { data: user, error: uErr } = await admin.auth.admin.createUser({
+        email: `${slug}@example.com`,
+        password: `ZzAlert-${tag}!aA1`,
+        email_confirm: true,
+      });
+      if (uErr) throw uErr;
+      userId = user.user.id;
+      const { data: business, error: bErr } = await admin
+        .from("businesses")
+        .insert({
+          owner_user_id: userId,
+          name: `ZZ-TEST-ALERT-${tag}`,
+          slug,
+          stripe_subscription_status: "active",
+          whatsapp_phone_e164: "+447700900101",
+          seller_whatsapp_phone_e164: "+447700900102",
+          delivery_collect_enabled: true,
+          delivery_standard_enabled: true,
+        })
+        .select("id")
+        .single();
+      if (bErr) throw bErr;
+      businessId = business.id as string;
+      const { data: customer, error: cErr } = await admin
+        .from("customers")
+        .insert({
+          business_id: businessId,
+          phone_e164: "+447700900103",
+          name: `ZZ-TEST-ALERT ${tag}`,
+          preferred_language: "en",
+        })
+        .select("id")
+        .single();
+      if (cErr) throw cErr;
+      const { data: product, error: pErr } = await admin
+        .from("products")
+        .insert({
+          business_id: businessId,
+          name: "Alert Tea",
+          price_pence: 2400,
+          active: true,
+        })
+        .select("id")
+        .single();
+      if (pErr) throw pErr;
+      const { data: variant, error: vErr } = await admin
+        .from("product_variants")
+        .insert({
+          business_id: businessId,
+          product_id: product.id,
+          label: "Default",
+          stock_quantity: 20,
+          reserved_quantity: 1,
+          track_inventory: false,
+        })
+        .select("id")
+        .single();
+      if (vErr) throw vErr;
+
+      const makeOrder = async (
+        method: "delivery" | "collect",
+        fee: number,
+        lang: "en" | "fr",
+      ) => {
+        await admin.from("customers").update({ preferred_language: lang }).eq("id", customer.id);
+        const { data: row, error } = await admin
+          .from("orders")
+          .insert({
+            business_id: businessId,
+            customer_id: customer.id,
+            thread_id: randomUUID(),
+            channel: "whatsapp",
+            status: "AWAITING_PAYMENT",
+            total_pence: 2400,
+            delivery_fee_pence: fee,
+            delivery_method: method,
+            order_ref: `TF-AL${randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`,
+          })
+          .select("id, order_ref")
+          .single();
+        if (error) throw error;
+        const { error: itemErr } = await admin.from("order_items").insert({
+          order_id: row.id,
+          business_id: businessId,
+          product_variant_id: variant.id,
+          quantity: 1,
+          unit_price_pence: 2400,
+        });
+        if (itemErr) throw itemErr;
+        sends.length = 0;
+        const outcome = await fulfilPaidOrder(admin, row.id as string, {
+          sendWhatsAppMessage: stubSend,
+        });
+        return { row, outcome };
+      };
+
+      const paid = await makeOrder("delivery", 749, "en");
+      const buyerPaid = sends.find((s) => s.audience !== "seller");
+      const sellerPaid = sends.find((s) => s.audience === "seller");
+      check(
+        "g",
+        "delivery with fee buyer",
+        paid.outcome.action === "fulfilled" &&
+          Boolean(buyerPaid?.text.includes("Items: £24.00")) &&
+          Boolean(buyerPaid?.text.includes("Delivery: £7.49")) &&
+          Boolean(buyerPaid?.text.includes("Total paid: £31.49")) &&
+          !buyerPaid?.text.includes("Total: £24.00"),
+        buyerPaid?.text.replace(/\n/g, " | "),
+      );
+      check(
+        "g",
+        "delivery with fee seller",
+        Boolean(sellerPaid?.text.includes("Items: £24.00")) &&
+          Boolean(sellerPaid?.text.includes("Delivery paid by buyer: £7.49")) &&
+          Boolean(sellerPaid?.text.includes("Total paid by buyer: £31.49")) &&
+          !/seller receives|you receive/i.test(sellerPaid?.text ?? ""),
+        sellerPaid?.text.replace(/\n/g, " | "),
+      );
+      check(
+        "g",
+        "template total is goods + delivery",
+        sellerPaid?.template?.variables.total === "£31.49",
+        String(sellerPaid?.template?.variables.total),
+      );
+
+      const free = await makeOrder("delivery", 0, "en");
+      const buyerFree = sends.find((s) => s.audience !== "seller");
+      const sellerFree = sends.find((s) => s.audience === "seller");
+      check(
+        "g",
+        "free delivery buyer and seller",
+        free.outcome.action === "fulfilled" &&
+          Boolean(buyerFree?.text.includes("Delivery: Free")) &&
+          Boolean(buyerFree?.text.includes("Total paid: £24.00")) &&
+          Boolean(sellerFree?.text.includes("Free delivery")) &&
+          Boolean(sellerFree?.text.includes("Total paid by buyer: £24.00")) &&
+          sellerFree?.template?.variables.total === "£24.00",
+        buyerFree?.text.replace(/\n/g, " | "),
+      );
+
+      const collect = await makeOrder("collect", 0, "en");
+      const buyerCollect = sends.find((s) => s.audience !== "seller");
+      const sellerCollect = sends.find((s) => s.audience === "seller");
+      check(
+        "g",
+        "collection keeps one total paid line",
+        collect.outcome.action === "fulfilled" &&
+          Boolean(buyerCollect?.text.includes("Total paid: £24.00")) &&
+          !buyerCollect?.text.includes("Delivery:") &&
+          Boolean(sellerCollect?.text.includes("Total paid by buyer: £24.00")) &&
+          !sellerCollect?.text.includes("Items:") &&
+          sellerCollect?.template?.variables.total === "£24.00",
+        buyerCollect?.text.replace(/\n/g, " | "),
+      );
+
+      const fr = await makeOrder("delivery", 749, "fr");
+      const buyerFr = sends.find((s) => s.audience !== "seller");
+      check(
+        "g",
+        "FR buyer text",
+        fr.outcome.action === "fulfilled" &&
+          Boolean(buyerFr?.text.includes("Articles : £24.00")) &&
+          Boolean(buyerFr?.text.includes("Livraison : £7.49")) &&
+          Boolean(buyerFr?.text.includes("Total payé : £31.49")),
+        buyerFr?.text.replace(/\n/g, " | "),
+      );
+      const frSeller = sellerNewOrderText(
+        {
+          orderId: fr.row.id as string,
+          orderRef: fr.row.order_ref as string,
+          total: "£31.49",
+          goodsPence: 2400,
+          deliveryPence: 749,
+          deliveryMethod: "delivery",
+          lang: "fr",
+        },
+        ["• 1× Alert Tea"],
+      );
+      check(
+        "g",
+        "FR seller text",
+        frSeller.includes("Articles : £24.00") &&
+          frSeller.includes("Livraison payée par l'acheteur : £7.49") &&
+          frSeller.includes("Total payé par l'acheteur : £31.49"),
+        frSeller.replace(/\n/g, " | "),
+      );
+    } finally {
+      if (businessId) {
+        const { data: orders } = await admin.from("orders").select("id").eq("business_id", businessId);
+        const orderIds = (orders ?? []).map((o) => o.id as string);
+        if (orderIds.length) {
+          await admin.from("order_status_history").delete().in("order_id", orderIds);
+          await admin.from("order_items").delete().in("order_id", orderIds);
+          await admin.from("orders").delete().in("id", orderIds);
+        }
+        await admin.from("inventory_movements").delete().eq("business_id", businessId);
+        await admin.from("messages").delete().eq("business_id", businessId);
+        const { data: products } = await admin.from("products").select("id").eq("business_id", businessId);
+        const productIds = (products ?? []).map((p) => p.id as string);
+        if (productIds.length) {
+          await admin.from("product_variants").delete().in("product_id", productIds);
+          await admin.from("products").delete().in("id", productIds);
+        }
+        await admin.from("customers").delete().eq("business_id", businessId);
+        await admin.from("businesses").delete().eq("id", businessId).eq("slug", slug);
+      }
+      if (userId) await admin.auth.admin.deleteUser(userId);
+      const { data: left } = businessId
+        ? await admin.from("businesses").select("id").eq("slug", slug)
+        : { data: [] };
+      check("g", "throwaway shop removed", (left ?? []).length === 0);
+    }
+  });
+
   console.log("");
-  for (const caseId of ["a", "b", "c", "d", "e", "f"]) {
+  for (const caseId of ["a", "b", "c", "d", "e", "f", "g"]) {
     const rows = results.filter((r) => r.caseId === caseId);
     const passed = rows.filter((r) => r.ok).length;
     console.log(

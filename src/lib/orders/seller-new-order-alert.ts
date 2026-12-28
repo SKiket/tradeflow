@@ -8,10 +8,36 @@ import { publicAppOrigin } from "@/lib/storefront/url";
 type SellerAlertOrder = {
   orderId: string;
   orderRef: string;
+  /** Goods + delivery, formatted. Used by the approved templates. */
   total: string;
+  goodsPence: number;
+  deliveryPence: number;
   deliveryMethod: string | null;
   lang: string | null;
 };
+
+function formatPence(pence: number): string {
+  return `£${(Math.max(0, pence) / 100).toFixed(2)}`;
+}
+
+function sellerTotalLines(order: SellerAlertOrder): string[] {
+  if (isCollect(order.deliveryMethod)) {
+    return [t("seller.new_order_total_paid", order.lang, { total: order.total })];
+  }
+  const deliveryLine =
+    order.deliveryPence === 0
+      ? t("seller.new_order_free_delivery", order.lang)
+      : t("seller.new_order_delivery_paid", order.lang, {
+          amount: formatPence(order.deliveryPence),
+        });
+  return [
+    t("seller.new_order_items", order.lang, {
+      amount: formatPence(order.goodsPence),
+    }),
+    deliveryLine,
+    t("seller.new_order_total_paid", order.lang, { total: order.total }),
+  ];
+}
 
 export function sellerOrderUrl(orderId: string): string {
   return `${publicAppOrigin()}/dashboard/orders/${encodeURIComponent(orderId)}`;
@@ -33,7 +59,7 @@ export function sellerNewOrderText(
     t(kindKey, order.lang),
     ...lines,
     "",
-    `Total: ${order.total}`,
+    ...sellerTotalLines(order),
     t("seller.new_order_open", order.lang, {
       url: sellerOrderUrl(order.orderId),
     }),

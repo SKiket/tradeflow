@@ -227,12 +227,16 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     fr: "répondez à ce message pour finaliser le paiement",
   },
   "fulfil.payment_received": {
-    en: "Payment received! Your order {orderRef} is confirmed.\nTotal: {total}.\n\nTrack your order: {url}\nWe'll be in touch about dispatch. Thanks for your order!",
-    fr: "Paiement reçu ! Votre commande {orderRef} est confirmée.\nTotal : {total}.\n\nSuivez votre commande : {url}\nNous vous recontacterons pour l'expédition. Merci pour votre commande !",
+    en: "Payment received! Your order {orderRef} is confirmed.\nItems: {items}\nDelivery: {delivery}\nTotal paid: {paid}.\n\nTrack your order: {url}\nWe'll be in touch about dispatch. Thanks for your order!",
+    fr: "Paiement reçu ! Votre commande {orderRef} est confirmée.\nArticles : {items}\nLivraison : {delivery}\nTotal payé : {paid}.\n\nSuivez votre commande : {url}\nNous vous recontacterons pour l'expédition. Merci pour votre commande !",
   },
   "fulfil.payment_received_collect": {
-    en: "Payment received! Your order {orderRef} is confirmed.\nTotal: {total}.\n\nTrack your order: {url}\nWe'll message you when it's ready to collect. Thanks for your order!",
-    fr: "Paiement reçu ! Votre commande {orderRef} est confirmée.\nTotal : {total}.\n\nSuivez votre commande : {url}\nNous vous écrirons quand elle sera prête à retirer. Merci pour votre commande !",
+    en: "Payment received! Your order {orderRef} is confirmed.\nTotal paid: {total}.\n\nTrack your order: {url}\nWe'll message you when it's ready to collect. Thanks for your order!",
+    fr: "Paiement reçu ! Votre commande {orderRef} est confirmée.\nTotal payé : {total}.\n\nSuivez votre commande : {url}\nNous vous écrirons quand elle sera prête à retirer. Merci pour votre commande !",
+  },
+  "fulfil.delivery_free": {
+    en: "Free",
+    fr: "gratuite",
   },
   "fulfil.payment_failed": {
     en: "Sorry — your payment for order {orderRef} didn't go through. We've released the items back to stock. Reply anytime if you'd like to order again.",
@@ -561,6 +565,22 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
   "seller.new_order_kind_delivery": {
     en: "delivery",
     fr: "livraison",
+  },
+  "seller.new_order_items": {
+    en: "Items: {amount}",
+    fr: "Articles : {amount}",
+  },
+  "seller.new_order_delivery_paid": {
+    en: "Delivery paid by buyer: {amount}",
+    fr: "Livraison payée par l'acheteur : {amount}",
+  },
+  "seller.new_order_free_delivery": {
+    en: "Free delivery",
+    fr: "Livraison gratuite",
+  },
+  "seller.new_order_total_paid": {
+    en: "Total paid by buyer: {total}",
+    fr: "Total payé par l'acheteur : {total}",
   },
   "product.weight_g": {
     en: "Weight (g)",

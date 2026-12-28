@@ -425,7 +425,9 @@ async function main() {
       const text = String(msgs[0]?.normalised_text ?? "");
       const expected = t("fulfil.payment_received", "en", {
         orderRef: order.order_ref as string,
-        total: formatPence(order.total_pence as number),
+        items: formatPence(order.total_pence as number),
+        delivery: formatPence(350),
+        paid: formatPence((order.total_pence as number) + 350),
         url: orderTrackingUrl(order.order_ref as string),
       });
       check(

@@ -1,6 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
+import {
+  sendWhatsAppMessage,
+  type SendWhatsAppMessageParams,
+  type SendWhatsAppMessageResult,
+} from "@/lib/channels/send/twilio-whatsapp";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import { resolveLang, t } from "@/lib/i18n";
 import type { DeliveryMethod } from "@/lib/orders/delivery-options";
@@ -34,6 +38,7 @@ interface OrderRow {
   customer_id: string;
   thread_id: string | null;
   total_pence: number;
+  delivery_fee_pence: number | null;
   status: string;
   delivery_method: string | null;
 }
@@ -54,12 +59,18 @@ function formatPence(pence: number): string {
 export async function fulfilPaidOrder(
   supabase: SupabaseClient,
   orderId: string,
-  options?: { shippingAddress?: OrderShippingAddress | null },
+  options?: {
+    shippingAddress?: OrderShippingAddress | null;
+    sendWhatsAppMessage?: (
+      params: SendWhatsAppMessageParams,
+    ) => Promise<SendWhatsAppMessageResult>;
+  },
 ): Promise<FulfilOrderOutcome> {
+  const send = options?.sendWhatsAppMessage ?? sendWhatsAppMessage;
   const { data: order, error: orderError } = await supabase
     .from("orders")
     .select(
-      "id, order_ref, business_id, customer_id, thread_id, total_pence, status, delivery_method",
+      "id, order_ref, business_id, customer_id, thread_id, total_pence, delivery_fee_pence, status, delivery_method",
     )
     .eq("id", orderId)
     .maybeSingle();
@@ -69,6 +80,9 @@ export async function fulfilPaidOrder(
   }
 
   const row = order as OrderRow;
+  const goodsPence = row.total_pence;
+  const deliveryPence = row.delivery_fee_pence ?? 0;
+  const paidPence = goodsPence + deliveryPence;
 
   if (options?.shippingAddress) {
     await persistOrderShippingAddress(supabase, orderId, options.shippingAddress);
@@ -141,17 +155,29 @@ export async function fulfilPaidOrder(
   if (!buyerPhone) {
     console.error("[orders] fulfil: buyer phone missing", { orderId });
   } else {
-    const paymentKey =
-      row.delivery_method?.trim() === COLLECT_METHOD
-        ? "fulfil.payment_received_collect"
-        : "fulfil.payment_received";
-    const buyerText = t(paymentKey, customer?.preferred_language, {
-      orderRef: row.order_ref,
-      total: formatPence(row.total_pence),
-      url: orderTrackingUrl(row.order_ref),
-    });
+    const collect = row.delivery_method?.trim() === COLLECT_METHOD;
+    const paymentKey = collect
+      ? "fulfil.payment_received_collect"
+      : "fulfil.payment_received";
+    const buyerLang = customer?.preferred_language;
+    const buyerText = collect
+      ? t(paymentKey, buyerLang, {
+          orderRef: row.order_ref,
+          total: formatPence(paidPence),
+          url: orderTrackingUrl(row.order_ref),
+        })
+      : t(paymentKey, buyerLang, {
+          orderRef: row.order_ref,
+          items: formatPence(goodsPence),
+          delivery:
+            deliveryPence === 0
+              ? t("fulfil.delivery_free", buyerLang)
+              : formatPence(deliveryPence),
+          paid: formatPence(paidPence),
+          url: orderTrackingUrl(row.order_ref),
+        });
 
-    const buyerSent = await sendWhatsAppMessage({
+    const buyerSent = await send({
       businessId: row.business_id,
       toPhoneE164: buyerPhone,
       text: buyerText,
@@ -194,7 +220,9 @@ export async function fulfilPaidOrder(
     const alert = {
       orderId,
       orderRef: row.order_ref,
-      total: formatPence(row.total_pence),
+      total: formatPence(paidPence),
+      goodsPence,
+      deliveryPence,
       deliveryMethod: row.delivery_method,
       lang: sellerLang,
     };
@@ -205,7 +233,7 @@ export async function fulfilPaidOrder(
       alert,
       buyerPhone ?? "buyer",
     );
-    const sent = await sendWhatsAppMessage({
+    const sent = await send({
       businessId: row.business_id,
       toPhoneE164: sellerPhone,
       text: sellerText,
