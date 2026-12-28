@@ -31,6 +31,7 @@ import {
   whatsappConnectionStatus,
 } from "@/lib/settings/status";
 import { validateDispatchDays } from "@/lib/orders/delivery-estimate";
+import { t } from "@/lib/i18n";
 
 const AI_TONES = ["friendly", "professional", "concise", "warm"] as const;
 
@@ -135,7 +136,15 @@ function SettingsSection({
   );
 }
 
-export function SettingsForm({ business }: { business: SettingsFormValues }) {
+export function SettingsForm({
+  business,
+  missingWeightCount = 0,
+  lang = "en",
+}: {
+  business: SettingsFormValues;
+  missingWeightCount?: number;
+  lang?: string;
+}) {
   const router = useRouter();
   const [name, setName] = useState(business.name);
   const [line1, setLine1] = useState(business.dispatch_address_line1 ?? "");
@@ -584,6 +593,11 @@ export function SettingsForm({ business }: { business: SettingsFormValues }) {
         </SettingsSection>
 
         <SettingsSection id="delivery" title="Delivery">
+          {missingWeightCount > 0 ? (
+            <p className="text-sm text-[var(--tf-text-secondary)]">
+              {t("product.default_weights", lang, { n: missingWeightCount })}
+            </p>
+          ) : null}
           <label className="flex items-start gap-3 text-sm">
             <input
               type="checkbox"

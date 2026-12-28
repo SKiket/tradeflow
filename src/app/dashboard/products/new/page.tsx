@@ -1,16 +1,21 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
+import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
+
 import { ProductForm } from "../product-form";
 import { requireSeller } from "../../require-seller";
 
 export default async function NewProductPage() {
   const { supabase, businessId } = await requireSeller();
-  const { data: business } = await supabase
-    .from("businesses")
-    .select("default_low_stock_threshold")
-    .eq("id", businessId)
-    .maybeSingle();
+  const [{ data: business }, sellerLang] = await Promise.all([
+    supabase
+      .from("businesses")
+      .select("default_low_stock_threshold")
+      .eq("id", businessId)
+      .maybeSingle(),
+    getBusinessSellerLanguage(supabase, businessId),
+  ]);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -31,6 +36,7 @@ export default async function NewProductPage() {
         defaultLowStockThreshold={
           (business?.default_low_stock_threshold as number | null) ?? 5
         }
+        lang={sellerLang ?? "en"}
       />
     </div>
   );

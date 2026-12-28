@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,13 @@ import {
   type ProductImageRow,
 } from "@/lib/products/images";
 import { createClient } from "@/lib/supabase/client";
+import { t } from "@/lib/i18n";
+import type { MessageId } from "@/lib/i18n";
+import {
+  PRESETS,
+  sizeClassFromMeasurements,
+  weightHintFromName,
+} from "@/lib/shipping/size-from-measurements";
 
 export type ProductFormVariant = {
   id?: string;
@@ -53,6 +60,10 @@ export type ProductFormValues = {
   active: boolean;
   size_class?: SizeClass;
   weight_grams?: number | null;
+  length_mm?: number | null;
+  width_mm?: number | null;
+  height_mm?: number | null;
+  packing_estimated?: boolean;
   usage_instructions?: string | null;
   ingredients?: string | null;
   storage_and_care?: string | null;
@@ -100,14 +111,32 @@ function parseIntField(value: string, fallback: number) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function mmToCmInput(mm: number | null | undefined): string {
+  if (typeof mm !== "number" || !Number.isFinite(mm) || mm <= 0) return "";
+  return (mm / 10).toFixed(1);
+}
+
+function cmToMm(raw: string): number | null {
+  const n = Number(raw.trim().replace(",", "."));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const mm = Math.round(n * 10);
+  return mm > 0 ? mm : null;
+}
+
+function sizeLabel(size: SizeClass, lang: string): string {
+  return t(`product.size_${size}` as MessageId, lang);
+}
+
 export function ProductForm({
   businessId,
   product,
   defaultLowStockThreshold = 5,
+  lang = "en",
 }: {
   businessId: string;
   product?: ProductFormValues;
   defaultLowStockThreshold?: number;
+  lang?: string;
 }) {
   const router = useRouter();
   const isEdit = Boolean(product?.id);
@@ -135,6 +164,12 @@ export function ProductForm({
   );
   const [productWeightGrams, setProductWeightGrams] = useState(
     product?.weight_grams != null ? String(product.weight_grams) : "",
+  );
+  const [lengthCm, setLengthCm] = useState(mmToCmInput(product?.length_mm));
+  const [widthCm, setWidthCm] = useState(mmToCmInput(product?.width_mm));
+  const [heightCm, setHeightCm] = useState(mmToCmInput(product?.height_mm));
+  const [packingEstimated, setPackingEstimated] = useState(
+    product?.packing_estimated === true,
   );
   const [images, setImages] = useState<GalleryDraft[]>(() => {
     if (product?.images?.length) {
@@ -170,6 +205,29 @@ export function ProductForm({
   const [error, setError] = useState<string | null>(null);
 
   const visibleVariants = variants.filter((variant) => !variant.removed);
+  const lengthMm = cmToMm(lengthCm);
+  const widthMm = cmToMm(widthCm);
+  const heightMm = cmToMm(heightCm);
+  const weightGrams = Number.parseInt(productWeightGrams.trim(), 10);
+  const measurementsReady =
+    lengthMm != null &&
+    widthMm != null &&
+    heightMm != null &&
+    Number.isInteger(weightGrams) &&
+    weightGrams > 0;
+  const derivedSize = measurementsReady
+    ? sizeClassFromMeasurements({
+        lengthMm,
+        widthMm,
+        heightMm,
+        weightGrams,
+      })
+    : null;
+  const weightHint = weightHintFromName(name);
+
+  useEffect(() => {
+    if (derivedSize) setSizeClass(derivedSize);
+  }, [derivedSize]);
 
   function updateVariant(clientId: string, patch: Partial<VariantDraft>) {
     setVariants((current) =>
@@ -204,6 +262,23 @@ export function ProductForm({
       }
       productWeight = grams;
     }
+
+    const filledSides = [lengthCm, widthCm, heightCm].filter((value) =>
+      value.trim(),
+    ).length;
+    if (filledSides > 0 && filledSides < 3) {
+      setError("Enter length, width and height, or leave all three blank.");
+      return;
+    }
+    if (filledSides === 3 && (lengthMm == null || widthMm == null || heightMm == null)) {
+      setError("Measurements must be greater than 0.");
+      return;
+    }
+    if (measurementsReady && !derivedSize) {
+      setError(t("product.parcel_too_big", lang));
+      return;
+    }
+    const sizeToSave = derivedSize ?? sizeClass;
 
     const weightByClientId = new Map<string, number>();
     for (const variant of variants) {
@@ -251,14 +326,37 @@ export function ProductForm({
           price_pence: pricePence,
           photo_url: photo,
           active,
-          size_class: sizeClass,
+          size_class: sizeToSave,
           weight_grams: productWeight,
+          length_mm: lengthMm,
+          width_mm: widthMm,
+          height_mm: heightMm,
+          packing_estimated: packingEstimated,
           ...knowledgePayload,
         };
         let { error: updateError } = await supabase
           .from("products")
           .update(productUpdate)
           .eq("id", productId);
+        if (
+          updateError &&
+          /length_mm|width_mm|height_mm|packing_estimated/i.test(
+            updateError.message,
+          )
+        ) {
+          const {
+            length_mm: _length,
+            width_mm: _width,
+            height_mm: _height,
+            packing_estimated: _estimated,
+            ...withoutMeasurements
+          } = productUpdate;
+          const retry = await supabase
+            .from("products")
+            .update(withoutMeasurements)
+            .eq("id", productId);
+          updateError = retry.error;
+        }
         if (updateError && /weight_grams/i.test(updateError.message)) {
           const { weight_grams: _ignored, ...withoutWeight } = productUpdate;
           const retry = await supabase
@@ -288,8 +386,12 @@ export function ProductForm({
           price_pence: pricePence,
           photo_url: photo,
           active,
-          size_class: sizeClass,
+          size_class: sizeToSave,
           weight_grams: productWeight,
+          length_mm: lengthMm,
+          width_mm: widthMm,
+          height_mm: heightMm,
+          packing_estimated: packingEstimated,
           ...knowledgePayload,
           variants: variantsToCreate,
         });
@@ -415,28 +517,32 @@ export function ProductForm({
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="product-size-class">Package size</Label>
+          <Label htmlFor="product-typical">{t("product.pick_typical", lang)}</Label>
           <select
-            id="product-size-class"
-            value={sizeClass}
-            onChange={(event) =>
-              setSizeClass(parseSizeClass(event.target.value))
-            }
+            id="product-typical"
+            defaultValue=""
             disabled={pending}
-            className="flex h-9 w-full max-w-xs rounded-lg border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+            onChange={(event) => {
+              const preset = PRESETS.find((item) => item.id === event.target.value);
+              if (!preset) return;
+              setProductWeightGrams(String(preset.weightGrams));
+              setLengthCm(mmToCmInput(preset.lengthMm));
+              setWidthCm(mmToCmInput(preset.widthMm));
+              setHeightCm(mmToCmInput(preset.heightMm));
+              setPackingEstimated(true);
+            }}
+            className="flex h-9 w-full rounded-lg border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {SIZE_CLASSES.map((value) => (
-              <option key={value} value={value}>
-                {SIZE_CLASS_LABELS[value]} — {SIZE_CLASS_HINTS[value]}
+            <option value="">{t("product.typical_placeholder", lang)}</option>
+            {PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {t(`product.preset.${preset.id}` as MessageId, lang)}
               </option>
             ))}
           </select>
-          <p className="text-xs text-muted-foreground">
-            Used for Jelillow delivery pricing. Default is Small.
-          </p>
         </div>
         <div className="space-y-1">
-          <Label htmlFor="product-weight-grams">Weight (g)</Label>
+          <Label htmlFor="product-weight-grams">{t("product.weight_g", lang)}</Label>
           <Input
             id="product-weight-grams"
             type="number"
@@ -445,14 +551,111 @@ export function ProductForm({
             max="30000"
             step="1"
             value={productWeightGrams}
-            onChange={(event) => setProductWeightGrams(event.target.value)}
+            onChange={(event) => {
+              setProductWeightGrams(event.target.value);
+              setPackingEstimated(false);
+            }}
             disabled={pending}
             className="max-w-xs"
           />
-          <p className="text-xs text-muted-foreground">
-            Leave blank to use a typical weight for this size
-          </p>
+          {weightHint ? (
+            <button
+              type="button"
+              className="text-left text-sm text-[var(--copalla-teal)] underline"
+              disabled={pending}
+              onClick={() => {
+                setProductWeightGrams(String(weightHint.suggestedGrams));
+                setPackingEstimated(true);
+              }}
+            >
+              {t("product.use_weight_hint", lang, {
+                matched: weightHint.matched,
+                grams: weightHint.suggestedGrams,
+              })}
+            </button>
+          ) : null}
         </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="space-y-1">
+            <Label htmlFor="product-length-cm">{t("product.length_cm", lang)}</Label>
+            <Input
+              id="product-length-cm"
+              type="number"
+              inputMode="decimal"
+              min="0.1"
+              step="0.1"
+              value={lengthCm}
+              onChange={(event) => {
+                setLengthCm(event.target.value);
+                setPackingEstimated(false);
+              }}
+              disabled={pending}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="product-width-cm">{t("product.width_cm", lang)}</Label>
+            <Input
+              id="product-width-cm"
+              type="number"
+              inputMode="decimal"
+              min="0.1"
+              step="0.1"
+              value={widthCm}
+              onChange={(event) => {
+                setWidthCm(event.target.value);
+                setPackingEstimated(false);
+              }}
+              disabled={pending}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="product-height-cm">{t("product.height_cm", lang)}</Label>
+            <Input
+              id="product-height-cm"
+              type="number"
+              inputMode="decimal"
+              min="0.1"
+              step="0.1"
+              value={heightCm}
+              onChange={(event) => {
+                setHeightCm(event.target.value);
+                setPackingEstimated(false);
+              }}
+              disabled={pending}
+            />
+          </div>
+        </div>
+        {measurementsReady ? (
+          <p className="text-sm font-medium text-[var(--tf-text-primary)]">
+            {derivedSize
+              ? t("product.parcel_size", lang, {
+                  size: sizeLabel(derivedSize, lang),
+                })
+              : t("product.parcel_too_big", lang)}
+          </p>
+        ) : (
+          <div className="space-y-1">
+            <Label htmlFor="product-size-class">Package size</Label>
+            <select
+              id="product-size-class"
+              value={sizeClass}
+              onChange={(event) =>
+                setSizeClass(parseSizeClass(event.target.value))
+              }
+              disabled={pending}
+              className="flex h-9 w-full max-w-xs rounded-lg border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {SIZE_CLASSES.map((value) => (
+                <option key={value} value={value}>
+                  {SIZE_CLASS_LABELS[value]} — {SIZE_CLASS_HINTS[value]}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              Used for Jelillow delivery pricing. Default is Small.
+            </p>
+          </div>
+        )}
         <ProductGalleryUpload
           images={images}
           onChange={setImages}

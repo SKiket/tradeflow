@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import { isVariantLowStock } from "@/lib/products/stock";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
@@ -17,19 +18,36 @@ type VariantStockRow = {
 
 export default async function ProductsPage() {
   const { supabase, businessId } = await requireSeller();
-  const { rows: data, error } = await fetchAllRows<Record<string, unknown>>(
+  const sellerLang = await getBusinessSellerLanguage(supabase, businessId);
+  const listSelect =
+    "id, name, price_pence, active, updated_at, photo_url, weight_grams, product_images(image_url, sort_order), product_variants(id, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)";
+  const listSelectNoWeight =
+    "id, name, price_pence, active, updated_at, photo_url, product_images(image_url, sort_order), product_variants(id, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)";
+  let { rows: data, error } = await fetchAllRows<Record<string, unknown>>(
     (from, to) =>
       supabase
         .from("products")
-        .select(
-          "id, name, price_pence, active, updated_at, photo_url, product_images(image_url, sort_order), product_variants(id, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)",
-        )
+        .select(listSelect)
         .eq("business_id", businessId)
         .is("deleted_at", null)
         .order("updated_at", { ascending: false })
         .order("id", { ascending: false })
         .range(from, to),
   );
+  if (error) {
+    const retry = await fetchAllRows<Record<string, unknown>>((from, to) =>
+      supabase
+        .from("products")
+        .select(listSelectNoWeight)
+        .eq("business_id", businessId)
+        .is("deleted_at", null)
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    );
+    data = retry.rows;
+    error = retry.error;
+  }
 
   if (error) {
     return (
@@ -67,6 +85,8 @@ export default async function ProductsPage() {
       low_stock: live.some((variant) => isVariantLowStock(variant)),
       updated_at: row.updated_at as string,
       photoUrl,
+      missing_weight:
+        "weight_grams" in row ? row.weight_grams == null : false,
     };
   });
 
@@ -102,7 +122,7 @@ export default async function ProductsPage() {
           </Link>
         </div>
       </div>
-      <ProductsList products={products} />
+      <ProductsList products={products} lang={sellerLang ?? "en"} />
     </div>
   );
 }

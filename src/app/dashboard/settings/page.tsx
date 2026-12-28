@@ -9,6 +9,8 @@ import { storefrontUrl } from "@/lib/storefront/url";
 
 import { SettingsForm, type SettingsFormValues } from "./settings-form";
 import { YourDataSection } from "./your-data-section";
+import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
+
 import { requireSeller } from "../require-seller";
 
 type SettingsPageProps = {
@@ -18,6 +20,17 @@ type SettingsPageProps = {
 export default async function SettingsPage({ searchParams }: SettingsPageProps) {
   const { supabase, businessId } = await requireSeller();
   const { billing } = await searchParams;
+  const sellerLang = await getBusinessSellerLanguage(supabase, businessId);
+  const missingWeight = await supabase
+    .from("products")
+    .select("id", { count: "exact", head: true })
+    .eq("business_id", businessId)
+    .is("deleted_at", null)
+    .is("weight_grams", null);
+  const missingWeightCount =
+    missingWeight.error || typeof missingWeight.count !== "number"
+      ? 0
+      : missingWeight.count;
   const settingsSelect =
     "id, slug, name, logo_url, banner_url, dispatch_address_line1, dispatch_city, dispatch_postcode, returns_policy_text, return_window_days, ai_tone, shop_link_in_chats, shop_faq, delivery_info, delivery_collect_enabled, delivery_standard_enabled, delivery_standard_pence, delivery_free_threshold_pence, default_low_stock_threshold, stripe_connected_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, stripe_transfers_capability_active, stripe_customer_id, stripe_subscription_id, stripe_subscription_status, trial_ends_at, whatsapp_phone_e164, storefront_accent_color, closed_at, purge_after";
   const settingsSelectWithSchedule = `${settingsSelect}, dispatch_days, dispatch_cutoff_hour, dispatch_handling_days, next_day_enabled, auto_labels_enabled`;
@@ -191,7 +204,11 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           Your business details, payment status, and WhatsApp connection.
         </p>
       </div>
-      <SettingsForm business={business} />
+      <SettingsForm
+        business={business}
+        missingWeightCount={missingWeightCount}
+        lang={sellerLang ?? "en"}
+      />
       <YourDataSection
         shopName={data.name as string}
         closedAt={(data.closed_at as string | null) ?? null}

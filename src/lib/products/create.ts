@@ -28,6 +28,10 @@ export type NewProductInput = {
   product_faqs?: FaqItem[];
   size_class?: SizeClass;
   weight_grams?: number | null;
+  length_mm?: number | null;
+  width_mm?: number | null;
+  height_mm?: number | null;
+  packing_estimated?: boolean;
   variants: NewProductVariant[];
 };
 
@@ -70,11 +74,38 @@ export async function createProductWithVariants(
     product_faqs: input.product_faqs ?? [],
     size_class: parseSizeClass(input.size_class),
   };
+  const measurements = {
+    length_mm:
+      typeof input.length_mm === "number" && input.length_mm > 0
+        ? Math.round(input.length_mm)
+        : null,
+    width_mm:
+      typeof input.width_mm === "number" && input.width_mm > 0
+        ? Math.round(input.width_mm)
+        : null,
+    height_mm:
+      typeof input.height_mm === "number" && input.height_mm > 0
+        ? Math.round(input.height_mm)
+        : null,
+    packing_estimated: input.packing_estimated === true,
+  };
   let { data: inserted, error: insertError } = await supabase
     .from("products")
-    .insert({ ...baseInsert, weight_grams: productWeight })
+    .insert({ ...baseInsert, weight_grams: productWeight, ...measurements })
     .select("id")
     .single();
+  if (
+    insertError &&
+    /length_mm|width_mm|height_mm|packing_estimated/i.test(insertError.message)
+  ) {
+    const retryMeasurements = await supabase
+      .from("products")
+      .insert({ ...baseInsert, weight_grams: productWeight })
+      .select("id")
+      .single();
+    inserted = retryMeasurements.data;
+    insertError = retryMeasurements.error;
+  }
   if (insertError && /weight_grams/i.test(insertError.message)) {
     const retry = await supabase
       .from("products")

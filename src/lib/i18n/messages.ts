@@ -562,4 +562,96 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "delivery",
     fr: "livraison",
   },
+  "product.weight_g": {
+    en: "Weight (g)",
+    fr: "Poids (g)",
+  },
+  "product.length_cm": {
+    en: "Length (cm)",
+    fr: "Longueur (cm)",
+  },
+  "product.width_cm": {
+    en: "Width (cm)",
+    fr: "Largeur (cm)",
+  },
+  "product.height_cm": {
+    en: "Height (cm)",
+    fr: "Hauteur (cm)",
+  },
+  "product.pick_typical": {
+    en: "Pick a typical item",
+    fr: "Choisir un article type",
+  },
+  "product.typical_placeholder": {
+    en: "Choose…",
+    fr: "Choisir…",
+  },
+  "product.use_weight_hint": {
+    en: "Use {matched} + packaging = {grams}g",
+    fr: "Utiliser {matched} + emballage = {grams} g",
+  },
+  "product.parcel_size": {
+    en: "Parcel size: {size}",
+    fr: "Taille du colis : {size}",
+  },
+  "product.parcel_too_big": {
+    en: "These measurements do not fit a delivery parcel.",
+    fr: "Ces mesures ne rentrent pas dans un colis de livraison.",
+  },
+  "product.size_letter": {
+    en: "Letter",
+    fr: "Lettre",
+  },
+  "product.size_small": {
+    en: "Small",
+    fr: "Petit",
+  },
+  "product.size_medium": {
+    en: "Medium",
+    fr: "Moyen",
+  },
+  "product.size_large": {
+    en: "Large",
+    fr: "Grand",
+  },
+  "product.add_weight": {
+    en: "Add weight",
+    fr: "Ajouter le poids",
+  },
+  "product.default_weights": {
+    en: "{n} products still use default weights",
+    fr: "{n} produits utilisent encore les poids par défaut",
+  },
+  "product.preset.tea_pouch": {
+    en: "Tea pouch",
+    fr: "Sachet de thé",
+  },
+  "product.preset.tea_tin": {
+    en: "Tea tin",
+    fr: "Boîte de thé",
+  },
+  "product.preset.bottle_500ml": {
+    en: "Bottle 500ml",
+    fr: "Bouteille 500 ml",
+  },
+  "product.preset.mug": {
+    en: "Mug",
+    fr: "Mug",
+  },
+  "product.preset.boxed_teapot": {
+    en: "Boxed teapot",
+    fr: "Théière en boîte",
+  },
+  "product.preset.t_shirt": {
+    en: "T-shirt",
+    fr: "T-shirt",
+  },
+  "product.preset.jumper": {
+    en: "Jumper",
+    fr: "Pull",
+  },
+  "product.preset.small_box": {
+    en: "Small box",
+    fr: "Petite boîte",
+  },
 };

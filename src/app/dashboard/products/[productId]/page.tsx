@@ -23,31 +23,42 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
   const { productId } = await params;
   const { supabase, businessId } = await requireSeller();
 
+  const productSelectWithMeasurements =
+    "id, name, description, price_pence, photo_url, active, size_class, weight_grams, length_mm, width_mm, height_mm, packing_estimated, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams)";
   const productSelectWithWeight =
     "id, name, description, price_pence, photo_url, active, size_class, weight_grams, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams)";
   const productSelectNoWeight =
     "id, name, description, price_pence, photo_url, active, size_class, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams)";
 
-  const [{ data: productWithWeight, error: productError }, sellerLang] =
+  const [{ data: productWithMeasurements, error: productError }, sellerLang] =
     await Promise.all([
       supabase
         .from("products")
-        .select(productSelectWithWeight)
+        .select(productSelectWithMeasurements)
         .eq("id", productId)
         .eq("business_id", businessId)
         .maybeSingle(),
       getBusinessSellerLanguage(supabase, businessId),
     ]);
 
-  let product = productWithWeight;
+  let product = productWithMeasurements;
   if (productError) {
-    const retry = await supabase
+    const retryWeight = await supabase
       .from("products")
-      .select(productSelectNoWeight)
+      .select(productSelectWithWeight)
       .eq("id", productId)
       .eq("business_id", businessId)
       .maybeSingle();
-    product = retry.data as typeof product;
+    product = retryWeight.data as typeof product;
+    if (retryWeight.error) {
+      const retry = await supabase
+        .from("products")
+        .select(productSelectNoWeight)
+        .eq("id", productId)
+        .eq("business_id", businessId)
+        .maybeSingle();
+      product = retry.data as typeof product;
+    }
   }
 
   if (!product) notFound();
@@ -94,6 +105,21 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
       "number"
         ? (product as { weight_grams: number }).weight_grams
         : null,
+    length_mm:
+      typeof (product as { length_mm?: number | null }).length_mm === "number"
+        ? (product as { length_mm: number }).length_mm
+        : null,
+    width_mm:
+      typeof (product as { width_mm?: number | null }).width_mm === "number"
+        ? (product as { width_mm: number }).width_mm
+        : null,
+    height_mm:
+      typeof (product as { height_mm?: number | null }).height_mm === "number"
+        ? (product as { height_mm: number }).height_mm
+        : null,
+    packing_estimated:
+      (product as { packing_estimated?: boolean | null }).packing_estimated ===
+      true,
     photo_url: (product.photo_url as string | null) ?? null,
     images: images.map((image) => ({
       id: image.id as string,
@@ -146,7 +172,11 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
           Edit product
         </h1>
       </div>
-      <ProductForm businessId={businessId} product={values} />
+      <ProductForm
+        businessId={businessId}
+        product={values}
+        lang={sellerLang ?? "en"}
+      />
       <StockHistorySection
         productId={productId}
         variants={liveVariants.map((variant) => ({

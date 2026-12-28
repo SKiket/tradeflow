@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Package } from "lucide-react";
 
 import { ProductListPhoto } from "@/components/products/product-list-photo";
+import { t } from "@/lib/i18n";
 import { formatPence } from "@/lib/orders/display";
 
 import { ActiveToggle } from "./active-toggle";
@@ -18,6 +19,7 @@ export type ProductListRow = {
   low_stock: boolean;
   updated_at: string;
   photoUrl: string | null;
+  missing_weight: boolean;
 };
 
 function LowStockBadge() {
@@ -28,7 +30,21 @@ function LowStockBadge() {
   );
 }
 
-export function ProductsList({ products }: { products: ProductListRow[] }) {
+function AddWeightBadge({ lang }: { lang: string }) {
+  return (
+    <span className="rounded-full border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-2 py-0.5 text-xs font-medium text-tradeflow-status-warning-text">
+      {t("product.add_weight", lang)}
+    </span>
+  );
+}
+
+export function ProductsList({
+  products,
+  lang = "en",
+}: {
+  products: ProductListRow[];
+  lang?: string;
+}) {
   const router = useRouter();
 
   if (products.length === 0) {
@@ -84,6 +100,7 @@ export function ProductsList({ products }: { products: ProductListRow[] }) {
                 <ProductListPhoto src={product.photoUrl} />
                 <span className="font-medium">{product.name}</span>
                 {product.low_stock ? <LowStockBadge /> : null}
+                {product.missing_weight ? <AddWeightBadge lang={lang} /> : null}
               </span>
               <ActiveToggle productId={product.id} active={product.active} />
             </div>
@@ -136,6 +153,9 @@ export function ProductsList({ products }: { products: ProductListRow[] }) {
                         {product.name}
                       </Link>
                       {product.low_stock ? <LowStockBadge /> : null}
+                      {product.missing_weight ? (
+                        <AddWeightBadge lang={lang} />
+                      ) : null}
                     </div>
                   </div>
                 </td>
