@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/orders/status-badge";
 import { Input } from "@/components/ui/input";
 import {
   collectBadge,
+  collectTimeSuggestedBadge,
   deliveryBadge,
   orderTypeLabel,
 } from "@/lib/orders/collect-badge";
@@ -44,6 +45,8 @@ export type OrderListRow = {
   delivery_method: string | null;
   packed_at?: string | null;
   ready_for_collection_at?: string | null;
+  collect_proposed_text?: string | null;
+  collect_confirmed_at?: string | null;
 };
 
 export type ToPackListRow = {
@@ -93,6 +96,32 @@ function OrderStatusBadge({
         })
       }
     />
+  );
+}
+
+function TimeSuggestedBadge({
+  order,
+  lang,
+}: {
+  order: OrderListRow;
+  lang: PackLang;
+}) {
+  const badge = collectTimeSuggestedBadge({
+    deliveryMethod: order.delivery_method,
+    status: order.status,
+    readyForCollectionAt: order.ready_for_collection_at,
+    proposedText: order.collect_proposed_text,
+    confirmedAt: order.collect_confirmed_at,
+    lang,
+  });
+  if (!badge) return null;
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap ${badge.className}`}
+      data-tf-time-suggested
+    >
+      {badge.label}
+    </span>
   );
 }
 
@@ -417,6 +446,7 @@ export function OrdersTable({
                   <span className="text-sm font-semibold">{order.order_ref}</span>
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     <OrderStatusBadge order={order} lang={lang} />
+                    <TimeSuggestedBadge order={order} lang={lang} />
                     {order.packed_at ? <PackedBadge lang={lang} /> : null}
                     <OrderTypeTag order={order} lang={lang} />
                   </span>
@@ -462,6 +492,7 @@ export function OrdersTable({
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-1.5">
                         <OrderStatusBadge order={order} lang={lang} />
+                        <TimeSuggestedBadge order={order} lang={lang} />
                         {order.packed_at ? <PackedBadge lang={lang} /> : null}
                         <OrderTypeTag order={order} lang={lang} />
                       </span>

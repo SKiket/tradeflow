@@ -51,6 +51,32 @@ export async function resolveSellerNoticeLang(
 }
 
 /**
+ * WhatsApp the seller that a buyer proposed a collection time.
+ * Freeform inside the seller window; otherwise seller_needs_attention.
+ */
+export async function notifySellerOfCollectTime(params: {
+  businessId: string;
+  customerPhoneE164: string;
+  orderRef: string;
+  text: string;
+  supabase: SupabaseClient;
+}): Promise<SellerNotifyResult> {
+  return notifySeller({
+    businessId: params.businessId,
+    text: params.text,
+    supabase: params.supabase,
+    label: "seller collect time",
+    template: {
+      key: "seller_needs_attention",
+      variables: {
+        buyer: params.customerPhoneE164,
+        ref: params.orderRef,
+      },
+    },
+  });
+}
+
+/**
  * WhatsApp the seller about a support question the assistant could not answer.
  */
 export async function notifySellerOfQuestion(params: {

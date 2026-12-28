@@ -49,6 +49,7 @@ import {
 } from "@/lib/i18n/language";
 import { canAcceptOrders } from "@/lib/stripe/billing-gate";
 import { tryHandleBuyerLateCancel } from "@/lib/orders/buyer-cancel-inbound";
+import { tryHandleCollectTimeProposal } from "@/lib/orders/collect-time-inbound";
 import { handleInboundProcessingFailure } from "@/lib/channels/inbound-crash";
 import { cancelPendingReplaysForThread } from "@/lib/channels/pending-replay";
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
@@ -757,6 +758,38 @@ async function processPersistedInbound(
             ? lateCancelError.message
             : String(lateCancelError);
         console.error("[whatsapp] buyer late-cancel failed — falling through", {
+          messageId: result.messageId,
+          error: message,
+        });
+      }
+
+      // Collection time proposal runs after late-cancel. Unrelated messages
+      // and questions without a time fall through to the assistant.
+      try {
+        if (!replyHandled) {
+          const collectTime = await tryHandleCollectTimeProposal({
+            businessId: result.message.businessId,
+            customerId: result.message.customerId,
+            customerPhoneE164: result.message.customerPhone,
+            threadId: result.message.threadId,
+            messageText,
+            supabase,
+          });
+          if (collectTime.handled) {
+            replyHandled = true;
+            replyOutcome = collectTime.outcome;
+            console.info("[whatsapp] collect time proposal handled", {
+              messageId: result.messageId,
+              replyAction: collectTime.outcome.replyAction,
+            });
+          }
+        }
+      } catch (collectTimeError) {
+        const message =
+          collectTimeError instanceof Error
+            ? collectTimeError.message
+            : String(collectTimeError);
+        console.error("[whatsapp] collect time proposal failed — falling through", {
           messageId: result.messageId,
           error: message,
         });

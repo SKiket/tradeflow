@@ -67,6 +67,8 @@ export type PublicTrackingOrder = {
   collectInstructions: string | null;
   /** Collection deadline. Null when unset, not ready, or column missing. */
   collectBy: string | null;
+  /** Confirmed collection time, buyer's words. Null until the seller confirms. */
+  collectAgreedText: string | null;
   deliveryService: string | null;
   estimatedDeliveryFrom: string | null;
   estimatedDeliveryTo: string | null;
@@ -288,7 +290,27 @@ export const fetchPublicTrackingOrder = cache(
     let collectHours: string | null = null;
     let collectInstructions: string | null = null;
     let collectBy: string | null = null;
+    let collectAgreedText: string | null = null;
     if (deliveryMethod === "collect" && readyForCollectionAt) {
+      const agreedLookup = await supabase
+        .from("orders")
+        .select("collect_proposed_text, collect_confirmed_at")
+        .eq("id", orderId)
+        .maybeSingle();
+      if (!agreedLookup.error) {
+        const agreed = agreedLookup.data as {
+          collect_proposed_text?: unknown;
+          collect_confirmed_at?: unknown;
+        } | null;
+        const confirmed =
+          typeof agreed?.collect_confirmed_at === "string" &&
+          agreed.collect_confirmed_at.trim();
+        const text =
+          typeof agreed?.collect_proposed_text === "string"
+            ? agreed.collect_proposed_text.trim()
+            : "";
+        if (confirmed && text) collectAgreedText = text;
+      }
       const collectByLookup = await supabase
         .from("orders")
         .select("collect_by")
@@ -343,6 +365,7 @@ export const fetchPublicTrackingOrder = cache(
       collectHours,
       collectInstructions,
       collectBy,
+      collectAgreedText,
       deliveryService:
         typeof (order as { delivery_service?: unknown }).delivery_service ===
         "string"

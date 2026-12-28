@@ -446,6 +446,14 @@ function TrackingView({
                   })}
                 </p>
               ) : null}
+              {order.collectAgreedText ? (
+                <p
+                  className="text-sm text-[var(--tf-text-primary)]"
+                  data-tf-collect-agreed
+                >
+                  {t("collect.agreed", lang, { text: order.collectAgreedText })}
+                </p>
+              ) : null}
             </div>
           ) : showCollectByDate({
               deliveryMethod: order.deliveryMethod,
@@ -459,6 +467,23 @@ function TrackingView({
               {t("collect.collect_by", lang, {
                 date: formatCollectBy(order.collectBy as string, lang),
               })}
+            </p>
+          ) : null}
+          {order.collectAgreedText &&
+          !showCollectDetailsCard({
+            deliveryMethod: order.deliveryMethod,
+            readyForCollectionAt: order.readyForCollectionAt,
+            details: collectDetailsFromRow({
+              collect_address: order.collectAddress,
+              collect_hours: order.collectHours,
+              collect_instructions: order.collectInstructions,
+            }),
+          }) ? (
+            <p
+              className="mt-3 text-sm text-[var(--tf-text-primary)]"
+              data-tf-collect-agreed
+            >
+              {t("collect.agreed", lang, { text: order.collectAgreedText })}
             </p>
           ) : null}
         </section>

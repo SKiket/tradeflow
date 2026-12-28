@@ -33,7 +33,16 @@ export async function fetchSellerOrdersList(
     ? "id, order_ref, status, total_pence, refunded_amount_pence, created_at, delivery_method, packed_at"
     : "id, order_ref, status, total_pence, created_at, delivery_method, packed_at, customers(phone_e164, name)";
 
-  let result = await load(`ready_for_collection_at, ${base}`);
+  let result = await load(
+    `ready_for_collection_at, collect_proposed_text, collect_confirmed_at, ${base}`,
+  );
+  if (
+    result.error &&
+    (isMissingColumnError(result.error, "collect_proposed_text") ||
+      isMissingColumnError(result.error, "collect_confirmed_at"))
+  ) {
+    result = await load(`ready_for_collection_at, ${base}`);
+  }
   if (
     result.error &&
     isMissingColumnError(result.error, "ready_for_collection_at")

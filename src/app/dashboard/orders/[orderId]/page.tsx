@@ -47,6 +47,7 @@ import { orderTrackingUrl } from "@/lib/storefront/url";
 
 import { requireSeller } from "../../require-seller";
 import { CollectOverdueBanner } from "./collect-overdue-banner";
+import { CollectProposalCard } from "./collect-proposal-card";
 import { OrderActions } from "./order-actions";
 import { PackingCard } from "./packing-card";
 import { ShippingCard, type ShippingParcel } from "./shipping-card";
@@ -200,6 +201,10 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   let readyForCollectionAvailable = false;
   let collectBy: string | null = null;
   let collectByAvailable = false;
+  let collectProposedText: string | null = null;
+  let collectProposedAt: string | null = null;
+  let collectConfirmedAt: string | null = null;
+  let orderThreadId: string | null = null;
   const readyLookup = await supabase
     .from("orders")
     .select("ready_for_collection_at")
@@ -234,6 +239,46 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
     console.error("[orders] collect_by lookup failed", {
       orderId,
       error: collectByLookup.error.message,
+    });
+  }
+  const proposalLookup = await supabase
+    .from("orders")
+    .select(
+      "thread_id, collect_proposed_text, collect_proposed_at, collect_confirmed_at",
+    )
+    .eq("id", orderId)
+    .eq("business_id", businessId)
+    .maybeSingle();
+  if (!proposalLookup.error) {
+    const row = proposalLookup.data as {
+      thread_id?: string | null;
+      collect_proposed_text?: string | null;
+      collect_proposed_at?: string | null;
+      collect_confirmed_at?: string | null;
+    } | null;
+    orderThreadId =
+      typeof row?.thread_id === "string" && row.thread_id.trim()
+        ? row.thread_id
+        : null;
+    collectProposedText =
+      typeof row?.collect_proposed_text === "string" &&
+      row.collect_proposed_text.trim()
+        ? row.collect_proposed_text.trim()
+        : null;
+    collectProposedAt =
+      typeof row?.collect_proposed_at === "string"
+        ? row.collect_proposed_at
+        : null;
+    collectConfirmedAt =
+      typeof row?.collect_confirmed_at === "string"
+        ? row.collect_confirmed_at
+        : null;
+  } else if (
+    !isMissingColumnError(proposalLookup.error.message, "collect_proposed_text")
+  ) {
+    console.error("[orders] collect proposal lookup failed", {
+      orderId,
+      error: proposalLookup.error.message,
     });
   }
   let extraCostPence = 0;
@@ -585,6 +630,20 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
         >
           {sellerCollectToldLine(packLang, collectDetails)}
         </p>
+      ) : null}
+
+      {order.delivery_method === "collect" &&
+      order.status === "PAID" &&
+      readyForCollectionAt &&
+      collectProposedText ? (
+        <CollectProposalCard
+          orderId={order.id as string}
+          threadId={orderThreadId}
+          text={collectProposedText}
+          proposedAt={collectProposedAt}
+          confirmed={Boolean(collectConfirmedAt)}
+          lang={packLang}
+        />
       ) : null}
 
       {order.delivery_method === "collect" &&

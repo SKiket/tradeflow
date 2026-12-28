@@ -135,6 +135,14 @@ export default async function OrdersPage({
           ? String((row as { packed_at: string }).packed_at)
           : null,
       ready_for_collection_at: readyForCollectionAtOf(row),
+      collect_proposed_text:
+        typeof row.collect_proposed_text === "string"
+          ? row.collect_proposed_text
+          : null,
+      collect_confirmed_at:
+        typeof row.collect_confirmed_at === "string"
+          ? row.collect_confirmed_at
+          : null,
     };
   });
 

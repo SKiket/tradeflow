@@ -538,6 +538,46 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Your order {ref} was not collected in time, so it has been cancelled and refunded in full.",
     fr: "Votre commande {ref} n'a pas été retirée à temps, elle a donc été annulée et remboursée en totalité.",
   },
+  "collect.proposal_ack": {
+    en: "Thanks, I've passed your proposed time to the seller. You'll get a confirmation here.",
+    fr: "Merci, j'ai transmis l'horaire proposé au vendeur. Vous recevrez une confirmation ici.",
+  },
+  "collect.proposal_seller": {
+    en: 'Order {ref}: the buyer suggests "{text}". Open it to confirm: {url}',
+    fr: 'Commande {ref} : l\'acheteur propose « {text} ». Ouvrez-la pour confirmer : {url}',
+  },
+  "collect.proposal_suggests": {
+    en: 'Buyer suggests: "{text}"',
+    fr: 'L\'acheteur propose : « {text} »',
+  },
+  "collect.proposal_confirm": {
+    en: "Confirm this time",
+    fr: "Confirmer cet horaire",
+  },
+  "collect.proposal_inbox": {
+    en: "Need a different time? Reply to the buyer in your inbox",
+    fr: "Besoin d'un autre horaire ? Répondez à l'acheteur dans votre boîte de réception",
+  },
+  "collect.proposal_confirmed": {
+    en: "Confirmed: {text}",
+    fr: "Confirmé : {text}",
+  },
+  "collect.proposal_confirmed_buyer": {
+    en: "Confirmed: collection of order {ref} on {text}. See you then!",
+    fr: "Confirmé : retrait de la commande {ref} {text}. À bientôt !",
+  },
+  "collect.proposal_buyer_missed": {
+    en: "Could not message the buyer",
+    fr: "Impossible d'écrire à l'acheteur",
+  },
+  "collect.badge_time_suggested": {
+    en: "Time suggested",
+    fr: "Horaire proposé",
+  },
+  "collect.agreed": {
+    en: "Collection agreed: {text}",
+    fr: "Retrait convenu : {text}",
+  },
   "collect.badge_to_prepare": {
     en: "Paid, to prepare",
     fr: "Payée, à préparer",
