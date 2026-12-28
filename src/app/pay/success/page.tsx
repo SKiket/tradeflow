@@ -6,6 +6,7 @@ import {
   PayTrackLink,
   type PayShopBrand,
 } from "@/components/brand/pay-result";
+import { paidTotalDisplay } from "@/lib/orders/paid-total";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = {
@@ -14,10 +15,6 @@ export const metadata: Metadata = {
 
 interface PaySuccessPageProps {
   searchParams: Promise<{ session_id?: string }>;
-}
-
-function formatPence(pence: number): string {
-  return `£${(pence / 100).toFixed(2)}`;
 }
 
 const DEFAULT_SHOP: PayShopBrand = {
@@ -30,6 +27,8 @@ type OrderRow = {
   order_ref: string;
   status: string;
   total_pence: number;
+  delivery_fee_pence: number | null;
+  delivery_method: string | null;
   businesses:
     | {
         name: string;
@@ -79,7 +78,7 @@ export default async function PaySuccessPage({
   const { data: order } = await supabase
     .from("orders")
     .select(
-      "order_ref, status, total_pence, businesses(name, logo_url, storefront_accent_color)",
+      "order_ref, status, total_pence, delivery_fee_pence, delivery_method, businesses(name, logo_url, storefront_accent_color)",
     )
     .eq("stripe_checkout_session_id", sessionId)
     .maybeSingle();
@@ -101,6 +100,11 @@ export default async function PaySuccessPage({
 
   const row = order as OrderRow;
   const shop = shopFromOrder(row);
+  const paid = paidTotalDisplay({
+    totalPence: row.total_pence,
+    deliveryFeePence: row.delivery_fee_pence,
+    deliveryMethod: row.delivery_method,
+  });
   const isPaid = row.status === "PAID";
   const isPending =
     row.status === "AWAITING_PAYMENT" ||
@@ -117,8 +121,13 @@ export default async function PaySuccessPage({
       <p className="mt-3 text-sm text-[var(--tf-text-primary)]">
         <strong>{row.order_ref}</strong>
         {" — "}
-        {formatPence(row.total_pence)}
+        {paid.paidLabel}
       </p>
+      {paid.deliveryLine ? (
+        <p className="mt-1 text-sm text-[var(--tf-text-secondary)]">
+          {paid.deliveryLine}
+        </p>
+      ) : null}
       {isPaid ? (
         <p className="mt-3 text-sm text-[var(--tf-text-secondary)]">
           Payment received — your order is confirmed. Check WhatsApp for
