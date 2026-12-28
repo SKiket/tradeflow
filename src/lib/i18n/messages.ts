@@ -28,7 +28,7 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
   },
   "draft.last_time_line": {
     en: "By the way, on {day} you were also looking at:\n{items}\nJust tell us if you'd like any of them too.",
-    fr: "Au fait, {day} vous regardiez aussi :\n{items}\nDites-nous si vous en voulez aussi.",
+    fr: "Au fait, {day}, vous regardiez aussi :\n{items}\nDites-nous si vous en voulez aussi.",
   },
   "draft.nudge": {
     en: "Hi, just checking in. Your order is still saved:\n{items}\nGoods: {goods}\nReply when you're ready to carry on, or CANCEL to drop it.",
