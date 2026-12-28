@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { StatusBadge } from "@/components/orders/status-badge";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import { isOpenDisputeStatus } from "@/lib/disputes/constants";
+import { collectBadge } from "@/lib/orders/collect-badge";
 import {
   deliveryMethodLabel,
   deliveryServiceLabel,
@@ -298,7 +299,15 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
           <h1 className="text-2xl font-semibold tracking-tight">
             {order.order_ref as string}
           </h1>
-          <StatusBadge status={order.status as string} />
+          <StatusBadge
+            status={order.status as string}
+            collect={collectBadge({
+              deliveryMethod: order.delivery_method as string | null,
+              status: order.status as string,
+              readyForCollectionAt,
+              lang: packLang,
+            })}
+          />
           {packedAt ? (
             <span
               className="inline-flex items-center rounded-full border border-tradeflow-status-success-border bg-tradeflow-status-success px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-success-text whitespace-nowrap"

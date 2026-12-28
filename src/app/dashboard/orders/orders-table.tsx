@@ -7,6 +7,7 @@ import { ClipboardList } from "lucide-react";
 
 import { StatusBadge } from "@/components/orders/status-badge";
 import { Input } from "@/components/ui/input";
+import { collectBadge } from "@/lib/orders/collect-badge";
 import { formatDispatchByDate } from "@/lib/orders/delivery-estimate";
 import {
   formatDateTime,
@@ -38,6 +39,7 @@ export type OrderListRow = {
   customer_name: string | null;
   delivery_method: string | null;
   packed_at?: string | null;
+  ready_for_collection_at?: string | null;
 };
 
 export type ToPackListRow = {
@@ -59,6 +61,26 @@ function PackedBadge({ lang }: { lang: PackLang }) {
     >
       {packCopy(lang).packed}
     </span>
+  );
+}
+
+function OrderStatusBadge({
+  order,
+  lang,
+}: {
+  order: OrderListRow;
+  lang: PackLang;
+}) {
+  return (
+    <StatusBadge
+      status={order.status}
+      collect={collectBadge({
+        deliveryMethod: order.delivery_method,
+        status: order.status,
+        readyForCollectionAt: order.ready_for_collection_at,
+        lang,
+      })}
+    />
   );
 }
 
@@ -366,10 +388,10 @@ export function OrdersTable({
                 href={`/dashboard/orders/${order.id}`}
                 className="flex w-full flex-col gap-2 rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold">{order.order_ref}</span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <StatusBadge status={order.status} />
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <OrderStatusBadge order={order} lang={lang} />
                     {order.packed_at ? <PackedBadge lang={lang} /> : null}
                     {order.delivery_method === "collect" ? (
                       <span
@@ -421,7 +443,7 @@ export function OrdersTable({
                     </td>
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-1.5">
-                        <StatusBadge status={order.status} />
+                        <OrderStatusBadge order={order} lang={lang} />
                         {order.packed_at ? <PackedBadge lang={lang} /> : null}
                         {order.delivery_method === "collect" ? (
                           <span

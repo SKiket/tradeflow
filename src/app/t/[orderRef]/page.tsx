@@ -3,6 +3,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
+import { Check } from "lucide-react";
 
 import { LegalFooter } from "@/components/brand/legal-footer";
 import { tenantAccentStyle } from "@/lib/brand/accent";
@@ -22,7 +23,13 @@ import {
   collectMilestoneSteps,
   collectStatusLine,
 } from "@/lib/tracking/collect-tracking";
-import { deliveryStatusLine } from "@/lib/tracking/delivery-tracking";
+import {
+  AFTER_DISPATCHED,
+  DELIVERY_MILESTONES,
+  deliveryStatusLine,
+  milestoneStates,
+  type MilestoneState,
+} from "@/lib/tracking/delivery-tracking";
 import { carrierTrackingUrl } from "@/lib/tracking/carrier";
 import {
   carrierTrackingLabel,
@@ -53,64 +60,20 @@ interface TrackingPageProps {
   params: Promise<{ orderRef: string }>;
 }
 
-const AFTER_PAID = new Set([
-  ORDER_STATUS.PAID,
-  ORDER_STATUS.DISPATCHED,
-  ORDER_STATUS.DELIVERED,
-  ORDER_STATUS.RETURN_REQUESTED,
-  ORDER_STATUS.RETURN_APPROVED,
-  ORDER_STATUS.RETURN_DECLINED,
-  ORDER_STATUS.RETURNED,
-  ORDER_STATUS.REFUND_PENDING,
-  ORDER_STATUS.PARTIALLY_REFUNDED,
-  ORDER_STATUS.REFUNDED,
-]);
+const MILESTONE_DOT: Record<MilestoneState, string> = {
+  done: "bg-[var(--copalla-navy)]",
+  current:
+    "bg-[var(--copalla-teal)] ring-4 ring-[color-mix(in_srgb,var(--copalla-teal)_25%,transparent)]",
+  final: "bg-[var(--copalla-mint)]",
+  todo: "bg-[var(--tf-border)]",
+};
 
-const AFTER_DISPATCHED = new Set<string>([
-  ORDER_STATUS.DISPATCHED,
-  ORDER_STATUS.DELIVERED,
-  ORDER_STATUS.RETURN_REQUESTED,
-  ORDER_STATUS.RETURN_APPROVED,
-  ORDER_STATUS.RETURN_DECLINED,
-  ORDER_STATUS.RETURNED,
-  ORDER_STATUS.REFUND_PENDING,
-  ORDER_STATUS.PARTIALLY_REFUNDED,
-  ORDER_STATUS.REFUNDED,
-]);
-
-const AFTER_DELIVERED = new Set<string>([
-  ORDER_STATUS.DELIVERED,
-  ORDER_STATUS.RETURN_REQUESTED,
-  ORDER_STATUS.RETURN_APPROVED,
-  ORDER_STATUS.RETURN_DECLINED,
-  ORDER_STATUS.RETURNED,
-]);
-
-const DELIVERY_MILESTONES: Array<{
-  label: string;
-  reached: ReadonlySet<string>;
-}> = [
-  {
-    label: "Order placed",
-    reached: new Set([
-      ORDER_STATUS.PENDING_CONFIRMATION,
-      ORDER_STATUS.AWAITING_PAYMENT,
-      ...AFTER_PAID,
-    ]),
-  },
-  {
-    label: "Paid",
-    reached: AFTER_PAID,
-  },
-  {
-    label: "Dispatched",
-    reached: AFTER_DISPATCHED,
-  },
-  {
-    label: "Delivered",
-    reached: AFTER_DELIVERED,
-  },
-];
+const MILESTONE_HINT: Record<MilestoneState, string> = {
+  done: "done",
+  current: "current",
+  final: "done",
+  todo: "to do",
+};
 
 export async function generateMetadata({
   params,
@@ -186,11 +149,16 @@ function TrackingView({
         order.readyForCollectionAt,
       )
     : null;
-  const milestones = collectSteps ?? DELIVERY_MILESTONES;
+  const milestones =
+    collectSteps ??
+    DELIVERY_MILESTONES.map((step) => ({
+      label: step.label,
+      done: step.reached.has(order.status),
+    }));
+  const stepStates = milestoneStates(milestones.map((step) => step.done));
   const statusLine = isCollect
     ? collectStatusLine(lang, order.status, order.readyForCollectionAt)
     : deliveryStatusLine(lang, order.status);
-  const collectedLabel = t("tracking.collected", lang);
 
   return (
     <div
@@ -353,29 +321,34 @@ function TrackingView({
             : "mt-8 grid grid-cols-4 gap-2"
         }
       >
-        {milestones.map((step) => {
-          const done =
-            "done" in step ? step.done : step.reached.has(order.status);
-          const isCollectedStep =
-            step.label === "Delivered" || step.label === collectedLabel;
-          const dotClass = !done
-            ? "bg-[var(--tf-border)]"
-            : isCollectedStep
-              ? "bg-[var(--copalla-mint)]"
-              : "bg-[var(--copalla-navy)]";
+        {milestones.map((step, index) => {
+          const state = stepStates[index] ?? "todo";
           return (
-            <li key={step.label} className="text-center">
+            <li
+              key={step.label}
+              className="text-center"
+              aria-current={state === "current" ? "step" : undefined}
+            >
               <span
-                className={`mx-auto block size-5 rounded-full ${dotClass}`}
-              />
+                aria-hidden
+                className={`mx-auto flex size-5 items-center justify-center rounded-full ${MILESTONE_DOT[state]}`}
+              >
+                {state === "done" || state === "final" ? (
+                  <Check
+                    className="size-3 text-[var(--copalla-white)]"
+                    strokeWidth={3}
+                  />
+                ) : null}
+              </span>
               <p
                 className={`mt-2 text-xs leading-4 sm:text-sm ${
-                  done
+                  state !== "todo"
                     ? "font-medium text-[var(--tf-text-primary)]"
                     : "text-[var(--tf-text-muted)]"
                 }`}
               >
                 {step.label}
+                <span className="sr-only">{` (${MILESTONE_HINT[state]})`}</span>
               </p>
             </li>
           );

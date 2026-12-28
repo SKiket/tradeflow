@@ -454,6 +454,18 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Good news, your order {orderRef} is ready to collect. Reply here to arrange a time.",
     fr: "Bonne nouvelle, votre commande {orderRef} est prête à retirer. Répondez ici pour convenir d'un horaire.",
   },
+  "collect.badge_to_prepare": {
+    en: "Paid, to prepare",
+    fr: "Payée, à préparer",
+  },
+  "collect.badge_ready": {
+    en: "Ready for collection",
+    fr: "Prête pour le retrait",
+  },
+  "collect.badge_collected": {
+    en: "Collected",
+    fr: "Retirée",
+  },
   "tracking.ready_to_collect": {
     en: "Ready to collect",
     fr: "Prête à retirer",

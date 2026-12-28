@@ -3,8 +3,11 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { summarizeCustomerLifetime } from "@/lib/customers/lifetime";
-import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { formatDateTime, formatPence } from "@/lib/orders/display";
+import {
+  fetchSellerOrdersList,
+  readyForCollectionAtOf,
+} from "@/lib/orders/orders-list";
 
 import { OrdersTable, type OrderListRow } from "../../orders/orders-table";
 import { requireSeller } from "../../require-seller";
@@ -32,19 +35,10 @@ export default async function CustomerDetailPage({
 
   const isErased = Boolean(customer.deleted_at);
 
-  const { rows: orderRows, error: ordersError } = await fetchAllRows<
-    Record<string, unknown>
-  >((from, to) =>
-    supabase
-      .from("orders")
-      .select(
-        "id, order_ref, status, total_pence, refunded_amount_pence, created_at, delivery_method",
-      )
-      .eq("customer_id", customerId)
-      .eq("business_id", businessId)
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .range(from, to),
+  const { rows: orderRows, error: ordersError } = await fetchSellerOrdersList(
+    supabase,
+    businessId,
+    customerId,
   );
 
   const lifetime = summarizeCustomerLifetime(
@@ -65,6 +59,7 @@ export default async function CustomerDetailPage({
     customer_phone: customer.phone_e164 as string,
     customer_name: (customer.name as string | null) ?? null,
     delivery_method: (row.delivery_method as string | null) ?? null,
+    ready_for_collection_at: readyForCollectionAtOf(row),
   }));
 
   return (
