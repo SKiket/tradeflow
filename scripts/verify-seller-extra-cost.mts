@@ -2,7 +2,8 @@
  * Seller extra label cost for a bigger package above the allowance.
  * Throwaway ZZ-TEST-XTRACOST-* only. Never touches herbal-tisane-shop.
  * Stripe TEST and Shippo TEST only. Starts its own `next start` with TWILIO_DRY_RUN.
- * Stripe transfer calls are stubbed: a throwaway shop has no connected account.
+ * Creates a throwaway Stripe TEST connected account and real test transfers.
+ * Only the forced reversal failure is stubbed.
  * Run `npm run build` first.
  *
  *   npx --yes tsx scripts/verify-seller-extra-cost.mts
@@ -13,12 +14,14 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import Stripe from "stripe";
 
 import { buyLabelsForOrder } from "../src/lib/orders/buy-labels.ts";
 import { buyOrderLabels, mapShippoRate, type BuyOrderLabelsDeps } from "../src/lib/orders/buy-order-labels.ts";
 import { labelCopy } from "../src/lib/orders/label-copy.ts";
 import { quoteParcelRates } from "../src/lib/orders/parcel-rates.ts";
-import { extraPence } from "../src/lib/orders/seller-extra-cost.ts";
+import { findPaymentIntentTransferId } from "../src/lib/orders/refund-order.ts";
+import { extraPence, recoverSellerExtraLabelCost } from "../src/lib/orders/seller-extra-cost.ts";
 import { refundSellerReversalPence } from "../src/lib/orders/seller-payout.ts";
 import { chooseRate, poundsToPence } from "../src/lib/shipping/courier-rule.ts";
 import {
@@ -146,32 +149,22 @@ function inflated(cheapestPence: number) {
   return deps;
 }
 
-function stripeStub(opts: { amount: number; fail?: boolean }) {
-  const reversals: Array<{ key: string; amount: number }> = [];
+function sentryStub() {
   const sentry: unknown[] = [];
-  let reversed = 0;
   const deps: BuyOrderLabelsDeps = {
-    findTransferId: async () => "tr_test_stub",
-    retrieveTransfer: async () => ({ amount: opts.amount, amount_reversed: reversed }),
-    createReversal: async (_id, amount, key) => {
-      if (opts.fail) throw new Error("stub reversal failed");
-      const existing = reversals.find((row) => row.key === key);
-      if (existing) return { amount: existing.amount };
-      reversals.push({ key, amount });
-      reversed += amount;
-      return { amount };
-    },
     captureMessage: ((message: string, context: unknown) => {
       sentry.push({ message, context });
       return "stub";
     }) as BuyOrderLabelsDeps["captureMessage"],
   };
-  return { deps, reversals, sentry };
+  return { deps, sentry };
 }
 
 async function main() {
   let userId = "";
   let businessId = "";
+  let accountId = "";
+  const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: "2026-06-24.dahlia" });
   const server = spawn(
     process.execPath,
     [resolve(root, "node_modules/next/dist/bin/next"), "start", "-p", String(PORT)],
@@ -244,9 +237,63 @@ async function main() {
       weight_grams: 500,
     });
 
+    const account = await stripe.accounts.create({
+      type: "custom",
+      country: "GB",
+      email: `${slug}@example.com`,
+      business_type: "individual",
+      capabilities: { transfers: { requested: true } },
+      business_profile: { mcc: "5734", product_description: "Jelillow test seller", url: "https://jelillow.com" },
+      individual: {
+        first_name: "Test",
+        last_name: "Seller",
+        email: `${slug}@example.com`,
+        phone: "+447700904001",
+        dob: { day: 1, month: 1, year: 1990 },
+        address: { line1: "10 Downing Street", city: "London", postal_code: "SW1A 2AA", country: "GB" },
+      },
+      external_account: {
+        object: "bank_account",
+        country: "GB",
+        currency: "gbp",
+        account_holder_name: "Test Seller",
+        account_holder_type: "individual",
+        routing_number: "108800",
+        account_number: "00012345",
+      },
+      tos_acceptance: { date: Math.floor(Date.now() / 1000), ip: "127.0.0.1" },
+    });
+    accountId = account.id;
+    let transfers = account.capabilities?.transfers;
+    for (let i = 0; i < 20 && transfers !== "active"; i += 1) {
+      await new Promise((r) => setTimeout(r, 1500));
+      transfers = (await stripe.accounts.retrieve(accountId)).capabilities?.transfers;
+    }
+    if (transfers !== "active") throw new Error(`connected account transfers ${transfers}`);
+    console.log(`stripe test account ${accountId}`);
+
+    const paidTransfer = async (amount: number) => {
+      const pi = await stripe.paymentIntents.create({
+        amount: Math.max(amount + 500, 2000),
+        currency: "gbp",
+        payment_method: "pm_card_visa",
+        confirm: true,
+        automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+        transfer_data: { destination: accountId, amount },
+      });
+      if (pi.status !== "succeeded") throw new Error(`payment intent ${pi.status}`);
+      return pi.id;
+    };
+    const reversalsOf = async (paymentIntentId: string) => {
+      const transferId = await findPaymentIntentTransferId(stripe, paymentIntentId);
+      if (!transferId) throw new Error("no transfer on payment intent");
+      const listed = await stripe.transfers.listReversals(transferId, { limit: 10 });
+      return listed.data;
+    };
+
     const planned = { size: "small", weightGrams: 500, units: 1 };
     const bigger = { size: "medium", weightGrams: 500 };
-    const order = async (opts: { transfer: number | null; packed?: unknown }) => {
+    const order = async (opts: { transfer: number | null; packed?: unknown; paymentIntentId?: string }) => {
       const id = await insert("orders", {
         business_id: businessId,
         customer_id: customerId,
@@ -263,7 +310,7 @@ async function main() {
         packed_at: new Date().toISOString(),
         packed_parcels: opts.packed ?? [bigger],
         seller_transfer_pence: opts.transfer,
-        stripe_payment_intent_id: "pi_test_xtracost",
+        stripe_payment_intent_id: opts.paymentIntentId ?? null,
         shipping_address: { line1: "10 Downing Street", city: "London", postcode: "SW1A 2AA", country: "GB" },
       });
       await insert("order_items", {
@@ -290,8 +337,9 @@ async function main() {
       skip("f", "needs seller extra columns");
     } else {
       await withCap("b", async () => {
-        const id = await order({ transfer: 1200 });
-        const deps = inflated(585);
+        const paymentIntentId = await paidTransfer(1200);
+        const id = await order({ transfer: 1200, paymentIntentId });
+        const deps = { ...inflated(585), ...sentryStub().deps };
         const { over, extra } = await overChoice(id, deps);
         check("b", "quote shows the extra", over.extraPence === extra && extra > 0, `${over.extraPence}`);
         const none = await buyLabelsForOrder({
@@ -312,7 +360,7 @@ async function main() {
           supabase: seller, orderId: id, lang: "en",
           rateChoices: [{ parcelIndex: 0, rateObjectId: over.objectId }],
           confirmExtraPence: extra,
-          deps: { ...deps, ...stripeStub({ amount: 1200 }).deps },
+          deps,
         });
         check("b", "right confirmation accepted", ok.ok && (await readOrder(id, true)).status === "DISPATCHED", String(ok.message ?? ""));
       });
@@ -335,10 +383,9 @@ async function main() {
 
     if (columnsReady) {
       await withCap("d", async () => {
-        const id = await order({ transfer: 1200 });
-        const shippo = inflated(585);
-        const stripe = stripeStub({ amount: 1200 });
-        const deps = { ...shippo, ...stripe.deps };
+        const paymentIntentId = await paidTransfer(1200);
+        const id = await order({ transfer: 1200, paymentIntentId });
+        const deps = { ...inflated(585), ...sentryStub().deps };
         const { over, extra } = await overChoice(id, deps);
         const first = await buyLabelsForOrder({
           supabase: seller, orderId: id, lang: "en",
@@ -347,18 +394,38 @@ async function main() {
           deps,
         });
         const row = await readOrder(id, true);
+        const reversals = await reversalsOf(paymentIntentId);
         check("d", "purchase succeeds with confirmation", first.ok && row.status === "DISPATCHED", String(first.message ?? ""));
-        check("d", "reversal created once", stripe.reversals.length === 1 && stripe.reversals[0]!.key === `label-extra:${id}` && stripe.reversals[0]!.amount === extra);
+        check("d", "reversal created once", reversals.length === 1 && reversals[0]!.amount === extra, `count=${reversals.length}`);
         check("d", "columns recorded", row.seller_extra_label_cost_pence === extra && row.seller_extra_recovered_pence === extra && row.seller_extra_recovery_error == null, JSON.stringify(row));
-        const again = await buyOrderLabels({ supabase: seller, orderId: id, rateChoices: [{ parcelIndex: 0, rateObjectId: over.objectId }], confirmExtraPence: extra, absorbPlannedOverspend: true, deps });
-        check("d", "retry creates no second reversal", again.ok && stripe.reversals.length === 1);
+        const again = await buyOrderLabels({ supabase: seller, orderId: id, absorbPlannedOverspend: true, deps });
+        await recoverSellerExtraLabelCost({ orderId: id, extraPence: extra, deps });
+        const transferId = await findPaymentIntentTransferId(stripe, paymentIntentId);
+        const { data: refRow } = await admin.from("orders").select("order_ref").eq("id", id).single();
+        const replay = await stripe.transfers.createReversal(
+          transferId!,
+          {
+            amount: extra,
+            metadata: {
+              order_id: id,
+              order_ref: String(refRow?.order_ref ?? ""),
+              purpose: "seller_label_extra",
+            },
+          },
+          { idempotencyKey: `label-extra:${id}` },
+        );
+        check(
+          "d",
+          "retry creates no second reversal",
+          again.ok && replay.amount === extra && (await reversalsOf(paymentIntentId)).length === 1,
+        );
       });
 
       await withCap("e", async () => {
-        const id = await order({ transfer: 1200 });
-        const shippo = inflated(585);
-        const stripe = stripeStub({ amount: 40 });
-        const deps = { ...shippo, ...stripe.deps };
+        const paymentIntentId = await paidTransfer(40);
+        const id = await order({ transfer: 40, paymentIntentId });
+        const watch = sentryStub();
+        const deps = { ...inflated(585), ...watch.deps };
         const { over, extra } = await overChoice(id, deps);
         const bought = await buyLabelsForOrder({
           supabase: seller, orderId: id, lang: "en",
@@ -370,14 +437,21 @@ async function main() {
         check("e", "partial recovery recorded", bought.ok && row.seller_extra_label_cost_pence === extra && row.seller_extra_recovered_pence === 40 && row.seller_extra_recovered_pence < extra, JSON.stringify(row));
         check("e", "error text set", typeof row.seller_extra_recovery_error === "string" && row.seller_extra_recovery_error.length > 0);
         check("e", "labels and dispatch stay", row.status === "DISPATCHED" && (await shipmentCount(id)) === 1);
-        check("e", "Sentry called for partial recovery", stripe.sentry.length === 1);
+        check("e", "Sentry called for partial recovery", watch.sentry.length === 1);
+        check("e", "partial reversal is on the transfer", (await reversalsOf(paymentIntentId)).some((row) => row.amount === 40));
       });
 
       await withCap("f", async () => {
-        const id = await order({ transfer: 1200 });
-        const shippo = inflated(585);
-        const stripe = stripeStub({ amount: 1200, fail: true });
-        const deps = { ...shippo, ...stripe.deps };
+        const paymentIntentId = await paidTransfer(1200);
+        const id = await order({ transfer: 1200, paymentIntentId });
+        const watch = sentryStub();
+        const deps = {
+          ...inflated(585),
+          ...watch.deps,
+          createReversal: async () => {
+            throw new Error("stub reversal failed");
+          },
+        };
         const { over, extra } = await overChoice(id, deps);
         const bought = await buyLabelsForOrder({
           supabase: seller, orderId: id, lang: "en",
@@ -388,7 +462,8 @@ async function main() {
         const row = await readOrder(id, true);
         check("f", "labels and dispatch stay after reversal failure", bought.ok && row.status === "DISPATCHED" && (await shipmentCount(id)) === 1, String(bought.message ?? ""));
         check("f", "recovered stays 0 and error set", row.seller_extra_label_cost_pence === extra && row.seller_extra_recovered_pence === 0 && Boolean(row.seller_extra_recovery_error));
-        check("f", "Sentry called", stripe.sentry.length === 1);
+        check("f", "Sentry called", watch.sentry.length === 1);
+        check("f", "failed reversal left the transfer untouched", (await reversalsOf(paymentIntentId)).length === 0);
       });
     }
 
@@ -462,6 +537,9 @@ async function main() {
     check("setup", "crashed", false, (err as Error)?.message ?? String(err));
   } finally {
     server.kill();
+    if (accountId) {
+      await stripe.accounts.del(accountId).catch((err) => console.error(`cleanup account: ${(err as Error).message}`));
+    }
     if (businessId) {
       for (const table of ["order_shipments", "order_status_history", "order_items", "orders", "pending_replays", "messages", "customers", "product_variants", "products"]) {
         const { error } = await admin.from(table).delete().eq("business_id", businessId);
