@@ -16,6 +16,7 @@ import {
   formatCollectBy,
   showCollectByDate,
 } from "@/lib/orders/collect-window";
+import { isCollectByPassed } from "@/lib/orders/collection-reminders";
 import {
   deliveryMethodLabel,
   deliveryServiceLabel,
@@ -45,6 +46,7 @@ import {
 import { orderTrackingUrl } from "@/lib/storefront/url";
 
 import { requireSeller } from "../../require-seller";
+import { CollectOverdueBanner } from "./collect-overdue-banner";
 import { OrderActions } from "./order-actions";
 import { PackingCard } from "./packing-card";
 import { ShippingCard, type ShippingParcel } from "./shipping-card";
@@ -583,6 +585,19 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
         >
           {sellerCollectToldLine(packLang, collectDetails)}
         </p>
+      ) : null}
+
+      {order.delivery_method === "collect" &&
+      order.status === "PAID" &&
+      readyForCollectionAt &&
+      collectBy &&
+      isCollectByPassed(collectBy) ? (
+        <CollectOverdueBanner
+          orderId={order.id as string}
+          collectBy={collectBy}
+          amountPence={order.total_pence as number}
+          lang={packLang}
+        />
       ) : null}
 
       <OrderActions

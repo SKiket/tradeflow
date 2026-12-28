@@ -514,6 +514,30 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Confirm extend by 7 days",
     fr: "Confirmer la prolongation de 7 jours",
   },
+  "collect.reminder": {
+    en: "Reminder: your order {ref} is ready to collect until {date}. Reply here to arrange a time.",
+    fr: "Rappel : votre commande {ref} est prête à retirer jusqu'au {date}. Répondez ici pour convenir d'un horaire.",
+  },
+  "collect.overdue_seller": {
+    en: "Order {ref} was not collected by {date}. Open it in your dashboard to extend, cancel or refund: {url}",
+    fr: "La commande {ref} n'a pas été retirée avant le {date}. Ouvrez-la dans votre tableau de bord pour prolonger, annuler ou rembourser : {url}",
+  },
+  "collect.not_collected_by": {
+    en: "Not collected by {date}",
+    fr: "Non retirée avant le {date}",
+  },
+  "collect.cancel_refund": {
+    en: "Cancel and refund",
+    fr: "Annuler et rembourser",
+  },
+  "collect.cancel_confirm": {
+    en: "Refund {amount} in full and return the items to stock?",
+    fr: "Rembourser {amount} en totalité et remettre les articles en stock ?",
+  },
+  "collect.cancelled_uncollected": {
+    en: "Your order {ref} was not collected in time, so it has been cancelled and refunded in full.",
+    fr: "Votre commande {ref} n'a pas été retirée à temps, elle a donc été annulée et remboursée en totalité.",
+  },
   "collect.badge_to_prepare": {
     en: "Paid, to prepare",
     fr: "Payée, à préparer",

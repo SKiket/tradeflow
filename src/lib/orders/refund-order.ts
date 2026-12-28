@@ -383,16 +383,22 @@ export async function processRefundUpdated(
       .eq("stripe_refund_id", refund.id);
 
     const revertTo = ledger.prior_order_status;
+    const revertFrom =
+      order.status === ORDER_STATUS.CANCELLED &&
+      typeof ledger.reason === "string" &&
+      ledger.reason.startsWith("collection_uncollected")
+        ? ORDER_STATUS.CANCELLED
+        : ORDER_STATUS.REFUND_PENDING;
     await supabase
       .from("orders")
       .update({ status: revertTo })
       .eq("id", order.id)
-      .eq("status", ORDER_STATUS.REFUND_PENDING);
+      .eq("status", revertFrom);
 
     await supabase.from("order_status_history").insert({
       order_id: order.id,
       business_id: order.business_id,
-      from_status: ORDER_STATUS.REFUND_PENDING,
+      from_status: revertFrom,
       to_status: revertTo,
     });
 
@@ -410,10 +416,13 @@ export async function processRefundUpdated(
     const newRefunded =
       (orderRow.refunded_amount_pence ?? 0) + ledger.amount_pence;
     // Full refund includes delivery_fee_pence (not part of total_pence / fee base).
+    const fullyRefunded = newRefunded >= buyerPaidTotalPence(orderRow);
     const finalStatus =
-      newRefunded >= buyerPaidTotalPence(orderRow)
-        ? ORDER_STATUS.REFUNDED
-        : ORDER_STATUS.PARTIALLY_REFUNDED;
+      orderRow.status === ORDER_STATUS.CANCELLED && fullyRefunded
+        ? ORDER_STATUS.CANCELLED
+        : fullyRefunded
+          ? ORDER_STATUS.REFUNDED
+          : ORDER_STATUS.PARTIALLY_REFUNDED;
 
     await supabase
       .from("order_refunds")
@@ -431,7 +440,10 @@ export async function processRefundUpdated(
     await supabase.from("order_status_history").insert({
       order_id: orderRow.id,
       business_id: orderRow.business_id,
-      from_status: ORDER_STATUS.REFUND_PENDING,
+      from_status:
+        orderRow.status === ORDER_STATUS.CANCELLED
+          ? ORDER_STATUS.CANCELLED
+          : ORDER_STATUS.REFUND_PENDING,
       to_status: finalStatus,
     });
 
@@ -439,7 +451,7 @@ export async function processRefundUpdated(
       order: orderRow,
       amountPence: ledger.amount_pence,
       reason: ledger.reason,
-      isFullRefund: finalStatus === ORDER_STATUS.REFUNDED,
+      isFullRefund: fullyRefunded,
     });
 
     return {

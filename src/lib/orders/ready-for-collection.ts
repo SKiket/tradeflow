@@ -119,9 +119,14 @@ export async function extendOrderCollectBy(
   }
 
   const next = extendCollectBy(collectByOrNull(order.collect_by)).toISOString();
-  const { data: updated, error: updateError } = await supabase
+  const extendUpdate: Record<string, string | null> = {
+    collect_by: next,
+    collect_reminder_sent_at: null,
+    collect_overdue_notified_at: null,
+  };
+  let { data: updated, error: updateError } = await supabase
     .from("orders")
-    .update({ collect_by: next })
+    .update(extendUpdate)
     .eq("id", orderId)
     .eq("business_id", businessId)
     .eq("status", ORDER_STATUS.PAID)
@@ -129,6 +134,25 @@ export async function extendOrderCollectBy(
     .not("ready_for_collection_at", "is", null)
     .select("id, collect_by")
     .maybeSingle();
+
+  if (
+    updateError &&
+    (isMissingColumnError(updateError.message, "collect_reminder_sent_at") ||
+      isMissingColumnError(updateError.message, "collect_overdue_notified_at"))
+  ) {
+    const fallback = await supabase
+      .from("orders")
+      .update({ collect_by: next })
+      .eq("id", orderId)
+      .eq("business_id", businessId)
+      .eq("status", ORDER_STATUS.PAID)
+      .eq("delivery_method", COLLECT_METHOD)
+      .not("ready_for_collection_at", "is", null)
+      .select("id, collect_by")
+      .maybeSingle();
+    updated = fallback.data;
+    updateError = fallback.error;
+  }
 
   if (updateError) {
     if (isMissingColumnError(updateError.message, "collect_by")) {

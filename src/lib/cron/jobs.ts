@@ -63,6 +63,12 @@ export const CRON_JOBS = {
     intervalMs: 60 * 60 * 1000,
     schedule: "10 * * * *",
   },
+  "collection-reminders": {
+    path: "/api/cron/collection-reminders",
+    // hourly at :15
+    intervalMs: 60 * 60 * 1000,
+    schedule: "15 * * * *",
+  },
 } as const;
 
 export type CronJobName = keyof typeof CRON_JOBS;

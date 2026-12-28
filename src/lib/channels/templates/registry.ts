@@ -35,7 +35,9 @@ export type TemplateKey =
   | "seller_autocancel_warning"
   | "order_late_auto_cancelled"
   | "order_ready_for_collection"
-  | "seller_new_order_alert";
+  | "seller_new_order_alert"
+  | "order_collection_reminder"
+  | "seller_collection_overdue";
 
 export interface TemplateVariableDef {
   /** Logical name used by callers (mapped to {{n}} by position). */
@@ -415,6 +417,34 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "New paid {{2}} order {{1}} for {{3}}. Open it in your Jelillow dashboard to review and prepare it: {{4}} Thank you.",
       fr: "Nouvelle commande payée ({{2}}) {{1}} pour {{3}}. Ouvrez-la dans votre tableau de bord Jelillow pour la consulter et la préparer : {{4}} Merci.",
+    },
+  },
+  {
+    key: "order_collection_reminder",
+    category: "utility",
+    variables: [
+      { name: "ref", sample: "TF-ABC123" },
+      { name: "date", sample: "Saturday 3 January" },
+    ],
+    bodies: {
+      en: "Reminder: your order {{1}} is ready to collect until {{2}}. Reply here to arrange a time. Thank you.",
+      fr: "Rappel : votre commande {{1}} est prête à retirer jusqu'au {{2}}. Répondez ici pour convenir d'un horaire. Merci.",
+    },
+  },
+  {
+    key: "seller_collection_overdue",
+    category: "utility",
+    variables: [
+      { name: "ref", sample: "TF-ABC123" },
+      { name: "date", sample: "Saturday 3 January" },
+      {
+        name: "url",
+        sample: "https://jelillow.com/dashboard/orders/abc123",
+      },
+    ],
+    bodies: {
+      en: "Order {{1}} was not collected by {{2}}. Open it in your Jelillow dashboard to extend, cancel or refund: {{3}} Thank you.",
+      fr: "La commande {{1}} n'a pas été retirée avant le {{2}}. Ouvrez-la dans votre tableau de bord Jelillow pour prolonger, annuler ou rembourser : {{3}} Merci.",
     },
   },
 ] as const;
