@@ -5,11 +5,17 @@ import { ArrowLeft } from "lucide-react";
 import { StatusBadge } from "@/components/orders/status-badge";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import { isOpenDisputeStatus } from "@/lib/disputes/constants";
+import { t } from "@/lib/i18n";
 import { collectBadge, deliveryBadge } from "@/lib/orders/collect-badge";
 import {
   collectDetailsFromRow,
   sellerCollectToldLine,
 } from "@/lib/orders/collect-details";
+import {
+  collectByOrNull,
+  formatCollectBy,
+  showCollectByDate,
+} from "@/lib/orders/collect-window";
 import {
   deliveryMethodLabel,
   deliveryServiceLabel,
@@ -190,6 +196,8 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   const packLabels = packCopy(packLang);
   let readyForCollectionAt: string | null = null;
   let readyForCollectionAvailable = false;
+  let collectBy: string | null = null;
+  let collectByAvailable = false;
   const readyLookup = await supabase
     .from("orders")
     .select("ready_for_collection_at")
@@ -207,6 +215,23 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
     console.error("[orders] ready_for_collection_at lookup failed", {
       orderId,
       error: readyLookup.error.message,
+    });
+  }
+  const collectByLookup = await supabase
+    .from("orders")
+    .select("collect_by")
+    .eq("id", orderId)
+    .eq("business_id", businessId)
+    .maybeSingle();
+  if (!collectByLookup.error) {
+    collectByAvailable = true;
+    collectBy = collectByOrNull(
+      (collectByLookup.data as { collect_by?: unknown } | null)?.collect_by,
+    );
+  } else if (!isMissingColumnError(collectByLookup.error.message, "collect_by")) {
+    console.error("[orders] collect_by lookup failed", {
+      orderId,
+      error: collectByLookup.error.message,
     });
   }
   let extraCostPence = 0;
@@ -350,6 +375,20 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
               })
             }
           />
+          {showCollectByDate({
+            deliveryMethod: order.delivery_method as string | null,
+            readyForCollectionAt,
+            collectBy,
+          }) ? (
+            <span
+              className="text-sm text-[var(--tf-text-secondary)]"
+              data-tf-collect-by
+            >
+              {t("collect.collect_by", packLang, {
+                date: formatCollectBy(collectBy as string, packLang),
+              })}
+            </span>
+          ) : null}
           {packedAt ? (
             <span
               className="inline-flex items-center rounded-full border border-tradeflow-status-success-border bg-tradeflow-status-success px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-success-text whitespace-nowrap"
@@ -562,6 +601,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
         deliveredAt={(order.delivered_at as string | null) ?? null}
         readyForCollectionAt={readyForCollectionAt}
         readyForCollectionAvailable={readyForCollectionAvailable}
+        collectByAvailable={collectByAvailable}
         lang={packLang}
         hasTrackedInventory={hasTrackedInventory}
         restockCopy={{

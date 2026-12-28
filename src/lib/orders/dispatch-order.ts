@@ -11,7 +11,10 @@ import {
   collectDetailsFromRow,
   collectReadyMessage,
 } from "@/lib/orders/collect-details";
-import { canShowReadyForCollectionButton } from "@/lib/orders/ready-for-collection";
+import {
+  canShowReadyForCollectionButton,
+  collectByIsoForReady,
+} from "@/lib/orders/ready-for-collection";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { orderTrackingUrl } from "@/lib/storefront/url";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -753,7 +756,9 @@ export async function markReadyForCollection(
   const details = detailsLookup.error
     ? collectDetailsFromRow(null)
     : collectDetailsFromRow(detailsLookup.data);
-  const message = collectReadyMessage(lang, row.order_ref, details);
+  const readyAt = new Date().toISOString();
+  const collectBy = collectByIsoForReady(readyAt);
+  const message = collectReadyMessage(lang, row.order_ref, details, collectBy);
 
   let outboundMessageId = "";
   try {
@@ -771,16 +776,33 @@ export async function markReadyForCollection(
     throw new Error(messageText);
   }
 
-  const readyAt = new Date().toISOString();
-  const { data: updated, error: updateError } = await supabase
+  const readyUpdate = {
+    ready_for_collection_at: readyAt,
+    collect_by: collectBy,
+  };
+  let { data: updated, error: updateError } = await supabase
     .from("orders")
-    .update({ ready_for_collection_at: readyAt })
+    .update(readyUpdate)
     .eq("id", orderId)
     .eq("status", ORDER_STATUS.PAID)
     .eq("delivery_method", COLLECT_METHOD)
     .is("ready_for_collection_at", null)
     .select("id, ready_for_collection_at")
     .maybeSingle();
+
+  if (updateError && isMissingColumnError(updateError.message, "collect_by")) {
+    const fallback = await supabase
+      .from("orders")
+      .update({ ready_for_collection_at: readyAt })
+      .eq("id", orderId)
+      .eq("status", ORDER_STATUS.PAID)
+      .eq("delivery_method", COLLECT_METHOD)
+      .is("ready_for_collection_at", null)
+      .select("id, ready_for_collection_at")
+      .maybeSingle();
+    updated = fallback.data;
+    updateError = fallback.error;
+  }
 
   if (updateError) {
     if (isMissingColumnError(updateError.message, "ready_for_collection_at")) {

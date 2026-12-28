@@ -498,6 +498,22 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Collection details",
     fr: "Détails du retrait",
   },
+  "collect.please_collect_by": {
+    en: "Please collect by {date}.",
+    fr: "Merci de retirer avant le {date}.",
+  },
+  "collect.collect_by": {
+    en: "Collect by {date}",
+    fr: "À retirer avant le {date}",
+  },
+  "collect.extend": {
+    en: "Extend by 7 days",
+    fr: "Prolonger de 7 jours",
+  },
+  "collect.extend_confirm": {
+    en: "Confirm extend by 7 days",
+    fr: "Confirmer la prolongation de 7 jours",
+  },
   "collect.badge_to_prepare": {
     en: "Paid, to prepare",
     fr: "Payée, à préparer",

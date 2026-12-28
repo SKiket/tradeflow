@@ -1,4 +1,5 @@
 import { t } from "@/lib/i18n";
+import { collectByOrNull, formatCollectBy } from "@/lib/orders/collect-window";
 
 export const COLLECT_DETAIL_MAX = 300;
 
@@ -43,6 +44,7 @@ export function collectReadyMessage(
   lang: string | null | undefined,
   orderRef: string,
   details: CollectDetails,
+  collectBy?: string | null,
 ): string {
   const lines = [
     t("collect.ready_intro", lang, { orderRef }),
@@ -55,6 +57,14 @@ export function collectReadyMessage(
   }
   if (details.instructions) {
     lines.push(details.instructions);
+  }
+  const collectByIso = collectByOrNull(collectBy);
+  if (collectByIso) {
+    lines.push(
+      t("collect.please_collect_by", lang, {
+        date: formatCollectBy(collectByIso, lang),
+      }),
+    );
   }
   lines.push(t("collect.reply_time", lang));
   return lines.join("\n");

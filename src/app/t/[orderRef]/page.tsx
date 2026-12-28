@@ -24,6 +24,10 @@ import {
   showCollectDetailsCard,
 } from "@/lib/orders/collect-details";
 import {
+  formatCollectBy,
+  showCollectByDate,
+} from "@/lib/orders/collect-window";
+import {
   collectMilestoneSteps,
   collectStatusLine,
 } from "@/lib/tracking/collect-tracking";
@@ -428,7 +432,34 @@ function TrackingView({
                   {order.collectInstructions}
                 </p>
               ) : null}
+              {showCollectByDate({
+                deliveryMethod: order.deliveryMethod,
+                readyForCollectionAt: order.readyForCollectionAt,
+                collectBy: order.collectBy,
+              }) ? (
+                <p
+                  className="text-sm text-[var(--tf-text-primary)]"
+                  data-tf-collect-by
+                >
+                  {t("collect.collect_by", lang, {
+                    date: formatCollectBy(order.collectBy as string, lang),
+                  })}
+                </p>
+              ) : null}
             </div>
+          ) : showCollectByDate({
+              deliveryMethod: order.deliveryMethod,
+              readyForCollectionAt: order.readyForCollectionAt,
+              collectBy: order.collectBy,
+            }) ? (
+            <p
+              className="mt-3 text-sm text-[var(--tf-text-primary)]"
+              data-tf-collect-by
+            >
+              {t("collect.collect_by", lang, {
+                date: formatCollectBy(order.collectBy as string, lang),
+              })}
+            </p>
           ) : null}
         </section>
       ) : order.shipment?.trackingNumber ? (

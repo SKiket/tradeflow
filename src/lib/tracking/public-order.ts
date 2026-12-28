@@ -7,6 +7,7 @@ import type { OrderStatus } from "@/lib/orders/status";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { collectDetailsFromRow } from "@/lib/orders/collect-details";
+import { collectByOrNull } from "@/lib/orders/collect-window";
 
 import { readyForCollectionAtOrNull } from "./collect-tracking";
 import { carrierTrackingUrl } from "./carrier";
@@ -64,6 +65,8 @@ export type PublicTrackingOrder = {
   collectAddress: string | null;
   collectHours: string | null;
   collectInstructions: string | null;
+  /** Collection deadline. Null when unset, not ready, or column missing. */
+  collectBy: string | null;
   deliveryService: string | null;
   estimatedDeliveryFrom: string | null;
   estimatedDeliveryTo: string | null;
@@ -284,7 +287,18 @@ export const fetchPublicTrackingOrder = cache(
     let collectAddress: string | null = null;
     let collectHours: string | null = null;
     let collectInstructions: string | null = null;
+    let collectBy: string | null = null;
     if (deliveryMethod === "collect" && readyForCollectionAt) {
+      const collectByLookup = await supabase
+        .from("orders")
+        .select("collect_by")
+        .eq("id", orderId)
+        .maybeSingle();
+      if (!collectByLookup.error) {
+        collectBy = collectByOrNull(
+          (collectByLookup.data as { collect_by?: unknown } | null)?.collect_by,
+        );
+      }
       const { data: orderBiz } = await supabase
         .from("orders")
         .select("business_id")
@@ -328,6 +342,7 @@ export const fetchPublicTrackingOrder = cache(
       collectAddress,
       collectHours,
       collectInstructions,
+      collectBy,
       deliveryService:
         typeof (order as { delivery_service?: unknown }).delivery_service ===
         "string"

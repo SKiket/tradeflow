@@ -8,7 +8,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatPence, poundsToPence, penceToPoundsInput } from "@/lib/orders/display";
 import { t } from "@/lib/i18n";
-import { collectPrimaryAction } from "@/lib/orders/ready-for-collection";
+import {
+  canExtendCollectBy,
+  collectPrimaryAction,
+} from "@/lib/orders/ready-for-collection";
 import { RETURN_REASON_LABEL, parseReturnReason } from "@/lib/orders/return-reasons";
 import { ORDER_STATUS, REFUNDABLE_STATUSES } from "@/lib/orders/status";
 
@@ -41,6 +44,8 @@ export type OrderActionsProps = {
   readyForCollectionAt?: string | null;
   /** False when the ready_for_collection_at column is not applied yet. */
   readyForCollectionAvailable?: boolean;
+  /** False when the collect_by column is not applied yet. */
+  collectByAvailable?: boolean;
   lang?: "en" | "fr";
   /** Show restock checkbox when the order has at least one tracked variant. */
   hasTrackedInventory?: boolean;
@@ -115,6 +120,7 @@ export function OrderActions({
   deliveredAt = null,
   readyForCollectionAt = null,
   readyForCollectionAvailable = false,
+  collectByAvailable = false,
   lang = "en",
   hasTrackedInventory = false,
   restockCopy = {
@@ -179,12 +185,14 @@ export function OrderActions({
     | "deliver"
     | "collect"
     | "ready"
+    | "extend"
     | "refund"
     | "approve"
     | "decline"
     | "returned"
     | null
   >(null);
+  const [extendArmed, setExtendArmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -253,6 +261,7 @@ export function OrderActions({
       | "deliver"
       | "collect"
       | "ready"
+      | "extend"
       | "refund"
       | "approve"
       | "decline"
@@ -260,6 +269,7 @@ export function OrderActions({
     work: () => Promise<void>,
   ) {
     setPending(kind);
+    setExtendArmed(false);
     setError(null);
     setSuccess(null);
     try {
@@ -379,6 +389,40 @@ export function OrderActions({
                 data-tf-collect-button
               >
                 {pending === "collect" ? "Updating…" : "Mark as collected"}
+              </Button>
+            ) : null}
+            {collectByAvailable &&
+            canExtendCollectBy({
+              status,
+              deliveryMethod,
+              readyForCollectionAt,
+            }) ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pending !== null}
+                data-tf-extend-collect-by
+                onClick={() => {
+                  if (!extendArmed) {
+                    setExtendArmed(true);
+                    return;
+                  }
+                  void run("extend", async () => {
+                    await postAction(
+                      `/api/orders/${orderId}/extend-collect-by`,
+                    );
+                    setSuccess(t("collect.extend", lang));
+                  });
+                }}
+              >
+                {pending === "extend"
+                  ? lang === "fr"
+                    ? "Mise à jour…"
+                    : "Updating…"
+                  : extendArmed
+                    ? t("collect.extend_confirm", lang)
+                    : t("collect.extend", lang)}
               </Button>
             ) : null}
           </div>
