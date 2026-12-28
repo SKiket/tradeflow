@@ -518,4 +518,24 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Signed in with the wrong account? Sign out and sign in again.",
     fr: "Mauvais compte ? Déconnectez-vous puis reconnectez-vous.",
   },
+  "seller.new_order_collection": {
+    en: "Collection order",
+    fr: "Commande à retirer",
+  },
+  "seller.new_order_delivery": {
+    en: "Delivery order",
+    fr: "Commande à livrer",
+  },
+  "seller.new_order_open": {
+    en: "Open order: {url}",
+    fr: "Ouvrir la commande : {url}",
+  },
+  "seller.new_order_kind_collection": {
+    en: "collection",
+    fr: "retrait",
+  },
+  "seller.new_order_kind_delivery": {
+    en: "delivery",
+    fr: "livraison",
+  },
 };

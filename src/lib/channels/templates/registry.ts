@@ -34,7 +34,8 @@ export type TemplateKey =
   | "seller_order_cancelled"
   | "seller_autocancel_warning"
   | "order_late_auto_cancelled"
-  | "order_ready_for_collection";
+  | "order_ready_for_collection"
+  | "seller_new_order_link";
 
 export interface TemplateVariableDef {
   /** Logical name used by callers (mapped to {{n}} by position). */
@@ -400,6 +401,21 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "Good news, your order {{1}} is ready to collect. Reply here to arrange a time.",
       fr: "Bonne nouvelle, votre commande {{1}} est prête à retirer. Répondez ici pour convenir d'un horaire.",
+    },
+  },
+  {
+    key: "seller_new_order_link",
+    category: "utility",
+    variables: [
+      { name: "ref", sample: "TF-ABC123" },
+      { name: "buyer", sample: "+447700900123" },
+      { name: "total", sample: "£34.50" },
+      { name: "kind", sample: "collection" },
+      { name: "url", sample: "https://jelillow.com/dashboard/orders/abc123" },
+    ],
+    bodies: {
+      en: "New order {{1}} ({{4}}) from {{2}} for {{3}}. Open it here: {{5}} Thank you.",
+      fr: "Nouvelle commande {{1}} ({{4}}) de {{2}} pour {{3}}. Ouvrez-la ici : {{5}} Merci.",
     },
   },
 ] as const;

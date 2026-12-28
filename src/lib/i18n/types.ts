@@ -129,6 +129,11 @@ export type MessageId =
   | "tracking.parcel_status_unknown"
   | "delivery.service_standard"
   | "delivery.service_next_day"
-  | "onboarding.wrong_account";
+  | "onboarding.wrong_account"
+  | "seller.new_order_collection"
+  | "seller.new_order_delivery"
+  | "seller.new_order_open"
+  | "seller.new_order_kind_collection"
+  | "seller.new_order_kind_delivery";
 
 export type MessageVars = Record<string, string | number>;

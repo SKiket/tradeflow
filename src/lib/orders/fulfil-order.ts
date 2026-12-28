@@ -2,8 +2,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
-import { t } from "@/lib/i18n";
+import { resolveLang, t } from "@/lib/i18n";
 import type { DeliveryMethod } from "@/lib/orders/delivery-options";
+import {
+  sellerNewOrderTemplate,
+  sellerNewOrderText,
+} from "@/lib/orders/seller-new-order-alert";
 import {
   persistOrderShippingAddress,
   type OrderShippingAddress,
@@ -186,29 +190,32 @@ export async function fulfilPaidOrder(
       return `• ${item.quantity}× ${name}${label}`;
     });
 
-    const sellerText = [
-      `New paid order ${row.order_ref}!`,
-      ...lines,
-      "",
-      `Total: ${formatPence(row.total_pence)}`,
-    ].join("\n");
-
     const sellerLang = await getBusinessSellerLanguage(supabase, row.business_id);
+    const alert = {
+      orderId,
+      orderRef: row.order_ref,
+      total: formatPence(row.total_pence),
+      deliveryMethod: row.delivery_method,
+      lang: sellerLang,
+    };
+    const sellerText = sellerNewOrderText(alert, lines);
+    const template = await sellerNewOrderTemplate(
+      supabase,
+      row.business_id,
+      alert,
+      buyerPhone ?? "buyer",
+    );
     const sent = await sendWhatsAppMessage({
       businessId: row.business_id,
       toPhoneE164: sellerPhone,
       text: sellerText,
       supabase,
       audience: "seller",
-      templateLanguage: sellerLang,
-      template: {
-        key: "seller_new_order",
-        variables: {
-          ref: row.order_ref,
-          buyer: buyerPhone ?? "buyer",
-          total: formatPence(row.total_pence),
-        },
-      },
+      templateLanguage:
+        template.key === "seller_new_order_link"
+          ? resolveLang(sellerLang)
+          : sellerLang,
+      template,
     });
     sellerMessageId = sent.messageId;
   }
