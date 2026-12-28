@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import { isVariantLowStock } from "@/lib/products/stock";
+import { productFitsDelivery } from "@/lib/shipping/size-from-measurements";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 import { requireSeller } from "../require-seller";
@@ -20,6 +21,8 @@ export default async function ProductsPage() {
   const { supabase, businessId } = await requireSeller();
   const sellerLang = await getBusinessSellerLanguage(supabase, businessId);
   const listSelect =
+    "id, name, price_pence, active, updated_at, photo_url, weight_grams, length_mm, width_mm, height_mm, product_images(image_url, sort_order), product_variants(id, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)";
+  const listSelectWeight =
     "id, name, price_pence, active, updated_at, photo_url, weight_grams, product_images(image_url, sort_order), product_variants(id, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)";
   const listSelectNoWeight =
     "id, name, price_pence, active, updated_at, photo_url, product_images(image_url, sort_order), product_variants(id, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)";
@@ -34,6 +37,20 @@ export default async function ProductsPage() {
         .order("id", { ascending: false })
         .range(from, to),
   );
+  if (error) {
+    const retryWeight = await fetchAllRows<Record<string, unknown>>((from, to) =>
+      supabase
+        .from("products")
+        .select(listSelectWeight)
+        .eq("business_id", businessId)
+        .is("deleted_at", null)
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    );
+    data = retryWeight.rows;
+    error = retryWeight.error;
+  }
   if (error) {
     const retry = await fetchAllRows<Record<string, unknown>>((from, to) =>
       supabase
@@ -87,6 +104,13 @@ export default async function ProductsPage() {
       photoUrl,
       missing_weight:
         "weight_grams" in row ? row.weight_grams == null : false,
+      no_delivery_fit: !productFitsDelivery({
+        lengthMm: typeof row.length_mm === "number" ? row.length_mm : null,
+        widthMm: typeof row.width_mm === "number" ? row.width_mm : null,
+        heightMm: typeof row.height_mm === "number" ? row.height_mm : null,
+        weightGrams:
+          typeof row.weight_grams === "number" ? row.weight_grams : null,
+      }),
     };
   });
 

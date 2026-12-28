@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { t } from "@/lib/i18n";
 import {
   PARCEL_MAX_GRAMS,
   SIZE_CLASSES,
@@ -59,7 +60,7 @@ function parseDraft(
     if (
       !Number.isInteger(weight) ||
       weight < 1 ||
-      weight > 30000 ||
+      weight > PARCEL_MAX_GRAMS[draft.size] ||
       String(weight) !== draft.weightGrams.trim()
     ) {
       return { ok: false };
@@ -175,13 +176,18 @@ export function PackingCard({
       } catch (err) {
         if (cancelled) return;
         const detail = err instanceof Error ? err.message : "";
+        const parcel = (packedParcels?.length ? packedParcels : quotedParcels)[0];
+        const plain = parcel
+          ? t("parcel.no_courier_quote", lang, {
+              size: packCopy(lang)[parcel.size],
+              weight: parcel.weightGrams,
+            })
+          : labelCopy(lang).quoteFailed;
         setQuote({
           key: quoteKey,
           parcels: [],
           error:
-            detail && !containsRawShippoLeak(detail)
-              ? detail
-              : labelCopy(lang).quoteFailed,
+            detail && !containsRawShippoLeak(detail) ? detail : plain,
         });
       }
     })();
@@ -200,7 +206,11 @@ export function PackingCard({
 
   async function markPacked(asPlanned = false) {
     if (!asPlanned && !parsed.ok) {
-      setError("Parcel weight must be a whole number of grams from 1 to 30000.");
+      setError(
+        `Parcel weight must be a whole number of grams from 1 to ${Math.max(
+          ...drafts.map((draft) => PARCEL_MAX_GRAMS[draft.size]),
+        )}.`,
+      );
       return;
     }
     const parcels = !asPlanned && parsed.ok ? parsed.parcels : undefined;

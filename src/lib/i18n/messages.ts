@@ -598,6 +598,14 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "These measurements do not fit a delivery parcel.",
     fr: "Ces mesures ne rentrent pas dans un colis de livraison.",
   },
+  "product.no_delivery_fit": {
+    en: "Does not fit delivery",
+    fr: "Ne rentre pas en livraison",
+  },
+  "parcel.no_courier_quote": {
+    en: "No courier could quote a {size} parcel of {weight}g. Try a smaller package size or a lower weight.",
+    fr: "Aucun transporteur n'a pu chiffrer un colis {size} de {weight} g. Essayez un colis plus petit ou un poids plus faible.",
+  },
   "product.size_letter": {
     en: "Letter",
     fr: "Lettre",

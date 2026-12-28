@@ -150,6 +150,8 @@ export type MessageId =
   | "product.use_weight_hint"
   | "product.parcel_size"
   | "product.parcel_too_big"
+  | "product.no_delivery_fit"
+  | "parcel.no_courier_quote"
   | "product.size_letter"
   | "product.size_small"
   | "product.size_medium"

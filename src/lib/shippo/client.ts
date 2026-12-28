@@ -21,12 +21,27 @@ export const DEFAULT_PARCEL_CM = {
 export class ShippoClientError extends Error {
   readonly status: number;
   readonly payload: unknown;
+  readonly parcelSize?: string;
+  readonly weightGrams?: number;
+  readonly shippoMessages?: string[];
 
-  constructor(message: string, status = 400, payload?: unknown) {
+  constructor(
+    message: string,
+    status = 400,
+    payload?: unknown,
+    context?: {
+      parcelSize?: string;
+      weightGrams?: number;
+      shippoMessages?: string[];
+    },
+  ) {
     super(message);
     this.name = "ShippoClientError";
     this.status = status;
     this.payload = payload;
+    this.parcelSize = context?.parcelSize;
+    this.weightGrams = context?.weightGrams;
+    this.shippoMessages = context?.shippoMessages;
   }
 }
 
@@ -57,6 +72,7 @@ export interface ShippoRate {
   estimated_days?: number | null;
   duration_terms?: string | null;
   shipment?: string;
+  messages?: Array<{ text?: string; source?: string }>;
 }
 
 export interface ShippoShipment {

@@ -19,6 +19,7 @@ import {
   type PackItem,
   type PackResult,
 } from "@/lib/orders/parcel-packing";
+import { productFitsDelivery } from "@/lib/shipping/size-from-measurements";
 import {
   estimateWindowLabel,
   type DeliveryEstimate,
@@ -122,16 +123,27 @@ export function offersDeliveryChoice(settings: ShopDeliverySettings): boolean {
 type ProductJoin = {
   size_class?: string | null;
   weight_grams?: number | null;
+  length_mm?: number | null;
+  width_mm?: number | null;
+  height_mm?: number | null;
 };
 
 async function loadOrderPackItems(
   supabase: SupabaseClient,
   orderId: string,
 ): Promise<PackItem[]> {
-  const withWeight = await supabase
+  const withMeasurements = await supabase
     .from("order_items")
-    .select("quantity, product_variants(products(size_class, weight_grams))")
+    .select(
+      "quantity, product_variants(products(size_class, weight_grams, length_mm, width_mm, height_mm))",
+    )
     .eq("order_id", orderId);
+  const withWeight = withMeasurements.error
+    ? await supabase
+        .from("order_items")
+        .select("quantity, product_variants(products(size_class, weight_grams))")
+        .eq("order_id", orderId)
+    : withMeasurements;
   const rows = withWeight.error
     ? (
         await supabase
@@ -149,10 +161,17 @@ async function loadOrderPackItems(
         | null,
     );
     const product = unwrapRelation(variant?.products ?? null);
+    const weightGrams = product?.weight_grams ?? null;
     return {
       sizeClass: product?.size_class ?? null,
-      weightGrams: product?.weight_grams ?? null,
+      weightGrams,
       quantity: typeof row.quantity === "number" ? row.quantity : 1,
+      fitsDelivery: productFitsDelivery({
+        lengthMm: product?.length_mm,
+        widthMm: product?.width_mm,
+        heightMm: product?.height_mm,
+        weightGrams,
+      }),
     };
   });
 }

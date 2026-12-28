@@ -18,6 +18,8 @@ export type PackItem = {
   /** Null / omitted → size-class default. */
   weightGrams?: number | null;
   quantity: number;
+  /** False when measurements fit no courier class. */
+  fitsDelivery?: boolean;
 };
 
 export type PackedParcel = {
@@ -61,7 +63,7 @@ function resolveWeightGrams(
   return DEFAULT_WEIGHT_GRAMS[sizeClass];
 }
 
-function parcelSizeFor(points: number, weightGrams: number): SizeClass {
+function parcelSizeFor(points: number, weightGrams: number): SizeClass | null {
   for (const size of SIZE_CLASSES) {
     if (
       points <= PARCEL_CAPACITY_POINTS[size] &&
@@ -70,7 +72,7 @@ function parcelSizeFor(points: number, weightGrams: number): SizeClass {
       return size;
     }
   }
-  return "large";
+  return null;
 }
 
 /**
@@ -87,7 +89,7 @@ export function packParcels(items: PackItem[]): PackResult {
         ? Math.floor(item.quantity)
         : 0;
     const weightGrams = resolveWeightGrams(sizeClass, item.weightGrams);
-    if (weightGrams > LARGE_GRAMS) {
+    if (item.fitsDelivery === false || weightGrams > LARGE_GRAMS) {
       return { ok: false, reason: "too_heavy" };
     }
     for (let i = 0; i < qty; i += 1) {
@@ -131,15 +133,18 @@ export function packParcels(items: PackItem[]): PackResult {
     }
   }
 
-  return {
-    ok: true,
-    parcels: bins.map((bin) => ({
-      size: parcelSizeFor(bin.points, bin.weightGrams),
+  const parcels: PackedParcel[] = [];
+  for (const bin of bins) {
+    const size = parcelSizeFor(bin.points, bin.weightGrams);
+    if (!size) return { ok: false, reason: "too_heavy" };
+    parcels.push({
+      size,
       weightGrams: bin.weightGrams,
       points: bin.points,
       units: bin.units,
-    })),
-  };
+    });
+  }
+  return { ok: true, parcels };
 }
 
 export function largestParcelSize(parcels: PackedParcel[]): SizeClass {

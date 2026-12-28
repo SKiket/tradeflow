@@ -316,8 +316,8 @@ async function main() {
       check("c", "smaller size rejected", smaller.status === 400 && smaller.json.error === "Parcel 1 must be Small or larger.", String(smaller.json.error));
       const count = await api(token, path, { parcels: [small, small] });
       check("c", "different count rejected", count.status === 400 && count.json.error === "This order must be packed in 1 parcel, as planned.", String(count.json.error));
-      const heavy = await api(token, path, { parcels: [{ size: "medium", weightGrams: 5001 }] });
-      check("c", "weight above size max rejected", heavy.status === 400 && /at most 5000 g/.test(heavy.json.error), String(heavy.json.error));
+      const heavy = await api(token, path, { parcels: [{ size: "medium", weightGrams: 15001 }] });
+      check("c", "weight above size max rejected", heavy.status === 400 && /15000/.test(String(heavy.json.error)), String(heavy.json.error));
       const zero = await api(token, path, { parcels: [{ size: "medium", weightGrams: 0 }] });
       check("c", "weight below 1 g rejected", zero.status === 400, String(zero.json.error));
       const frErr = await api(token, path, { parcels: [{ size: "letter", weightGrams: 500 }] }, "fr");

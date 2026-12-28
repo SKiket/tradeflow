@@ -265,9 +265,9 @@ async function main() {
     if (
       extraByWeight.ok &&
       extraByWeight.parcels.length === 2 &&
-      extraByWeight.parcels.every((p) => p.size === "large" && p.weightGrams === 8000)
+      extraByWeight.parcels.every((p) => p.size === "medium" && p.weightGrams === 8000)
     ) {
-      pass("2 medium @ 8000g → [large, large] (16000g > 15000)");
+      pass("2 medium @ 8000g → [medium, medium] (each under 15000g)");
     } else fail("weight-forced extra parcel", JSON.stringify(extraByWeight));
 
     const letterOver = packParcels([
@@ -287,6 +287,13 @@ async function main() {
     if (!tooHeavy.ok && tooHeavy.reason === "too_heavy") {
       pass("unit > 15000g → too_heavy");
     } else fail("too_heavy", JSON.stringify(tooHeavy));
+
+    const nothingFits = packParcels([
+      { sizeClass: "large", quantity: 1, weightGrams: 400, fitsDelivery: false },
+    ]);
+    if (!nothingFits.ok && nothingFits.reason === "too_heavy") {
+      pass("product that fits no class is not packed for delivery");
+    } else fail("nothing fits packing", JSON.stringify(nothingFits));
 
     const expanded = packParcels([{ sizeClass: "letter", quantity: 2 }]);
     if (expanded.ok && expanded.parcels[0]?.units === 2) {

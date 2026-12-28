@@ -41,6 +41,7 @@ import {
   packParcels,
   type PackedParcel,
 } from "@/lib/orders/parcel-packing";
+import { productFitsDelivery } from "@/lib/shipping/size-from-measurements";
 import {
   defaultDispatchSchedule,
   liveServiceEstimate,
@@ -134,6 +135,7 @@ interface ResolvedLine {
   available: number;
   sizeClass: SizeClass;
   weightGrams: number | null;
+  fitsDelivery: boolean;
 }
 
 /**
@@ -338,6 +340,7 @@ export async function createDraftOrderFromParse(
       sizeClass: line.sizeClass,
       weightGrams: line.weightGrams,
       quantity: line.quantity,
+      fitsDelivery: line.fitsDelivery,
     })),
   );
   if (!packed.ok && !deliverySettings.collectEnabled) {
@@ -883,16 +886,28 @@ async function resolveLine(
     };
   }
 
+  const productSelectWithMeasurements =
+    "id, name, price_pence, active, deleted_at, size_class, weight_grams, length_mm, width_mm, height_mm, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)";
   const productSelectWithWeight =
     "id, name, price_pence, active, deleted_at, size_class, weight_grams, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)";
   const productSelectNoWeight =
     "id, name, price_pence, active, deleted_at, size_class, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)";
   let { data: product, error: productError } = await supabase
     .from("products")
-    .select(productSelectWithWeight)
+    .select(productSelectWithMeasurements)
     .eq("id", item.matched_product_id)
     .eq("business_id", businessId)
     .maybeSingle();
+  if (productError) {
+    const retryWeight = await supabase
+      .from("products")
+      .select(productSelectWithWeight)
+      .eq("id", item.matched_product_id)
+      .eq("business_id", businessId)
+      .maybeSingle();
+    product = retryWeight.data as typeof product;
+    productError = retryWeight.error;
+  }
   if (productError) {
     const retry = await supabase
       .from("products")
@@ -981,6 +996,16 @@ async function resolveLine(
         "number"
           ? (product as { weight_grams: number }).weight_grams
           : null,
+      fitsDelivery: productFitsDelivery({
+        lengthMm: (product as { length_mm?: number | null }).length_mm,
+        widthMm: (product as { width_mm?: number | null }).width_mm,
+        heightMm: (product as { height_mm?: number | null }).height_mm,
+        weightGrams:
+          typeof (product as { weight_grams?: number | null }).weight_grams ===
+          "number"
+            ? (product as { weight_grams: number }).weight_grams
+            : null,
+      }),
     },
   };
 }
@@ -1202,6 +1227,9 @@ export function buildDraftConfirmationText(
       unitPricePence: line.unitPricePence,
       sizeClass: line.sizeClass ?? sizeClass ?? "small",
       weightGrams: line.weightGrams ?? null,
+      fitsDelivery: productFitsDelivery({
+        weightGrams: line.weightGrams ?? null,
+      }),
     })),
     goodsTotalPence,
     lang,
@@ -1236,6 +1264,7 @@ function formatConfirmationMessage(
       sizeClass: line.sizeClass,
       weightGrams: line.weightGrams,
       quantity: line.quantity,
+      fitsDelivery: line.fitsDelivery,
     })),
   );
   const parcels =
@@ -1481,6 +1510,7 @@ export async function previewDraftBuyerReply(
       sizeClass: line.sizeClass,
       weightGrams: line.weightGrams,
       quantity: line.quantity,
+      fitsDelivery: line.fitsDelivery,
     })),
   );
   const orderSettings = settingsForPackResult(settings, packed);

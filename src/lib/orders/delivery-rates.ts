@@ -3,6 +3,13 @@
  * Buyer fee is what Checkout charges; courier cost is recorded for 32b payouts.
  */
 
+import {
+  PARCEL_MAX_GRAMS,
+  SIZE_CLASS_CM,
+} from "@/lib/shipping/parcel-dimensions";
+
+export { PARCEL_MAX_GRAMS };
+
 export type SizeClass = "letter" | "small" | "medium" | "large";
 
 export const SIZE_CLASSES: readonly SizeClass[] = [
@@ -47,12 +54,17 @@ export function parseDeliveryService(raw: unknown): DeliveryService {
   return raw === "next_day" ? "next_day" : "standard";
 }
 
-/** Short dimension hints for the product form select. */
+function sizeHint(size: SizeClass): string {
+  const box = SIZE_CLASS_CM[size];
+  return `≤ ${box.length}×${box.width}×${box.height}cm`;
+}
+
+/** Short dimension hints for the product form select. Same boxes as SIZE_CLASS_CM. */
 export const SIZE_CLASS_HINTS: Record<SizeClass, string> = {
-  letter: "≤ 24×16×2cm",
-  small: "≤ 20×15×10cm",
-  medium: "≤ 30×20×15cm",
-  large: "≤ 45×35×20cm",
+  letter: sizeHint("letter"),
+  small: sizeHint("small"),
+  medium: sizeHint("medium"),
+  large: sizeHint("large"),
 };
 
 export const SIZE_CLASS_LABELS: Record<SizeClass, string> = {
@@ -76,14 +88,6 @@ export const PARCEL_CAPACITY_POINTS: Record<SizeClass, number> = {
   small: 4,
   medium: 12,
   large: 30,
-};
-
-/** Max packed weight (g) for a PARCEL of this size. Tune with live carrier rates at go-live. */
-export const PARCEL_MAX_GRAMS: Record<SizeClass, number> = {
-  letter: 750,
-  small: 2000,
-  medium: 5000,
-  large: 15000,
 };
 
 /** Typical item weight (g) when products.weight_grams is null. Tune with live carrier rates at go-live. */

@@ -3,12 +3,11 @@
  * Thresholds come from SIZE_CLASS_CM and PARCEL_MAX_GRAMS.
  */
 
+import { SIZE_CLASSES, type SizeClass } from "@/lib/orders/delivery-rates";
 import {
   PARCEL_MAX_GRAMS,
-  SIZE_CLASSES,
-  type SizeClass,
-} from "@/lib/orders/delivery-rates";
-import { SIZE_CLASS_CM } from "@/lib/shipping/parcel-dimensions";
+  SIZE_CLASS_CM,
+} from "@/lib/shipping/parcel-dimensions";
 
 export type ProductMeasurements = {
   lengthMm: number;
@@ -84,6 +83,37 @@ export function sizeClassFromMeasurements(
     }
   }
   return null;
+}
+
+/** True when weight and, if present, measurements fit a delivery class. */
+export function productFitsDelivery(input: {
+  lengthMm?: number | null;
+  widthMm?: number | null;
+  heightMm?: number | null;
+  weightGrams?: number | null;
+}): boolean {
+  if (
+    typeof input.weightGrams === "number" &&
+    input.weightGrams > PARCEL_MAX_GRAMS.large
+  ) {
+    return false;
+  }
+  if (
+    typeof input.lengthMm === "number" &&
+    typeof input.widthMm === "number" &&
+    typeof input.heightMm === "number" &&
+    typeof input.weightGrams === "number"
+  ) {
+    return (
+      sizeClassFromMeasurements({
+        lengthMm: input.lengthMm,
+        widthMm: input.widthMm,
+        heightMm: input.heightMm,
+        weightGrams: input.weightGrams,
+      }) !== null
+    );
+  }
+  return true;
 }
 
 /** Typical packed items. Values are placeholders; tune before launch. */

@@ -20,6 +20,7 @@ export type ProductListRow = {
   updated_at: string;
   photoUrl: string | null;
   missing_weight: boolean;
+  no_delivery_fit: boolean;
 };
 
 function LowStockBadge() {
@@ -34,6 +35,14 @@ function AddWeightBadge({ lang }: { lang: string }) {
   return (
     <span className="rounded-full border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-2 py-0.5 text-xs font-medium text-tradeflow-status-warning-text">
       {t("product.add_weight", lang)}
+    </span>
+  );
+}
+
+function NoDeliveryFitBadge({ lang }: { lang: string }) {
+  return (
+    <span className="rounded-full border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-2 py-0.5 text-xs font-medium text-tradeflow-status-warning-text">
+      {t("product.no_delivery_fit", lang)}
     </span>
   );
 }
@@ -101,6 +110,9 @@ export function ProductsList({
                 <span className="font-medium">{product.name}</span>
                 {product.low_stock ? <LowStockBadge /> : null}
                 {product.missing_weight ? <AddWeightBadge lang={lang} /> : null}
+                {product.no_delivery_fit ? (
+                  <NoDeliveryFitBadge lang={lang} />
+                ) : null}
               </span>
               <ActiveToggle productId={product.id} active={product.active} />
             </div>
@@ -155,6 +167,9 @@ export function ProductsList({
                       {product.low_stock ? <LowStockBadge /> : null}
                       {product.missing_weight ? (
                         <AddWeightBadge lang={lang} />
+                      ) : null}
+                      {product.no_delivery_fit ? (
+                        <NoDeliveryFitBadge lang={lang} />
                       ) : null}
                     </div>
                   </div>

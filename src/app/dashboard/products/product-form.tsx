@@ -12,6 +12,7 @@ import {
 } from "@/components/upload/product-gallery-upload";
 import { poundsToPence, penceToPoundsInput } from "@/lib/orders/display";
 import {
+  PARCEL_MAX_GRAMS,
   SIZE_CLASSES,
   SIZE_CLASS_HINTS,
   SIZE_CLASS_LABELS,
@@ -274,7 +275,10 @@ export function ProductForm({
       setError("Measurements must be greater than 0.");
       return;
     }
-    if (measurementsReady && !derivedSize) {
+    if (
+      (measurementsReady && !derivedSize) ||
+      (Number.isInteger(weightGrams) && weightGrams > PARCEL_MAX_GRAMS.large)
+    ) {
       setError(t("product.parcel_too_big", lang));
       return;
     }
@@ -625,9 +629,10 @@ export function ProductForm({
             />
           </div>
         </div>
-        {measurementsReady ? (
+        {measurementsReady ||
+        (Number.isInteger(weightGrams) && weightGrams > PARCEL_MAX_GRAMS.large) ? (
           <p className="text-sm font-medium text-[var(--tf-text-primary)]">
-            {derivedSize
+            {derivedSize && weightGrams <= PARCEL_MAX_GRAMS.large
               ? t("product.parcel_size", lang, {
                   size: sizeLabel(derivedSize, lang),
                 })

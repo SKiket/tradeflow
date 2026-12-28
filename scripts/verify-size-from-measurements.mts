@@ -10,6 +10,7 @@ import {
 import { SIZE_CLASS_CM } from "../src/lib/shipping/parcel-dimensions.ts";
 import {
   PRESETS,
+  productFitsDelivery,
   sizeClassFromMeasurements,
   weightHintFromName,
 } from "../src/lib/shipping/size-from-measurements.ts";
@@ -82,9 +83,13 @@ async function main() {
     check("a", "medium at boundary", sizeClassFromMeasurements(medium) === "medium");
     check(
       "a",
-      "medium side over",
-      sizeClassFromMeasurements({ ...medium, lengthMm: medium.lengthMm + 1 }) === "large",
+      "medium side over fits no larger courier box",
+      sizeClassFromMeasurements({ ...medium, lengthMm: medium.lengthMm + 1 }) === null,
     );
+    check("a", "courier letter box", SIZE_CLASS_CM.letter.length === "35.3" && SIZE_CLASS_CM.letter.height === "2.5" && PARCEL_MAX_GRAMS.letter === 750);
+    check("a", "courier small box", SIZE_CLASS_CM.small.length === "45" && PARCEL_MAX_GRAMS.small === 2000);
+    check("a", "courier medium box", SIZE_CLASS_CM.medium.length === "61" && SIZE_CLASS_CM.medium.width === "46" && PARCEL_MAX_GRAMS.medium === 15000);
+    check("a", "courier large box", SIZE_CLASS_CM.large.length === "70" && SIZE_CLASS_CM.large.width === "45" && SIZE_CLASS_CM.large.height === "40" && PARCEL_MAX_GRAMS.large === 15000);
     check("a", "large at boundary", sizeClassFromMeasurements(large) === "large");
     check(
       "a",
@@ -116,6 +121,13 @@ async function main() {
       weightGrams: PARCEL_MAX_GRAMS.small + 1,
     });
     check("c", "small max + 1 becomes medium", heavy === "medium", String(heavy));
+    const medium = boxFit("medium");
+    check("c", "medium at 15000g stays medium", sizeClassFromMeasurements(medium) === "medium");
+    check(
+      "c",
+      "medium max + 1 fits nothing",
+      sizeClassFromMeasurements({ ...medium, weightGrams: PARCEL_MAX_GRAMS.medium + 1 }) === null,
+    );
   });
 
   await withCap("d", "nothing fits", () => {
@@ -138,6 +150,21 @@ async function main() {
         heightMm: 2000,
         weightGrams: 100,
       }) === null,
+    );
+    check(
+      "d",
+      "over 15000 g does not fit delivery",
+      productFitsDelivery({ weightGrams: 15001 }) === false,
+    );
+    check(
+      "d",
+      "too-big measurements do not fit delivery",
+      productFitsDelivery({
+        lengthMm: 2000,
+        widthMm: 2000,
+        heightMm: 2000,
+        weightGrams: 100,
+      }) === false,
     );
   });
 

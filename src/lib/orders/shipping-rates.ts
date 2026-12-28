@@ -11,9 +11,17 @@ import {
 } from "@/lib/shippo/client";
 
 export class DispatchPrepError extends Error {
-  constructor(message: string) {
+  readonly parcelSize?: string;
+  readonly weightGrams?: number;
+
+  constructor(
+    message: string,
+    context?: { parcelSize?: string; weightGrams?: number },
+  ) {
     super(message);
     this.name = "DispatchPrepError";
+    this.parcelSize = context?.parcelSize;
+    this.weightGrams = context?.weightGrams;
   }
 }
 

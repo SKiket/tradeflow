@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
+import { t } from "@/lib/i18n";
 import {
   mapShippoRate,
   parcelShipmentTag,
@@ -19,6 +21,7 @@ import {
   extraPence,
   sellerExtraChargeEnabled,
 } from "@/lib/orders/seller-extra-cost";
+import { packCopy, resolvePackLang } from "@/lib/orders/pack-copy";
 import {
   DispatchPrepError,
   loadValidatedShipAddresses,
@@ -38,6 +41,47 @@ import {
 } from "@/lib/shippo/client";
 
 export const PARCEL_RATE_LIMIT = 10;
+
+export function shippoQuoteMessageTexts(shipment: {
+  messages?: Array<{ text?: string }>;
+  rates?: Array<{ messages?: Array<{ text?: string }> }>;
+}): string[] {
+  const texts: string[] = [];
+  for (const message of shipment.messages ?? []) {
+    const text = message.text?.trim();
+    if (text) texts.push(text);
+  }
+  for (const rate of shipment.rates ?? []) {
+    for (const message of rate.messages ?? []) {
+      const text = message.text?.trim();
+      if (text) texts.push(text);
+    }
+  }
+  return texts;
+}
+
+function noCourierQuoteError(params: {
+  size: SizeClass;
+  weightGrams: number;
+  lang: string;
+  status?: number;
+  shippoMessages: string[];
+}): ShippoClientError {
+  const sizeLabel = packCopy(resolvePackLang(params.lang))[params.size];
+  return new ShippoClientError(
+    t("parcel.no_courier_quote", params.lang, {
+      size: sizeLabel,
+      weight: params.weightGrams,
+    }),
+    params.status ?? 400,
+    undefined,
+    {
+      parcelSize: params.size,
+      weightGrams: params.weightGrams,
+      shippoMessages: params.shippoMessages,
+    },
+  );
+}
 
 export type ParcelRate = {
   objectId: string;
@@ -152,6 +196,10 @@ export async function quoteParcelRates(
     customers: (order as { customers?: unknown }).customers,
   });
   const service = parseDeliveryService(order.delivery_service);
+  const sellerLang = await getBusinessSellerLanguage(
+    supabase,
+    order.business_id as string,
+  );
   const quotedCosts = quotedCourierCostsForParcels({
     packedParcels: parcels,
     quotedParcels: order.delivery_parcels,
@@ -181,13 +229,29 @@ export async function quoteParcelRates(
       if (boughtIndexes.has(parcelIndex)) {
         return { ...base, alreadyBought: true, rates: [] };
       }
-      const shipment = await create({
-        addressFrom: addresses.addressFrom,
-        addressTo: addresses.addressTo,
-        weightGrams: parcel.weightGrams,
-        dimensions: SIZE_CLASS_CM[parcel.size],
-        metadata: parcelShipmentTag(orderId, parcelIndex),
-      });
+      let shipment;
+      try {
+        shipment = await create({
+          addressFrom: addresses.addressFrom,
+          addressTo: addresses.addressTo,
+          weightGrams: parcel.weightGrams,
+          dimensions: SIZE_CLASS_CM[parcel.size],
+          metadata: parcelShipmentTag(orderId, parcelIndex),
+        });
+      } catch (error) {
+        if (error instanceof ShippoClientError) {
+          throw noCourierQuoteError({
+            size: parcel.size,
+            weightGrams: parcel.weightGrams,
+            lang: sellerLang ?? "en",
+            status: error.status,
+            shippoMessages: error.shippoMessages?.length
+              ? error.shippoMessages
+              : [error.message],
+          });
+        }
+        throw error;
+      }
       const rates = toParcelRates({
         rates: shipment.rates ?? [],
         service,
@@ -198,14 +262,12 @@ export async function quoteParcelRates(
         chargeSellerExtra,
       });
       if (!shipment.object_id || rates.length === 0) {
-        const hint = (shipment.messages ?? [])
-          .map((message) => message.text)
-          .filter(Boolean)
-          .join(" ");
-        throw new ShippoClientError(
-          hint ||
-            "No shipping rates returned. Check the delivery and dispatch addresses and try again.",
-        );
+        throw noCourierQuoteError({
+          size: parcel.size,
+          weightGrams: parcel.weightGrams,
+          lang: sellerLang ?? "en",
+          shippoMessages: shippoQuoteMessageTexts(shipment),
+        });
       }
       return { ...base, alreadyBought: false, rates };
     }),

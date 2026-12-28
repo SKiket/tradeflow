@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 
 import { buyOrderLabels, mapShippoRate } from "../src/lib/orders/buy-order-labels.ts";
-import { labelCopy } from "../src/lib/orders/label-copy.ts";
+import { containsRawShippoLeak, labelCopy } from "../src/lib/orders/label-copy.ts";
+import { t } from "../src/lib/i18n/index.ts";
 import { packOrder } from "../src/lib/orders/pack-order.ts";
 import {
   quoteParcelRates,
@@ -390,6 +391,11 @@ async function main() {
       check("g", "no #dispatch link", !card.includes("#dispatch") && !table.includes("#dispatch"));
       check("g", "packing card quotes and sends choices", card.includes("/parcel-rates") && card.includes("rateChoices"));
       check("g", "EN and FR copy", en.pickAnother === "Pick another option above and try again" && labelCopy("fr").overAllowance === "Coûte plus que les frais de livraison payés par l'acheteur");
+      const plain = t("parcel.no_courier_quote", "en", { size: "Large", weight: 15000 });
+      const raw = "Shippo returned object_id shippo_test_rate";
+      check("g", "plain no-quote sentence is not treated as a leak", !containsRawShippoLeak(plain) && card.includes("parcel.no_courier_quote"));
+      check("g", "raw Shippo text stays hidden", containsRawShippoLeak(raw) && card.includes("containsRawShippoLeak"));
+      check("g", "FR no-quote sentence", t("parcel.no_courier_quote", "fr", { size: "Grand", weight: 15000 }).includes("Aucun transporteur"));
     });
   } catch (err) {
     check("setup", "crashed", false, (err as Error)?.message ?? String(err));

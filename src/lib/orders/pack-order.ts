@@ -104,11 +104,11 @@ export function validateSellerParcels(
       typeof weight !== "number" ||
       !Number.isInteger(weight) ||
       weight < 1 ||
-      weight > 30000
+      weight > PARCEL_MAX_GRAMS[rec.size]
     ) {
       return {
         ok: false,
-        error: "Parcel weight must be a whole number of grams from 1 to 30000.",
+        error: `Parcel weight must be a whole number of grams from 1 to ${PARCEL_MAX_GRAMS[rec.size]}.`,
       };
     }
     const parcel: PackedParcelRecord = {
