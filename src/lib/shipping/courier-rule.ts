@@ -50,9 +50,16 @@ export function poundsToPence(amount: string): number | null {
   return pounds * 100 + pence;
 }
 
-function isAllowedCarrier(name: string): boolean {
+export function isAllowedCarrier(name: string): boolean {
   const key = normalizeCarrierKey(name);
   return (ALLOWED_CARRIER_KEYS as readonly string[]).includes(key);
+}
+
+export function isWithinAllowance(
+  pricePence: number,
+  quotedCourierCostPence: number,
+): boolean {
+  return pricePence <= quotedCourierCostPence + MAX_OVERSPEND_PENCE;
 }
 
 function daysForSort(days: number | null): number {

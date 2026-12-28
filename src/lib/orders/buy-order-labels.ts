@@ -23,6 +23,7 @@ import {
 import { ORDER_STATUS } from "@/lib/orders/status";
 import {
   chooseRate,
+  isWithinAllowance,
   poundsToPence,
   type CourierRateInput,
 } from "@/lib/shipping/courier-rule";
@@ -31,6 +32,8 @@ import {
   ShippoClientError,
   createShipment,
   purchaseLabel,
+  retrieveRate,
+  retrieveShipment,
   type ShippoRate,
   type ShippoShipment,
   type ShippoTransaction,
@@ -66,7 +69,36 @@ export type BuyOrderLabelsDeps = {
   createShipment?: typeof createShipment;
   purchaseLabel?: typeof purchaseLabel;
   chooseRate?: typeof chooseRate;
+  retrieveRate?: typeof retrieveRate;
+  retrieveShipment?: typeof retrieveShipment;
 };
+
+export type RateChoice = { parcelIndex: number; rateObjectId: string };
+
+/** Ties a quoted Shippo shipment to one parcel of one order. */
+export function parcelShipmentTag(orderId: string, parcelIndex: number): string {
+  return `jelillow:${orderId}:${parcelIndex}`;
+}
+
+export function parseRateChoices(raw: unknown): RateChoice[] | null {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 10) return null;
+  const choices: RateChoice[] = [];
+  for (const row of raw) {
+    const { parcelIndex, rateObjectId } = (row ?? {}) as Record<string, unknown>;
+    if (
+      typeof parcelIndex !== "number" ||
+      !Number.isInteger(parcelIndex) ||
+      parcelIndex < 0 ||
+      typeof rateObjectId !== "string" ||
+      !rateObjectId.trim() ||
+      choices.some((choice) => choice.parcelIndex === parcelIndex)
+    ) {
+      return null;
+    }
+    choices.push({ parcelIndex, rateObjectId: rateObjectId.trim() });
+  }
+  return choices;
+}
 
 const SHIPMENT_SELECT =
   "id, parcel_index, size_class, weight_grams, carrier, service, label_cost_pence, tracking_number, label_url, qr_code_url, shippo_shipment_id, shippo_transaction_id";
@@ -172,7 +204,7 @@ export function quotedCourierCostsForParcels(params: {
   return costs;
 }
 
-function mapShippoRate(rate: ShippoRate): CourierRateInput & { objectId: string } {
+export function mapShippoRate(rate: ShippoRate): CourierRateInput & { objectId: string } {
   return {
     objectId: rate.object_id,
     carrier: rate.provider || "Carrier",
@@ -214,11 +246,16 @@ async function loadShipments(
   return { ok: true, rows: (data ?? []) as OrderShipmentRow[] };
 }
 
-export async function buyOrderLabels(params: {
+type BuyOrderLabelsParams = {
   supabase: SupabaseClient;
   orderId: string;
+  rateChoices?: RateChoice[];
   deps?: BuyOrderLabelsDeps;
-}): Promise<BuyOrderLabelsResult> {
+};
+
+export async function buyOrderLabels(
+  params: BuyOrderLabelsParams,
+): Promise<BuyOrderLabelsResult> {
   const { data: order, error } = await params.supabase
     .from("orders")
     .select(
@@ -278,11 +315,7 @@ export async function buyOrderLabels(params: {
 }
 
 async function buyClaimedOrderLabels(
-  params: {
-    supabase: SupabaseClient;
-    orderId: string;
-    deps?: BuyOrderLabelsDeps;
-  },
+  params: BuyOrderLabelsParams,
   order: Record<string, unknown>,
   packedParcels: PackedParcelRecord[],
 ): Promise<BuyOrderLabelsResult> {
@@ -322,17 +355,71 @@ async function buyClaimedOrderLabels(
         : 0,
   });
 
+  const chosenRates = new Map<
+    number,
+    { shipment: ShippoShipment; rate: ReturnType<typeof mapShippoRate> }
+  >();
+  if (params.rateChoices) {
+    const getRate = params.deps?.retrieveRate ?? retrieveRate;
+    const getShipment = params.deps?.retrieveShipment ?? retrieveShipment;
+    const reject = (index: number, reason: string) =>
+      fail(byIndex.size, packedParcels.length, index, reason);
+    const outOfRange = params.rateChoices.find(
+      (choice) => choice.parcelIndex >= packedParcels.length,
+    );
+    if (outOfRange) return reject(0, "rate_choice_invalid");
+    for (let index = 0; index < packedParcels.length; index += 1) {
+      if (byIndex.has(index)) continue;
+      const choice = params.rateChoices.find((row) => row.parcelIndex === index);
+      if (!choice) return reject(index, "rate_choice_missing");
+      let rate: ShippoRate;
+      let shipment: ShippoShipment;
+      try {
+        rate = await getRate(choice.rateObjectId);
+        if (!rate.shipment) return reject(index, "rate_choice_invalid");
+        shipment = await getShipment(rate.shipment);
+      } catch (err) {
+        if (err instanceof ShippoClientError && err.status === 404) {
+          return reject(index, "rate_choice_invalid");
+        }
+        return reject(index, err instanceof Error ? err.message : String(err));
+      }
+      const parcel = packedParcels[index]!;
+      const size = SIZE_CLASS_CM[parcel.size];
+      const box = shipment.parcels?.[0];
+      if (
+        shipment.metadata !== parcelShipmentTag(params.orderId, index) ||
+        !box ||
+        Number(box.weight) !== parcel.weightGrams ||
+        Number(box.length) !== Number(size.length) ||
+        Number(box.width) !== Number(size.width) ||
+        Number(box.height) !== Number(size.height)
+      ) {
+        return reject(index, "rate_choice_invalid");
+      }
+      const price = poundsToPence(rate.amount);
+      if (price == null) return reject(index, "rate_choice_invalid");
+      if (!isWithinAllowance(price, quotedCosts[index] ?? 0)) {
+        return reject(index, "rate_over_allowance");
+      }
+      chosenRates.set(index, { shipment, rate: mapShippoRate(rate) });
+    }
+  }
+
   for (let index = 0; index < packedParcels.length; index += 1) {
     if (byIndex.has(index)) continue;
     const parcel = packedParcels[index]!;
+    const picked = chosenRates.get(index);
     let shipment: ShippoShipment;
     try {
-      shipment = await create({
-        addressFrom: addresses.addressFrom,
-        addressTo: addresses.addressTo,
-        weightGrams: parcel.weightGrams,
-        dimensions: SIZE_CLASS_CM[parcel.size],
-      });
+      shipment =
+        picked?.shipment ??
+        (await create({
+          addressFrom: addresses.addressFrom,
+          addressTo: addresses.addressTo,
+          weightGrams: parcel.weightGrams,
+          dimensions: SIZE_CLASS_CM[parcel.size],
+        }));
     } catch (err) {
       const reason =
         err instanceof ShippoClientError || err instanceof Error
@@ -341,11 +428,13 @@ async function buyClaimedOrderLabels(
       return fail(byIndex.size, packedParcels.length, index, reason);
     }
 
-    const chosen = pickRate({
-      rates: (shipment.rates ?? []).map(mapShippoRate),
-      service,
-      quotedCourierCostPence: quotedCosts[index] ?? 0,
-    });
+    const chosen = picked
+      ? ({ ok: true, rate: picked.rate } as const)
+      : pickRate({
+          rates: (shipment.rates ?? []).map(mapShippoRate),
+          service,
+          quotedCourierCostPence: quotedCosts[index] ?? 0,
+        });
     if (!chosen.ok) {
       return fail(byIndex.size, packedParcels.length, index, chosen.reason);
     }

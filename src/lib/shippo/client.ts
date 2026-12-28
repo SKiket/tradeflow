@@ -56,11 +56,19 @@ export interface ShippoRate {
   servicelevel?: { name?: string; token?: string } | null;
   estimated_days?: number | null;
   duration_terms?: string | null;
+  shipment?: string;
 }
 
 export interface ShippoShipment {
   object_id: string;
   status?: string;
+  metadata?: string | null;
+  parcels?: Array<{
+    length?: string;
+    width?: string;
+    height?: string;
+    weight?: string;
+  }>;
   rates?: ShippoRate[];
   messages?: Array<{ text?: string; source?: string }>;
   address_to?: {
@@ -142,6 +150,7 @@ export async function createShipment(params: {
   addressTo: ShippoAddress;
   weightGrams: number;
   dimensions?: { length: string; width: string; height: string };
+  metadata?: string;
 }): Promise<ShippoShipment> {
   const weight = Math.max(1, Math.round(params.weightGrams));
   const size = params.dimensions ?? DEFAULT_PARCEL_CM;
@@ -160,9 +169,20 @@ export async function createShipment(params: {
           mass_unit: "g",
         },
       ],
+      ...(params.metadata ? { metadata: params.metadata } : {}),
       async: false,
     }),
   });
+}
+
+export async function retrieveRate(rateObjectId: string): Promise<ShippoRate> {
+  return shippoFetch<ShippoRate>(`/rates/${encodeURIComponent(rateObjectId)}`);
+}
+
+export async function retrieveShipment(shipmentId: string): Promise<ShippoShipment> {
+  return shippoFetch<ShippoShipment>(
+    `/shipments/${encodeURIComponent(shipmentId)}`,
+  );
 }
 
 function sleep(ms: number) {

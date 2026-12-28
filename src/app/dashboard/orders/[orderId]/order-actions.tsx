@@ -128,7 +128,9 @@ export function OrderActions({
   const [addBackToStock, setAddBackToStock] = useState(true);
 
   const isCollect = deliveryMethod === "collect";
-  const canDispatch = status === ORDER_STATUS.PAID && !isCollect;
+  // Delivery orders buy labels from the Packing section; this is for legacy orders.
+  const canDispatch =
+    status === ORDER_STATUS.PAID && !isCollect && deliveryMethod !== "delivery";
   const canCollect = status === ORDER_STATUS.PAID && isCollect;
   const collectAction = collectPrimaryAction({
     status,
@@ -384,7 +386,6 @@ export function OrderActions({
 
         {canDispatch && (
           <form
-            id="dispatch"
             className="space-y-3"
             onSubmit={(event) => {
               event.preventDefault();

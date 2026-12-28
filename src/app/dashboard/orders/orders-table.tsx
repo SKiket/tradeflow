@@ -339,7 +339,7 @@ export function OrdersTable({
                       </Link>
                       {failure?.manualDispatch ? (
                         <Link
-                          href={`/dashboard/orders/${order.id}#dispatch`}
+                          href={`/dashboard/orders/${order.id}#packing`}
                           className="inline-block px-1 text-sm font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline"
                         >
                           {labels.chooseCourier}

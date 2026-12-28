@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SIZE_CLASSES, type SizeClass } from "@/lib/orders/delivery-rates";
-import { labelCopy } from "@/lib/orders/label-copy";
+import { formatPence } from "@/lib/orders/display";
+import { containsRawShippoLeak, labelCopy } from "@/lib/orders/label-copy";
 import {
   packCopy,
   type PackLang,
@@ -16,6 +17,13 @@ import {
   packingExceedsQuote,
   type PackedParcelRecord,
 } from "@/lib/orders/pack-order";
+import type { ParcelRates } from "@/lib/orders/parcel-rates";
+
+type Quote = {
+  key: string;
+  parcels: ParcelRates[];
+  error: string | null;
+};
 
 type DraftParcel = {
   size: SizeClass;
@@ -104,6 +112,65 @@ export function PackingCard({
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(false);
   const [manualDispatch, setManualDispatch] = useState(false);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoteRun, setQuoteRun] = useState(0);
+  const [choices, setChoices] = useState<Record<number, string>>({});
+
+  const quoteKey = packedAt
+    ? `${orderId}:${packedAt}:${JSON.stringify(packedParcels ?? [])}:${quoteRun}`
+    : null;
+  const current = quote && quote.key === quoteKey ? quote : null;
+  const quoting = Boolean(quoteKey) && !current;
+  const toBuy = (current?.parcels ?? []).filter((parcel) => !parcel.alreadyBought);
+  const canBuy =
+    Boolean(current && !current.error) &&
+    toBuy.every((parcel) => Boolean(choices[parcel.parcelIndex]));
+
+  useEffect(() => {
+    if (!quoteKey) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch(`/api/orders/${orderId}/parcel-rates`, {
+          method: "POST",
+        });
+        const json = (await response.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          parcels?: ParcelRates[];
+        };
+        if (!response.ok || !json.ok || !json.parcels) {
+          throw new Error(json.error?.trim() || "");
+        }
+        if (cancelled) return;
+        const picks: Record<number, string> = {};
+        for (const parcel of json.parcels) {
+          const auto = parcel.rates.find((rate) => rate.autoPick);
+          if (auto) picks[parcel.parcelIndex] = auto.objectId;
+        }
+        setChoices(picks);
+        setQuote({ key: quoteKey, parcels: json.parcels, error: null });
+      } catch (err) {
+        if (cancelled) return;
+        const detail = err instanceof Error ? err.message : "";
+        setQuote({
+          key: quoteKey,
+          parcels: [],
+          error:
+            detail && !containsRawShippoLeak(detail)
+              ? detail
+              : labelCopy(lang).quoteFailed,
+        });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId, quoteKey, lang]);
+
+  function requote() {
+    setQuoteRun((run) => run + 1);
+  }
 
   const parsed = useMemo(() => parseDraft(drafts), [drafts]);
   const exceeds =
@@ -116,6 +183,8 @@ export function PackingCard({
     }
     setBusy(true);
     setError(null);
+    setRetry(false);
+    setManualDispatch(false);
     try {
       await postJson(`/api/orders/${orderId}/pack`, { parcels: parsed.parcels });
       router.refresh();
@@ -138,10 +207,20 @@ export function PackingCard({
           "Content-Type": "application/json",
           "Accept-Language": lang,
         },
-        body: JSON.stringify({}),
+        body: JSON.stringify(
+          toBuy.length
+            ? {
+                rateChoices: toBuy.map((parcel) => ({
+                  parcelIndex: parcel.parcelIndex,
+                  rateObjectId: choices[parcel.parcelIndex],
+                })),
+              }
+            : {},
+        ),
       });
       const json = (await response.json().catch(() => ({}))) as {
         ok?: boolean;
+        bought?: number;
         message?: string;
         reason?: string;
         retry?: boolean;
@@ -150,6 +229,10 @@ export function PackingCard({
       if (!response.ok || json.ok === false) {
         setRetry(Boolean(json.retry));
         setManualDispatch(Boolean(json.manualDispatch));
+        if (json.bought || json.message === labels.choiceInvalid) {
+          setRetry(false);
+          requote();
+        }
         throw new Error(json.message?.trim() || json.reason?.trim() || labels.genericFail);
       }
       router.refresh();
@@ -163,6 +246,8 @@ export function PackingCard({
   async function undo() {
     setBusy(true);
     setError(null);
+    setRetry(false);
+    setManualDispatch(false);
     try {
       await postJson(`/api/orders/${orderId}/unpack`);
       router.refresh();
@@ -175,6 +260,7 @@ export function PackingCard({
 
   return (
     <section
+      id="packing"
       className="space-y-3 rounded-xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4"
       data-tf-packing-card
     >
@@ -201,10 +287,91 @@ export function PackingCard({
               {copy.biggerNote}
             </p>
           ) : null}
+          <div className="space-y-3" data-tf-parcel-rates>
+            <p className="text-sm font-medium text-[var(--tf-text-primary)]">
+              {labels.courierOptions}
+            </p>
+            {quoting ? (
+              <p className="text-sm text-[var(--tf-text-secondary)]" role="status">
+                {labels.quoting}
+              </p>
+            ) : current?.error ? (
+              <div className="space-y-2">
+                <p className="text-sm text-tradeflow-status-danger-text" role="alert">
+                  {current.error}
+                </p>
+                <Button type="button" variant="outline" size="sm" onClick={requote}>
+                  {labels.retry}
+                </Button>
+              </div>
+            ) : (
+              current?.parcels.map((parcel) => (
+                <fieldset
+                  key={parcel.parcelIndex}
+                  className="space-y-2"
+                  disabled={busy}
+                  data-tf-parcel-rate-list={parcel.parcelIndex}
+                >
+                  <legend className="mb-2 text-sm font-medium text-[var(--tf-text-primary)]">
+                    {copy.parcel} {parcel.parcelIndex + 1}
+                  </legend>
+                  {parcel.alreadyBought ? (
+                    <p className="text-sm text-[var(--tf-text-secondary)]">
+                      {labels.alreadyBought}
+                    </p>
+                  ) : null}
+                  {parcel.rates.map((rate) => {
+                    const checked = choices[parcel.parcelIndex] === rate.objectId;
+                    return (
+                      <label
+                        key={rate.objectId}
+                        className={`flex items-start gap-3 rounded-lg border px-3 py-2 text-sm ${
+                          checked
+                            ? "border-[var(--copalla-navy)] bg-[var(--tf-bg-page)]"
+                            : "border-[var(--tf-border)]"
+                        } ${
+                          rate.withinAllowance
+                            ? "cursor-pointer text-[var(--tf-text-primary)]"
+                            : "cursor-not-allowed text-[var(--tf-text-muted)]"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name={`parcel-rate-${parcel.parcelIndex}`}
+                          className="mt-1"
+                          value={rate.objectId}
+                          checked={checked}
+                          disabled={!rate.withinAllowance}
+                          onChange={() =>
+                            setChoices((prev) => ({
+                              ...prev,
+                              [parcel.parcelIndex]: rate.objectId,
+                            }))
+                          }
+                        />
+                        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span>
+                            {rate.carrier} {rate.service} -{" "}
+                            <span className="font-sans tabular-nums">
+                              {formatPence(rate.pricePence)}
+                            </span>{" "}
+                            - {labels.days(rate.estimatedDays)}
+                          </span>
+                          {rate.withinAllowance ? null : (
+                            <span className="text-xs">{labels.overAllowance}</span>
+                          )}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              ))
+            )}
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              disabled={busy}
+              disabled={busy || !canBuy}
               onClick={() => void buyLabels()}
             >
               {labels.buyLabels}
@@ -316,7 +483,7 @@ export function PackingCard({
 
       {error ? (
         <p className="text-sm text-tradeflow-status-danger-text" role="alert">
-          {error}{" "}
+          {error} {manualDispatch ? `${labels.pickAnother}. ` : null}
           {retry ? (
             <button
               type="button"
@@ -325,14 +492,6 @@ export function PackingCard({
             >
               {labels.retry}
             </button>
-          ) : null}
-          {manualDispatch ? (
-            <a
-              href="#dispatch"
-              className="font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline"
-            >
-              {labels.chooseCourier}
-            </a>
           ) : null}
         </p>
       ) : null}

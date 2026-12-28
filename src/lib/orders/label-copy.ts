@@ -32,6 +32,19 @@ const COPY = {
       "The cheapest suitable service costs more than we quoted the buyer, so we did not buy it. Choose a courier yourself.",
     noService:
       "No suitable courier service was found for this parcel. Choose a courier yourself.",
+    courierOptions: "Courier options",
+    quoting: "Getting courier prices…",
+    quoteFailed: "We could not get courier prices.",
+    overAllowance: "Costs more than the delivery fee the buyer paid",
+    days: (n: number | null) =>
+      n == null ? "transit time not quoted" : `${n} day${n === 1 ? "" : "s"}`,
+    alreadyBought: "Label already bought",
+    pickAnother: "Pick another option above and try again",
+    choiceOverAllowance:
+      "That courier option costs more than the delivery fee the buyer paid, so we did not buy it.",
+    choiceMissing: "Pick a courier option for every parcel.",
+    choiceInvalid:
+      "That courier option is no longer valid for this parcel. Refresh the prices and pick again.",
     partial: (bought: number, total: number) =>
       `Label ${bought} of ${total} is bought. Try again to buy the rest.`,
     genericFail:
@@ -80,6 +93,19 @@ const COPY = {
       "Le service adapté le moins cher coûte plus cher que le devis envoyé à l'acheteur, donc nous ne l'avons pas acheté. Choisissez vous-même un transporteur.",
     noService:
       "Aucun service de transporteur adapté n'a été trouvé pour ce colis. Choisissez vous-même un transporteur.",
+    courierOptions: "Options de transporteur",
+    quoting: "Recherche des prix des transporteurs…",
+    quoteFailed: "Nous n'avons pas pu obtenir les prix des transporteurs.",
+    overAllowance: "Coûte plus que les frais de livraison payés par l'acheteur",
+    days: (n: number | null) =>
+      n == null ? "délai non communiqué" : `${n} jour${n > 1 ? "s" : ""}`,
+    alreadyBought: "Étiquette déjà achetée",
+    pickAnother: "Choisissez une autre option ci-dessus et réessayez",
+    choiceOverAllowance:
+      "Cette option de transporteur coûte plus que les frais de livraison payés par l'acheteur, donc nous ne l'avons pas achetée.",
+    choiceMissing: "Choisissez une option de transporteur pour chaque colis.",
+    choiceInvalid:
+      "Cette option de transporteur n'est plus valable pour ce colis. Actualisez les prix et choisissez à nouveau.",
     partial: (bought: number, total: number) =>
       `L'étiquette ${bought} sur ${total} est achetée. Réessayez pour acheter le reste.`,
     genericFail:
@@ -144,6 +170,15 @@ export function sellerLabelFailure(params: {
   }
   if (reason === "no_suitable_service") {
     return { message: copy.noService, retry: false, manualDispatch: true };
+  }
+  if (reason === "rate_over_allowance") {
+    return { message: copy.choiceOverAllowance, retry: false, manualDispatch: true };
+  }
+  if (reason === "rate_choice_missing") {
+    return { message: copy.choiceMissing, retry: false, manualDispatch: true };
+  }
+  if (reason === "rate_choice_invalid") {
+    return { message: copy.choiceInvalid, retry: false, manualDispatch: true };
   }
   if (reason === "address") {
     return {

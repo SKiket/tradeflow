@@ -4,6 +4,7 @@ import {
   buyOrderLabels,
   type BuyOrderLabelsDeps,
   type BuyOrderLabelsResult,
+  type RateChoice,
 } from "@/lib/orders/buy-order-labels";
 import {
   isSkipBuyReason,
@@ -131,11 +132,13 @@ export async function buyLabelsForOrder(params: {
   supabase: SupabaseClient;
   orderId: string;
   lang: LabelLang;
+  rateChoices?: RateChoice[];
   deps?: BuyOrderLabelsDeps;
 }): Promise<SellerBuyResult> {
   const result = await buyOrderLabels({
     supabase: params.supabase,
     orderId: params.orderId,
+    rateChoices: params.rateChoices,
     deps: params.deps,
   });
   return toSellerBuyResult(params.orderId, result, params.lang);
