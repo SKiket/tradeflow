@@ -85,9 +85,15 @@ export function refundSellerReversalPence(params: {
   sellerTransferPence: number;
   /** Sum of prior succeeded/pending refund amounts on the order. */
   alreadyRefundedPence?: number;
+  /** Already reversed for an extra label cost; taken off the transfer first. */
+  sellerExtraRecoveredPence?: number;
 }): number {
   const goods = Math.max(0, Math.floor(params.goodsTotalPence));
-  const transfer = Math.max(0, Math.floor(params.sellerTransferPence));
+  const recovered = Math.max(0, Math.floor(params.sellerExtraRecoveredPence ?? 0));
+  const transfer = Math.max(
+    0,
+    Math.floor(params.sellerTransferPence) - recovered,
+  );
   const refund = Math.max(0, Math.floor(params.refundAmountPence));
   if (goods <= 0 || transfer <= 0 || refund <= 0) return 0;
 

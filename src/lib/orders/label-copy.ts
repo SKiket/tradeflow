@@ -36,6 +36,15 @@ const COPY = {
     quoting: "Getting courier prices…",
     quoteFailed: "We could not get courier prices.",
     overAllowance: "Costs more than the delivery fee the buyer paid",
+    extraCharged: (amount: string) => `+ ${amount} charged to you`,
+    extraAgree: (amount: string) =>
+      `I agree ${amount} will be deducted from my payout for this label`,
+    extraDeducted: (amount: string) => `Extra label cost deducted: ${amount}`,
+    extraNotRecovered: (amount: string) => `Not yet recovered: ${amount}`,
+    extraConfirmRequired:
+      "Confirm the extra label cost before buying this label.",
+    extraConfirmMismatch:
+      "The extra label cost changed. Refresh the prices and confirm again.",
     days: (n: number | null) =>
       n == null ? "transit time not quoted" : `${n} day${n === 1 ? "" : "s"}`,
     alreadyBought: "Label already bought",
@@ -97,6 +106,16 @@ const COPY = {
     quoting: "Recherche des prix des transporteurs…",
     quoteFailed: "Nous n'avons pas pu obtenir les prix des transporteurs.",
     overAllowance: "Coûte plus que les frais de livraison payés par l'acheteur",
+    extraCharged: (amount: string) => `+ ${amount} à votre charge`,
+    extraAgree: (amount: string) =>
+      `J'accepte que ${amount} soient déduits de mon versement pour cette étiquette`,
+    extraDeducted: (amount: string) =>
+      `Coût d'étiquette supplémentaire déduit : ${amount}`,
+    extraNotRecovered: (amount: string) => `Pas encore récupéré : ${amount}`,
+    extraConfirmRequired:
+      "Confirmez le coût d'étiquette supplémentaire avant d'acheter cette étiquette.",
+    extraConfirmMismatch:
+      "Le coût d'étiquette supplémentaire a changé. Actualisez les prix et confirmez à nouveau.",
     days: (n: number | null) =>
       n == null ? "délai non communiqué" : `${n} jour${n > 1 ? "s" : ""}`,
     alreadyBought: "Étiquette déjà achetée",
@@ -130,6 +149,14 @@ const COPY = {
 
 export function labelCopy(lang: LabelLang) {
   return COPY[lang];
+}
+
+/** GBP for seller label copy. EN £1.68, FR 1,68 £. */
+export function formatLabelPence(pence: number, lang: LabelLang): string {
+  if (lang === "fr") {
+    return `${(pence / 100).toFixed(2).replace(".", ",")} £`;
+  }
+  return `£${(pence / 100).toFixed(2)}`;
 }
 
 const EXISTING_ADDRESS_MESSAGES = [
@@ -173,6 +200,12 @@ export function sellerLabelFailure(params: {
   }
   if (reason === "rate_over_allowance") {
     return { message: copy.choiceOverAllowance, retry: false, manualDispatch: true };
+  }
+  if (reason === "extra_confirm_required") {
+    return { message: copy.extraConfirmRequired, retry: false, manualDispatch: false };
+  }
+  if (reason === "extra_confirm_mismatch") {
+    return { message: copy.extraConfirmMismatch, retry: false, manualDispatch: false };
   }
   if (reason === "rate_choice_missing") {
     return { message: copy.choiceMissing, retry: false, manualDispatch: true };

@@ -133,12 +133,14 @@ export async function buyLabelsForOrder(params: {
   orderId: string;
   lang: LabelLang;
   rateChoices?: RateChoice[];
+  confirmExtraPence?: number;
   deps?: BuyOrderLabelsDeps;
 }): Promise<SellerBuyResult> {
   const result = await buyOrderLabels({
     supabase: params.supabase,
     orderId: params.orderId,
     rateChoices: params.rateChoices,
+    confirmExtraPence: params.confirmExtraPence,
     absorbPlannedOverspend: true,
     deps: params.deps,
   });

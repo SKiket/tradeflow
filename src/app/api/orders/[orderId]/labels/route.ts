@@ -23,6 +23,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const lang = resolvePackLang(request.headers.get("accept-language"));
   const body = (await request.json().catch(() => null)) as {
     rateChoices?: unknown;
+    confirmExtraPence?: unknown;
   } | null;
   let rateChoices: RateChoice[] | undefined;
   if (body?.rateChoices !== undefined) {
@@ -41,6 +42,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
     orderId,
     lang,
     rateChoices,
+    confirmExtraPence:
+      typeof body?.confirmExtraPence === "number" &&
+      Number.isInteger(body.confirmExtraPence)
+        ? body.confirmExtraPence
+        : undefined,
   });
   if (!result.ok) {
     const status = result.reason?.includes("not found") ||

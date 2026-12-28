@@ -16,6 +16,10 @@ import {
   validateSellerParcels,
 } from "@/lib/orders/pack-order";
 import {
+  extraPence,
+  sellerExtraChargeEnabled,
+} from "@/lib/orders/seller-extra-cost";
+import {
   DispatchPrepError,
   loadValidatedShipAddresses,
 } from "@/lib/orders/shipping-rates";
@@ -44,6 +48,8 @@ export type ParcelRate = {
   allowedCarrier: boolean;
   withinAllowance: boolean;
   autoPick: boolean;
+  /** Seller charge for this option. 0 unless a bigger package is above the allowance. */
+  extraPence: number;
 };
 
 export type ParcelRates = {
@@ -59,6 +65,7 @@ export function toParcelRates(params: {
   service: DeliveryService;
   quotedCourierCostPence: number;
   asPlanned?: boolean;
+  chargeSellerExtra?: boolean;
 }): ParcelRate[] {
   const inputs = params.rates.map(mapShippoRate);
   const chosen = chooseRate({
@@ -84,6 +91,13 @@ export function toParcelRates(params: {
             rate.objectId === autoPickId ||
             isWithinAllowance(pricePence, params.quotedCourierCostPence),
           autoPick: rate.objectId === autoPickId,
+          extraPence: params.chargeSellerExtra
+            ? extraPence({
+                asPlanned: Boolean(params.asPlanned),
+                labelPricePence: pricePence,
+                quotedCourierCostPence: params.quotedCourierCostPence,
+              })
+            : 0,
         },
       ];
     })
@@ -156,6 +170,7 @@ export async function quoteParcelRates(
   const boughtIndexes = new Set((bought ?? []).map((row) => row.parcel_index));
 
   const planned = parcelsFromQuote(order.delivery_parcels);
+  const chargeSellerExtra = await sellerExtraChargeEnabled(supabase, orderId);
   const quoted = await Promise.all(
     parcels.map(async (parcel, parcelIndex): Promise<ParcelRates> => {
       const base = {
@@ -180,6 +195,7 @@ export async function quoteParcelRates(
         asPlanned:
           planned?.length === parcels.length &&
           isParcelAsPlanned(parcel, planned[parcelIndex]),
+        chargeSellerExtra,
       });
       if (!shipment.object_id || rates.length === 0) {
         const hint = (shipment.messages ?? [])

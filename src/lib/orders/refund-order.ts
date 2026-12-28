@@ -75,14 +75,22 @@ export async function initiateRefund(
   orderId: string,
   options?: { amountPence?: number; reason?: string },
 ): Promise<InitiateRefundOutcome> {
-  const { data: order, error } = await supabase
+  const refundSelect =
+    "id, order_ref, business_id, customer_id, thread_id, status, total_pence, delivery_fee_pence, refunded_amount_pence, stripe_payment_intent_id, seller_transfer_pence";
+  let { data: order, error } = await supabase
     .from("orders")
-    .select(
-      "id, order_ref, business_id, customer_id, thread_id, status, total_pence, delivery_fee_pence, refunded_amount_pence, stripe_payment_intent_id, seller_transfer_pence",
-    )
+    .select(`${refundSelect}, seller_extra_recovered_pence`)
     .eq("id", orderId)
     .is("deleted_at", null)
     .maybeSingle();
+  if (error && /seller_extra_/i.test(error.message)) {
+    ({ data: order, error } = await supabase
+      .from("orders")
+      .select(refundSelect)
+      .eq("id", orderId)
+      .is("deleted_at", null)
+      .maybeSingle());
+  }
 
   if (error) throw new Error(error.message);
   if (!order) throw new Error("ORDER_NOT_FOUND");
@@ -176,6 +184,12 @@ export async function initiateRefund(
       goodsTotalPence: row.total_pence,
       sellerTransferPence: row.seller_transfer_pence as number,
       alreadyRefundedPence: row.refunded_amount_pence ?? 0,
+      sellerExtraRecoveredPence:
+        typeof (order as { seller_extra_recovered_pence?: number })
+          .seller_extra_recovered_pence === "number"
+          ? (order as { seller_extra_recovered_pence: number })
+              .seller_extra_recovered_pence
+          : 0,
     });
     if (reversalPence > 0) {
       try {

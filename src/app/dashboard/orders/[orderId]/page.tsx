@@ -19,6 +19,7 @@ import {
   formatParcelBreakdown,
   parseStoredParcels,
 } from "@/lib/orders/parcel-packing";
+import { formatLabelPence, labelCopy } from "@/lib/orders/label-copy";
 import { packCopy, resolvePackLang } from "@/lib/orders/pack-copy";
 import { parcelsFromQuote } from "@/lib/orders/pack-order";
 import {
@@ -203,6 +204,24 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
       orderId,
       error: readyLookup.error.message,
     });
+  }
+  let extraCostPence = 0;
+  let extraRecoveredPence = 0;
+  const extraLookup = await supabase
+    .from("orders")
+    .select("seller_extra_label_cost_pence, seller_extra_recovered_pence")
+    .eq("id", orderId)
+    .eq("business_id", businessId)
+    .maybeSingle();
+  if (!extraLookup.error && extraLookup.data) {
+    extraCostPence =
+      typeof extraLookup.data.seller_extra_label_cost_pence === "number"
+        ? extraLookup.data.seller_extra_label_cost_pence
+        : 0;
+    extraRecoveredPence =
+      typeof extraLookup.data.seller_extra_recovered_pence === "number"
+        ? extraLookup.data.seller_extra_recovered_pence
+        : 0;
   }
   const quotedParcels =
     parcelsFromQuote(
@@ -488,6 +507,19 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
 
       {showShipping ? (
         <ShippingCard lang={packLang} parcels={shippingParcels} />
+      ) : null}
+
+      {extraCostPence > 0 ? (
+        <p className="text-sm text-[var(--tf-text-secondary)]">
+          {labelCopy(packLang).extraDeducted(
+            formatLabelPence(extraCostPence, packLang),
+          )}
+          {extraRecoveredPence < extraCostPence
+            ? ` ${labelCopy(packLang).extraNotRecovered(
+                formatLabelPence(extraCostPence - extraRecoveredPence, packLang),
+              )}`
+            : ""}
+        </p>
       ) : null}
 
       <OrderActions

@@ -23,6 +23,12 @@ import {
 } from "@/lib/orders/pack-order";
 import { parseStoredParcels } from "@/lib/orders/parcel-packing";
 import {
+  extraPence,
+  recoverSellerExtraLabelCost,
+  sellerExtraChargeEnabled,
+  type SellerExtraRecoveryDeps,
+} from "@/lib/orders/seller-extra-cost";
+import {
   DispatchPrepError,
   loadValidatedShipAddresses,
 } from "@/lib/orders/shipping-rates";
@@ -78,7 +84,7 @@ export type BuyOrderLabelsDeps = {
   retrieveRate?: typeof retrieveRate;
   retrieveShipment?: typeof retrieveShipment;
   captureMessage?: typeof Sentry.captureMessage;
-};
+} & SellerExtraRecoveryDeps;
 
 const OVERSPEND_ALERT_PENCE = 500;
 
@@ -245,6 +251,37 @@ export function mapShippoRate(rate: ShippoRate): CourierRateInput & { objectId: 
   };
 }
 
+function extraForShipments(
+  order: Record<string, unknown>,
+  packedParcels: PackedParcelRecord[],
+  shipments: OrderShipmentRow[],
+): number {
+  const planned = parcelsFromQuote(order.delivery_parcels);
+  const quoted = quotedCourierCostsForParcels({
+    packedParcels,
+    quotedParcels: order.delivery_parcels,
+    service: parseDeliveryService(order.delivery_service),
+    orderCourierCostPence:
+      typeof order.delivery_courier_cost_pence === "number"
+        ? order.delivery_courier_cost_pence
+        : 0,
+  });
+  return shipments.reduce((sum, row) => {
+    const index = row.parcel_index;
+    const asPlanned =
+      planned?.length === packedParcels.length &&
+      isParcelAsPlanned(packedParcels[index]!, planned[index]);
+    return (
+      sum +
+      extraPence({
+        asPlanned,
+        labelPricePence: row.label_cost_pence,
+        quotedCourierCostPence: quoted[index] ?? 0,
+      })
+    );
+  }, 0);
+}
+
 function fail(
   bought: number,
   total: number,
@@ -279,6 +316,8 @@ type BuyOrderLabelsParams = {
   supabase: SupabaseClient;
   orderId: string;
   rateChoices?: RateChoice[];
+  /** Seller-confirmed extra label cost, recomputed on the server. */
+  confirmExtraPence?: number;
   /** Seller's own purchase: parcels packed as planned skip the allowance cap. */
   absorbPlannedOverspend?: boolean;
   deps?: BuyOrderLabelsDeps;
@@ -304,6 +343,17 @@ export async function buyOrderLabels(
   if (order.status === ORDER_STATUS.DISPATCHED || order.status === ORDER_STATUS.DELIVERED) {
     const existing = await loadShipments(params.supabase, params.orderId);
     if (!existing.ok) return fail(0, total, 0, existing.reason);
+    if (
+      packedCheck.ok &&
+      params.absorbPlannedOverspend &&
+      (await sellerExtraChargeEnabled(params.supabase, params.orderId))
+    ) {
+      await recoverSellerExtraLabelCost({
+        orderId: params.orderId,
+        extraPence: extraForShipments(order, packedCheck.parcels, existing.rows),
+        deps: params.deps,
+      });
+    }
     return { ok: true, shipments: existing.rows, dispatched: true };
   }
   if (order.delivery_method === "collect") {
@@ -392,6 +442,17 @@ async function buyClaimedOrderLabels(
   const asPlanned = (index: number) =>
     planned?.length === packedParcels.length &&
     isParcelAsPlanned(packedParcels[index]!, planned[index]);
+  const chargeSeller =
+    params.rateChoices != null &&
+    (await sellerExtraChargeEnabled(params.supabase, params.orderId));
+  const parcelExtra = (index: number, pricePence: number) =>
+    chargeSeller
+      ? extraPence({
+          asPlanned: asPlanned(index),
+          labelPricePence: pricePence,
+          quotedCourierCostPence: quotedCosts[index] ?? 0,
+        })
+      : 0;
 
   const chosenRates = new Map<
     number,
@@ -447,10 +508,29 @@ async function buyClaimedOrderLabels(
             })
           : null;
         if (!cheapest?.ok || cheapest.rate.objectId !== rate.object_id) {
-          return reject(index, "rate_over_allowance");
+          if (!chargeSeller || asPlanned(index)) {
+            return reject(index, "rate_over_allowance");
+          }
         }
       }
       chosenRates.set(index, { shipment, rate: mapShippoRate(rate) });
+    }
+    let extraTotal = 0;
+    for (let index = 0; index < packedParcels.length; index += 1) {
+      const bought = byIndex.get(index);
+      const price = bought
+        ? bought.label_cost_pence
+        : poundsToPence(chosenRates.get(index)!.rate.amount);
+      if (price != null) extraTotal += parcelExtra(index, price);
+    }
+    if (extraTotal > 0 && params.confirmExtraPence == null) {
+      return fail(byIndex.size, packedParcels.length, 0, "extra_confirm_required");
+    }
+    if (
+      params.confirmExtraPence != null &&
+      params.confirmExtraPence !== extraTotal
+    ) {
+      return fail(byIndex.size, packedParcels.length, 0, "extra_confirm_mismatch");
     }
   }
 
@@ -635,5 +715,16 @@ async function buyClaimedOrderLabels(
   }
 
   await clearAutoLabelFailure(params.supabase, params.orderId);
+  if (chargeSeller) {
+    const extraTotal = shipments.reduce(
+      (sum, row) => sum + parcelExtra(row.parcel_index, row.label_cost_pence),
+      0,
+    );
+    await recoverSellerExtraLabelCost({
+      orderId: params.orderId,
+      extraPence: extraTotal,
+      deps: params.deps,
+    });
+  }
   return { ok: true, shipments, dispatched: true };
 }

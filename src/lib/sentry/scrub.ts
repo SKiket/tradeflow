@@ -178,6 +178,7 @@ export function scrubSentryEvent(
   if (
     fingerprint0 === "dispute_unmatched_order" ||
     fingerprint0 === "planned_parcel_overspend" ||
+    fingerprint0 === "seller_label_extra_recovery" ||
     event.tags?.event === "dispute_unmatched_order"
   ) {
     delete event.exception;

@@ -12,7 +12,11 @@ import {
   type SizeClass,
 } from "@/lib/orders/delivery-rates";
 import { formatPence } from "@/lib/orders/display";
-import { containsRawShippoLeak, labelCopy } from "@/lib/orders/label-copy";
+import {
+  containsRawShippoLeak,
+  formatLabelPence,
+  labelCopy,
+} from "@/lib/orders/label-copy";
 import {
   packCopy,
   planLimitMessage,
@@ -123,6 +127,7 @@ export function PackingCard({
   const [quoteRun, setQuoteRun] = useState(0);
   const [choices, setChoices] = useState<Record<number, string>>({});
   const [biggerOpen, setBiggerOpen] = useState(false);
+  const [extraAgreed, setExtraAgreed] = useState(false);
   const hasPlan = quotedParcels.length > 0;
 
   const quoteKey = packedAt
@@ -131,9 +136,16 @@ export function PackingCard({
   const current = quote && quote.key === quoteKey ? quote : null;
   const quoting = Boolean(quoteKey) && !current;
   const toBuy = (current?.parcels ?? []).filter((parcel) => !parcel.alreadyBought);
+  const extraTotal = toBuy.reduce((sum, parcel) => {
+    const rate = parcel.rates.find(
+      (row) => row.objectId === choices[parcel.parcelIndex],
+    );
+    return sum + (rate?.extraPence ?? 0);
+  }, 0);
   const canBuy =
     Boolean(current && !current.error) &&
-    toBuy.every((parcel) => Boolean(choices[parcel.parcelIndex]));
+    toBuy.every((parcel) => Boolean(choices[parcel.parcelIndex])) &&
+    (extraTotal <= 0 || extraAgreed);
 
   useEffect(() => {
     if (!quoteKey) return;
@@ -158,6 +170,7 @@ export function PackingCard({
           if (auto) picks[parcel.parcelIndex] = auto.objectId;
         }
         setChoices(picks);
+        setExtraAgreed(false);
         setQuote({ key: quoteKey, parcels: json.parcels, error: null });
       } catch (err) {
         if (cancelled) return;
@@ -230,6 +243,7 @@ export function PackingCard({
                   parcelIndex: parcel.parcelIndex,
                   rateObjectId: choices[parcel.parcelIndex],
                 })),
+                confirmExtraPence: extraTotal,
               }
             : {},
         ),
@@ -338,6 +352,7 @@ export function PackingCard({
                   ) : null}
                   {parcel.rates.map((rate) => {
                     const checked = choices[parcel.parcelIndex] === rate.objectId;
+                    const selectable = rate.withinAllowance || rate.extraPence > 0;
                     return (
                       <label
                         key={rate.objectId}
@@ -346,7 +361,7 @@ export function PackingCard({
                             ? "border-[var(--copalla-navy)] bg-[var(--tf-bg-page)]"
                             : "border-[var(--tf-border)]"
                         } ${
-                          rate.withinAllowance
+                          selectable
                             ? "cursor-pointer text-[var(--tf-text-primary)]"
                             : "cursor-not-allowed text-[var(--tf-text-muted)]"
                         }`}
@@ -357,13 +372,14 @@ export function PackingCard({
                           className="mt-1"
                           value={rate.objectId}
                           checked={checked}
-                          disabled={!rate.withinAllowance}
-                          onChange={() =>
+                          disabled={!selectable}
+                          onChange={() => {
+                            setExtraAgreed(false);
                             setChoices((prev) => ({
                               ...prev,
                               [parcel.parcelIndex]: rate.objectId,
-                            }))
-                          }
+                            }));
+                          }}
                         />
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span>
@@ -373,7 +389,13 @@ export function PackingCard({
                             </span>{" "}
                             - {labels.days(rate.estimatedDays)}
                           </span>
-                          {rate.withinAllowance ? null : (
+                          {rate.extraPence > 0 ? (
+                            <span className="text-xs font-sans tabular-nums">
+                              {labels.extraCharged(
+                                formatLabelPence(rate.extraPence, lang),
+                              )}
+                            </span>
+                          ) : rate.withinAllowance ? null : (
                             <span className="text-xs">{labels.overAllowance}</span>
                           )}
                         </span>
@@ -384,6 +406,20 @@ export function PackingCard({
               ))
             )}
           </div>
+          {extraTotal > 0 ? (
+            <label className="flex items-start gap-2 text-sm text-[var(--tf-text-primary)]">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={extraAgreed}
+                disabled={busy}
+                onChange={(event) => setExtraAgreed(event.target.checked)}
+              />
+              <span>
+                {labels.extraAgree(formatLabelPence(extraTotal, lang))}
+              </span>
+            </label>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
