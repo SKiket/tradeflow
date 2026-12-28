@@ -31,6 +31,11 @@ import {
   whatsappConnectionStatus,
 } from "@/lib/settings/status";
 import { validateDispatchDays } from "@/lib/orders/delivery-estimate";
+import {
+  COLLECT_DETAIL_MAX,
+  collectDetailsNeedPlaceNote,
+  normaliseCollectDetail,
+} from "@/lib/orders/collect-details";
 import { t } from "@/lib/i18n";
 
 const AI_TONES = ["friendly", "professional", "concise", "warm"] as const;
@@ -78,6 +83,9 @@ export type SettingsFormValues = {
   shop_faq: FaqItem[];
   delivery_info: string | null;
   delivery_collect_enabled: boolean;
+  collect_address: string | null;
+  collect_hours: string | null;
+  collect_instructions: string | null;
   delivery_standard_enabled: boolean;
   delivery_free_threshold_pence: number | null;
   dispatch_days: number[];
@@ -165,6 +173,13 @@ export function SettingsForm({
   );
   const [collectEnabled, setCollectEnabled] = useState(
     business.delivery_collect_enabled !== false,
+  );
+  const [collectAddress, setCollectAddress] = useState(
+    business.collect_address ?? "",
+  );
+  const [collectHours, setCollectHours] = useState(business.collect_hours ?? "");
+  const [collectInstructions, setCollectInstructions] = useState(
+    business.collect_instructions ?? "",
   );
   const [deliveryEnabled, setDeliveryEnabled] = useState(
     business.delivery_standard_enabled !== false,
@@ -299,6 +314,9 @@ export function SettingsForm({
           shop_faq: shopNorm.value.shop_faq,
           delivery_info: shopNorm.value.delivery_info,
           delivery_collect_enabled: collectEnabled,
+          collect_address: normaliseCollectDetail(collectAddress),
+          collect_hours: normaliseCollectDetail(collectHours),
+          collect_instructions: normaliseCollectDetail(collectInstructions),
           delivery_standard_enabled: deliveryEnabled,
           delivery_free_threshold_pence: freeThresholdPence,
           dispatch_days: [...dispatchDays].sort((a, b) => a - b),
@@ -328,6 +346,64 @@ export function SettingsForm({
         .select("id")
         .maybeSingle();
 
+      if (
+        updateError &&
+        /collect_address|collect_hours|collect_instructions/i.test(
+          updateError.message,
+        )
+      ) {
+        const retryCollect = await supabase
+          .from("businesses")
+          .update({
+            name: trimmedName,
+            dispatch_address_line1: line1.trim() || null,
+            dispatch_city: city.trim() || null,
+            dispatch_postcode: postcode.trim() || null,
+            returns_policy_text: returnsPolicy.trim() || null,
+            return_window_days: Number.isFinite(
+              Number.parseInt(returnWindowDays, 10),
+            )
+              ? Math.trunc(Number.parseInt(returnWindowDays, 10))
+              : (business.return_window_days ?? DEFAULT_RETURN_WINDOW_DAYS),
+            ai_tone: aiTone.trim() || "friendly",
+            shop_link_in_chats: shopLinkInChats,
+            shop_faq: shopNorm.value.shop_faq,
+            delivery_info: shopNorm.value.delivery_info,
+            delivery_collect_enabled: collectEnabled,
+            delivery_standard_enabled: deliveryEnabled,
+            delivery_free_threshold_pence: freeThresholdPence,
+            dispatch_days: [...dispatchDays].sort((a, b) => a - b),
+            dispatch_cutoff_hour:
+              Number.isInteger(parsedCutoff) &&
+              parsedCutoff >= 8 &&
+              parsedCutoff <= 20
+                ? parsedCutoff
+                : 15,
+            dispatch_handling_days:
+              Number.isInteger(parsedHandling) &&
+              parsedHandling >= 0 &&
+              parsedHandling <= 2
+                ? parsedHandling
+                : 0,
+            next_day_enabled: nextDayEnabled,
+            auto_labels_enabled: autoLabelsEnabled,
+            default_low_stock_threshold: parseThreshold(
+              lowStock,
+              business.default_low_stock_threshold ?? 5,
+            ),
+            storefront_accent_color: parseAccentHex(accent),
+            logo_url: logoUrl?.trim() || null,
+            banner_url: bannerUrl?.trim() || null,
+          })
+          .eq("id", business.id)
+          .select("id")
+          .maybeSingle();
+        if (retryCollect.error) throw new Error(retryCollect.error.message);
+        if (!retryCollect.data) throw new Error("Couldn't save settings.");
+        setSuccess("Settings saved.");
+        router.refresh();
+        return;
+      }
       if (
         updateError &&
         /auto_labels_enabled/i.test(updateError.message)
@@ -615,6 +691,62 @@ export function SettingsForm({
               </span>
             </span>
           </label>
+          {collectEnabled ? (
+            <div className="space-y-3 rounded-lg border border-[var(--tf-border)] p-3">
+              <div className="space-y-1">
+                <Label htmlFor="collect-address">
+                  {t("collect.address_label", "en")} /{" "}
+                  {t("collect.address_label", "fr")}
+                </Label>
+                <Input
+                  id="collect-address"
+                  value={collectAddress}
+                  onChange={(event) => setCollectAddress(event.target.value)}
+                  maxLength={COLLECT_DETAIL_MAX}
+                  disabled={pending}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="collect-hours">
+                  {t("collect.hours_label", "en")} / {t("collect.hours_label", "fr")}
+                </Label>
+                <Input
+                  id="collect-hours"
+                  value={collectHours}
+                  onChange={(event) => setCollectHours(event.target.value)}
+                  maxLength={COLLECT_DETAIL_MAX}
+                  placeholder="Mon-Fri 9am-5pm, Sat 10am-1pm"
+                  disabled={pending}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="collect-instructions">
+                  {t("collect.instructions_label", "en")} /{" "}
+                  {t("collect.instructions_label", "fr")}
+                </Label>
+                <Input
+                  id="collect-instructions"
+                  value={collectInstructions}
+                  onChange={(event) =>
+                    setCollectInstructions(event.target.value)
+                  }
+                  maxLength={COLLECT_DETAIL_MAX}
+                  placeholder="Ring the bell, parcels are on the porch"
+                  disabled={pending}
+                />
+              </div>
+              {collectDetailsNeedPlaceNote(collectEnabled, {
+                address: normaliseCollectDetail(collectAddress),
+                hours: normaliseCollectDetail(collectHours),
+                instructions: normaliseCollectDetail(collectInstructions),
+              }) ? (
+                <p className="rounded-lg border border-tradeflow-status-warning-border bg-tradeflow-status-warning px-3 py-2 text-xs text-tradeflow-status-warning-text">
+                  {t("collect.missing_place", "en")} /{" "}
+                  {t("collect.missing_place", "fr")}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <label className="flex items-start gap-3 text-sm">
             <input
               type="checkbox"

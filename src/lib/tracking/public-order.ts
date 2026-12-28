@@ -6,6 +6,8 @@ import { isMissingColumnError } from "@/lib/orders/delivery-options";
 import type { OrderStatus } from "@/lib/orders/status";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+import { collectDetailsFromRow } from "@/lib/orders/collect-details";
+
 import { readyForCollectionAtOrNull } from "./collect-tracking";
 import { carrierTrackingUrl } from "./carrier";
 import {
@@ -59,6 +61,9 @@ export type PublicTrackingOrder = {
   deliveryMethod: string | null;
   /** When the seller marked a collect order ready. Null if not ready or column missing. */
   readyForCollectionAt: string | null;
+  collectAddress: string | null;
+  collectHours: string | null;
+  collectInstructions: string | null;
   deliveryService: string | null;
   estimatedDeliveryFrom: string | null;
   estimatedDeliveryTo: string | null;
@@ -276,6 +281,32 @@ export const fetchPublicTrackingOrder = cache(
         ? order.delivery_method.trim() || null
         : null;
 
+    let collectAddress: string | null = null;
+    let collectHours: string | null = null;
+    let collectInstructions: string | null = null;
+    if (deliveryMethod === "collect" && readyForCollectionAt) {
+      const { data: orderBiz } = await supabase
+        .from("orders")
+        .select("business_id")
+        .eq("id", orderId)
+        .maybeSingle();
+      const businessId =
+        typeof orderBiz?.business_id === "string" ? orderBiz.business_id : null;
+      if (businessId) {
+        const detailsLookup = await supabase
+          .from("businesses")
+          .select("collect_address, collect_hours, collect_instructions")
+          .eq("id", businessId)
+          .maybeSingle();
+        if (!detailsLookup.error) {
+          const details = collectDetailsFromRow(detailsLookup.data);
+          collectAddress = details.address;
+          collectHours = details.hours;
+          collectInstructions = details.instructions;
+        }
+      }
+    }
+
     return {
       orderRef: order.order_ref as string,
       status: order.status as OrderStatus,
@@ -294,6 +325,9 @@ export const fetchPublicTrackingOrder = cache(
       whatsappPhoneE164: phone,
       deliveryMethod,
       readyForCollectionAt,
+      collectAddress,
+      collectHours,
+      collectInstructions,
       deliveryService:
         typeof (order as { delivery_service?: unknown }).delivery_service ===
         "string"

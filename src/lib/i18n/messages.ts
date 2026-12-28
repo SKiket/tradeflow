@@ -458,6 +458,46 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Good news, your order {orderRef} is ready to collect. Reply here to arrange a time.",
     fr: "Bonne nouvelle, votre commande {orderRef} est prête à retirer. Répondez ici pour convenir d'un horaire.",
   },
+  "collect.ready_intro": {
+    en: "Good news, your order {orderRef} is ready to collect.",
+    fr: "Bonne nouvelle, votre commande {orderRef} est prête à retirer.",
+  },
+  "collect.from": {
+    en: "Collect from: {address}",
+    fr: "Retrait à : {address}",
+  },
+  "collect.hours": {
+    en: "Collection hours: {hours}",
+    fr: "Horaires de retrait : {hours}",
+  },
+  "collect.reply_time": {
+    en: "Reply with the day and time you plan to come.",
+    fr: "Répondez avec le jour et l'heure où vous comptez venir.",
+  },
+  "collect.address_label": {
+    en: "Collection address or meeting point",
+    fr: "Adresse de retrait ou point de rendez-vous",
+  },
+  "collect.hours_label": {
+    en: "Collection days and hours",
+    fr: "Jours et horaires de retrait",
+  },
+  "collect.instructions_label": {
+    en: "Instructions",
+    fr: "Instructions",
+  },
+  "collect.missing_place": {
+    en: "Buyers will not see where or when to collect",
+    fr: "Les acheteurs ne verront pas où ni quand retirer",
+  },
+  "collect.buyers_told": {
+    en: "Buyers are told: {address} / {hours}",
+    fr: "Les acheteurs voient : {address} / {hours}",
+  },
+  "collect.details_heading": {
+    en: "Collection details",
+    fr: "Détails du retrait",
+  },
   "collect.badge_to_prepare": {
     en: "Paid, to prepare",
     fr: "Payée, à préparer",

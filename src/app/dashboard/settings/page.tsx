@@ -10,6 +10,7 @@ import { storefrontUrl } from "@/lib/storefront/url";
 import { SettingsForm, type SettingsFormValues } from "./settings-form";
 import { YourDataSection } from "./your-data-section";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
+import { isMissingColumnError } from "@/lib/orders/delivery-options";
 
 import { requireSeller } from "../require-seller";
 
@@ -121,6 +122,9 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       : [],
     delivery_info: (data.delivery_info as string | null) ?? null,
     delivery_collect_enabled: data.delivery_collect_enabled !== false,
+    collect_address: null,
+    collect_hours: null,
+    collect_instructions: null,
     delivery_standard_enabled: data.delivery_standard_enabled !== false,
     delivery_free_threshold_pence:
       typeof data.delivery_free_threshold_pence === "number"
@@ -195,6 +199,27 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       });
     })(),
   };
+
+  const collectLookup = await supabase
+    .from("businesses")
+    .select("collect_address, collect_hours, collect_instructions")
+    .eq("id", businessId)
+    .maybeSingle();
+  if (!collectLookup.error && collectLookup.data) {
+    business.collect_address =
+      (collectLookup.data.collect_address as string | null) ?? null;
+    business.collect_hours =
+      (collectLookup.data.collect_hours as string | null) ?? null;
+    business.collect_instructions =
+      (collectLookup.data.collect_instructions as string | null) ?? null;
+  } else if (
+    collectLookup.error &&
+    !isMissingColumnError(collectLookup.error.message, "collect_address")
+  ) {
+    console.error("[settings] collect details lookup failed", {
+      error: collectLookup.error.message,
+    });
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">

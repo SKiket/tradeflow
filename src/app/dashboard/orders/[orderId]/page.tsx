@@ -7,6 +7,10 @@ import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-lan
 import { isOpenDisputeStatus } from "@/lib/disputes/constants";
 import { collectBadge, deliveryBadge } from "@/lib/orders/collect-badge";
 import {
+  collectDetailsFromRow,
+  sellerCollectToldLine,
+} from "@/lib/orders/collect-details";
+import {
   deliveryMethodLabel,
   deliveryServiceLabel,
   isMissingColumnError,
@@ -222,6 +226,17 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
       typeof extraLookup.data.seller_extra_recovered_pence === "number"
         ? extraLookup.data.seller_extra_recovered_pence
         : 0;
+  }
+  let collectDetails = collectDetailsFromRow(null);
+  if (order.delivery_method === "collect") {
+    const collectLookup = await supabase
+      .from("businesses")
+      .select("collect_address, collect_hours, collect_instructions")
+      .eq("id", businessId)
+      .maybeSingle();
+    if (!collectLookup.error) {
+      collectDetails = collectDetailsFromRow(collectLookup.data);
+    }
   }
   const quotedParcels =
     parcelsFromQuote(
@@ -519,6 +534,15 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                 formatLabelPence(extraCostPence - extraRecoveredPence, packLang),
               )}`
             : ""}
+        </p>
+      ) : null}
+
+      {order.delivery_method === "collect" ? (
+        <p
+          className="text-sm text-[var(--tf-text-secondary)]"
+          data-tf-collect-told
+        >
+          {sellerCollectToldLine(packLang, collectDetails)}
         </p>
       ) : null}
 

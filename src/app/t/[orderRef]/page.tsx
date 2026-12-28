@@ -20,6 +20,10 @@ import { orderTrackingUrl } from "@/lib/storefront/url";
 import { waMeOrderHelpUrl } from "@/lib/storefront/whatsapp-order";
 import { cn } from "@/lib/utils";
 import {
+  collectDetailsFromRow,
+  showCollectDetailsCard,
+} from "@/lib/orders/collect-details";
+import {
   collectMilestoneSteps,
   collectStatusLine,
 } from "@/lib/tracking/collect-tracking";
@@ -396,6 +400,36 @@ function TrackingView({
                 )
               : t("tracking.ready_to_collect", lang)}
           </p>
+          {showCollectDetailsCard({
+            deliveryMethod: order.deliveryMethod,
+            readyForCollectionAt: order.readyForCollectionAt,
+            details: collectDetailsFromRow({
+              collect_address: order.collectAddress,
+              collect_hours: order.collectHours,
+              collect_instructions: order.collectInstructions,
+            }),
+          }) ? (
+            <div className="mt-3 space-y-1" data-tf-collect-details>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
+                {t("collect.details_heading", lang)}
+              </p>
+              {order.collectAddress ? (
+                <p className="text-sm text-[var(--tf-text-primary)]">
+                  {t("collect.from", lang, { address: order.collectAddress })}
+                </p>
+              ) : null}
+              {order.collectHours ? (
+                <p className="text-sm text-[var(--tf-text-primary)]">
+                  {t("collect.hours", lang, { hours: order.collectHours })}
+                </p>
+              ) : null}
+              {order.collectInstructions ? (
+                <p className="text-sm text-[var(--tf-text-secondary)]">
+                  {order.collectInstructions}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </section>
       ) : order.shipment?.trackingNumber ? (
         <section className="mt-8 rounded-2xl border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] p-4 shadow-sm">

@@ -7,6 +7,10 @@ import {
   isMissingColumnError,
   type DeliveryMethod,
 } from "@/lib/orders/delivery-options";
+import {
+  collectDetailsFromRow,
+  collectReadyMessage,
+} from "@/lib/orders/collect-details";
 import { canShowReadyForCollectionButton } from "@/lib/orders/ready-for-collection";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { orderTrackingUrl } from "@/lib/storefront/url";
@@ -741,7 +745,15 @@ export async function markReadyForCollection(
   }
 
   const lang = await customerLang(row.customer_id);
-  const message = t("collect.ready", lang, { orderRef: row.order_ref });
+  const detailsLookup = await supabase
+    .from("businesses")
+    .select("collect_address, collect_hours, collect_instructions")
+    .eq("id", row.business_id)
+    .maybeSingle();
+  const details = detailsLookup.error
+    ? collectDetailsFromRow(null)
+    : collectDetailsFromRow(detailsLookup.data);
+  const message = collectReadyMessage(lang, row.order_ref, details);
 
   let outboundMessageId = "";
   try {
