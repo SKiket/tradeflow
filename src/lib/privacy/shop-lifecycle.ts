@@ -12,6 +12,7 @@ import {
   SHOP_CLOSE_GRACE_DAYS,
 } from "@/lib/privacy/constants";
 import { getStripe } from "@/lib/stripe/client";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 export type ShopCloseResult =
   | { ok: true; purgeAfter: string }
@@ -268,10 +269,15 @@ export async function purgeClosedShop(
     };
   }
 
-  const { data: customers } = await supabase
-    .from("customers")
-    .select("id, deleted_at, name")
-    .eq("business_id", params.businessId);
+  const { rows: customers } = await fetchAllRows((from, to) =>
+    supabase
+      .from("customers")
+      .select("id, deleted_at, name")
+      .eq("business_id", params.businessId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
 
   const { count: orderCount } = await supabase
     .from("orders")
@@ -297,13 +303,13 @@ export async function purgeClosedShop(
     .eq("business_id", params.businessId);
   counts.productImagesDeleted = imageCount ?? 0;
 
-  counts.customersErased = (customers ?? []).length;
+  counts.customersErased = customers.length;
 
   if (dryRun) {
     return { ok: true, dryRun: true, counts };
   }
 
-  for (const customer of customers ?? []) {
+  for (const customer of customers) {
     const result = await eraseCustomer(supabase, {
       businessId: params.businessId,
       customerId: customer.id as string,

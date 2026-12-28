@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireUser } from "@/lib/api/auth";
 import { resolveActiveOwnedBusiness } from "@/lib/auth/active-business";
+import { fetchExistingProductNames } from "@/lib/products/catalog";
 import { createCatalogProducts } from "@/lib/products/create";
 import {
   CSV_TEMPLATE,
@@ -72,17 +73,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: defaultsError.message }, { status: 500 });
   }
 
-  const { data: existingRows, error: existingError } = await auth.supabase
-    .from("products")
-    .select("name")
-    .eq("business_id", business.id)
-    .is("deleted_at", null);
+  const { names: existingNames, error: existingError } =
+    await fetchExistingProductNames(auth.supabase, business.id);
   if (existingError) {
-    return NextResponse.json({ error: existingError.message }, { status: 500 });
+    return NextResponse.json({ error: existingError }, { status: 500 });
   }
 
   const parsed = parseCatalogCsv(body.csv, {
-    existingNames: (existingRows ?? []).map((row) => row.name as string),
+    existingNames,
     defaultLowStockThreshold:
       (businessRow?.default_low_stock_threshold as number | null) ?? 5,
   });

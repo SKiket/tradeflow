@@ -9,6 +9,17 @@ import {
   redactTwilioMessageResources,
   type TwilioRedactCounts,
 } from "@/lib/privacy/twilio-redact";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
+
+const IN_CHUNK = 200;
+
+function chunkIds(ids: string[]): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += IN_CHUNK) {
+    chunks.push(ids.slice(i, i + IN_CHUNK));
+  }
+  return chunks;
+}
 
 /** Orders that must be settled before buyer erasure. */
 export const ERASURE_BLOCKING_STATUSES: readonly string[] = [
@@ -89,18 +100,23 @@ export async function findErasureBlocks(
   businessId: string,
   customerId: string,
 ): Promise<{ blocked: boolean; reason: string; orderRefs: string[] }> {
-  const { data: orders, error } = await supabase
-    .from("orders")
-    .select("id, order_ref, status")
-    .eq("business_id", businessId)
-    .eq("customer_id", customerId)
-    .is("deleted_at", null);
+  const { rows: orders, error } = await fetchAllRows((from, to) =>
+    supabase
+      .from("orders")
+      .select("id, order_ref, status")
+      .eq("business_id", businessId)
+      .eq("customer_id", customerId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
 
   if (error) {
-    return { blocked: true, reason: error.message, orderRefs: [] };
+    return { blocked: true, reason: error, orderRefs: [] };
   }
 
-  const blocking = (orders ?? []).filter((o) =>
+  const blocking = orders.filter((o) =>
     ERASURE_BLOCKING_STATUSES.includes(o.status as string),
   );
   if (blocking.length > 0) {
@@ -112,22 +128,29 @@ export async function findErasureBlocks(
     };
   }
 
-  const orderIds = (orders ?? []).map((o) => o.id as string);
+  const orderIds = orders.map((o) => o.id as string);
   if (orderIds.length > 0) {
-    const { data: pendingRefunds, error: refundError } = await supabase
-      .from("order_refunds")
-      .select("id, order_id")
-      .eq("business_id", businessId)
-      .eq("status", "pending")
-      .in("order_id", orderIds);
-    if (refundError) {
-      return { blocked: true, reason: refundError.message, orderRefs: [] };
+    const pendingRefunds: Array<{ order_id: unknown }> = [];
+    for (const slice of chunkIds(orderIds)) {
+      const { rows, error: refundError } = await fetchAllRows((from, to) =>
+        supabase
+          .from("order_refunds")
+          .select("id, order_id")
+          .eq("business_id", businessId)
+          .eq("status", "pending")
+          .in("order_id", slice)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
+      if (refundError) {
+        return { blocked: true, reason: refundError, orderRefs: [] };
+      }
+      pendingRefunds.push(...rows);
     }
-    if ((pendingRefunds ?? []).length > 0) {
-      const refs = (orders ?? [])
-        .filter((o) =>
-          (pendingRefunds ?? []).some((r) => r.order_id === o.id),
-        )
+    if (pendingRefunds.length > 0) {
+      const refs = orders
+        .filter((o) => pendingRefunds.some((r) => r.order_id === o.id))
         .map((o) => o.order_ref as string);
       return {
         blocked: true,
@@ -138,10 +161,16 @@ export async function findErasureBlocks(
   }
 
   if (orderIds.length > 0) {
-    const openDisputes = await findOpenDisputesForOrders(supabase, {
-      businessId,
-      orderIds,
-    });
+    const openDisputes: Awaited<ReturnType<typeof findOpenDisputesForOrders>> =
+      [];
+    for (const slice of chunkIds(orderIds)) {
+      openDisputes.push(
+        ...(await findOpenDisputesForOrders(supabase, {
+          businessId,
+          orderIds: slice,
+        })),
+      );
+    }
     if (openDisputes.length > 0) {
       return {
         blocked: true,
@@ -234,13 +263,18 @@ export async function eraseCustomer(
     }
   }
 
-  const { data: messages } = await supabase
-    .from("messages")
-    .select("id, raw_payload, media_urls")
-    .eq("business_id", businessId)
-    .eq("customer_id", customerId);
+  const { rows: messages } = await fetchAllRows((from, to) =>
+    supabase
+      .from("messages")
+      .select("id, raw_payload, media_urls")
+      .eq("business_id", businessId)
+      .eq("customer_id", customerId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
 
-  for (const message of messages ?? []) {
+  for (const message of messages) {
     const hasTwilio =
       extractTwilioSids(message.raw_payload).messageSid ||
       (Array.isArray(message.media_urls) && message.media_urls.length > 0);
@@ -266,25 +300,32 @@ export async function eraseCustomer(
     .eq("customer_id", customerId);
   counts.messagesDeleted = msgCount ?? 0;
 
-  const { data: orders } = await supabase
-    .from("orders")
-    .select("id")
-    .eq("business_id", businessId)
-    .eq("customer_id", customerId);
+  const { rows: orders } = await fetchAllRows((from, to) =>
+    supabase
+      .from("orders")
+      .select("id")
+      .eq("business_id", businessId)
+      .eq("customer_id", customerId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
 
-  const orderIds = (orders ?? []).map((o) => o.id as string);
+  const orderIds = orders.map((o) => o.id as string);
 
   if (orderIds.length > 0) {
-    const { count: refundCount, error: refundClearError } = await supabase
-      .from("order_refunds")
-      .update({ reason: null }, { count: "exact" })
-      .eq("business_id", businessId)
-      .in("order_id", orderIds)
-      .not("reason", "is", null);
-    if (refundClearError) {
-      return { ok: false, blocked: false, error: refundClearError.message };
+    for (const slice of chunkIds(orderIds)) {
+      const { count: refundCount, error: refundClearError } = await supabase
+        .from("order_refunds")
+        .update({ reason: null }, { count: "exact" })
+        .eq("business_id", businessId)
+        .in("order_id", slice)
+        .not("reason", "is", null);
+      if (refundClearError) {
+        return { ok: false, blocked: false, error: refundClearError.message };
+      }
+      counts.refundReasonsCleared += refundCount ?? 0;
     }
-    counts.refundReasonsCleared = refundCount ?? 0;
 
     const { count: orderCount, error: orderAnonError } = await supabase
       .from("orders")

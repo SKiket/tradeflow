@@ -115,15 +115,18 @@ export async function buildSellerDataExport(
     }),
   );
 
-  const { data: messages } = await supabase
-    .from("messages")
-    .select("created_at, direction, normalised_text, customer_id")
-    .eq("business_id", businessId)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: true })
-    .limit(5000);
+  const { rows: messages } = await fetchAllRows((from, to) =>
+    supabase
+      .from("messages")
+      .select("created_at, direction, normalised_text, customer_id")
+      .eq("business_id", businessId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
 
-  const messagesTxt = (messages ?? [])
+  const messagesTxt = messages
     .map((m) => {
       const when = (m.created_at as string) ?? "";
       const dir = (m.direction as string) ?? "";
@@ -146,14 +149,14 @@ export async function buildSellerDataExport(
         content:
           "Jelillow seller data export.\n" +
           `Columns for products match the catalogue importer: ${CSV_COLUMNS.join(", ")}.\n` +
-          "Messages are plain text (newest 5000). Contains personal data — store securely.\n",
+          "Messages are plain text. Contains personal data — store securely.\n",
       },
     ],
     counts: {
       products: products.length,
       customers: customers.length,
       orders: orders.length,
-      messages: (messages ?? []).length,
+      messages: messages.length,
     },
   };
 }

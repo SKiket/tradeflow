@@ -6,6 +6,7 @@ import { formatDateTime, unwrapRelation } from "@/lib/orders/display";
 import { cn } from "@/lib/utils";
 import { isAiPaused, isAiPausedSkip } from "@/lib/inbox/ai-pause";
 import { isInServiceWindow } from "@/lib/channels/service-window";
+import { fetchThreadMessages, fetchThreadReplays } from "@/lib/inbox/thread";
 
 import { requireSeller } from "../../require-seller";
 import { ThreadAiPauseBanner, ThreadReplyForm } from "./thread-reply";
@@ -64,28 +65,24 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
   const { threadId } = await params;
   const { supabase, businessId } = await requireSeller();
 
-  const { data: messages, error } = await supabase
-    .from("messages")
-    .select(
-      "id, direction, normalised_text, source_kind, ai_parse_result, created_at, customer_id, delivery_status, delivery_error_text, customers(phone_e164, name, preferred_language, last_customer_message_at, ai_paused_until)",
-    )
-    .eq("thread_id", threadId)
-    .eq("business_id", businessId)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: true });
+  const { rows: messages, error } = await fetchThreadMessages(
+    supabase,
+    businessId,
+    threadId,
+  );
 
   if (error) {
     return (
       <div className="space-y-2">
         <h1 className="tf-page-heading">Conversation</h1>
         <p className="text-sm text-tradeflow-status-danger-text">
-          Couldn&apos;t load this thread. {error.message}
+          Couldn&apos;t load this thread. {error}
         </p>
       </div>
     );
   }
 
-  if (!messages?.length) notFound();
+  if (!messages.length) notFound();
 
   const inboundIds = messages
     .filter((m) => m.direction === "inbound")
@@ -95,11 +92,8 @@ export default async function InboxThreadPage({ params }: ThreadPageProps) {
     { status: string; cancel_reason: string | null; last_error: string | null }
   >();
   if (inboundIds.length) {
-    const { data: replays } = await supabase
-      .from("pending_replays")
-      .select("inbound_message_id, status, cancel_reason, last_error")
-      .in("inbound_message_id", inboundIds);
-    for (const row of replays ?? []) {
+    const replays = await fetchThreadReplays(supabase, inboundIds);
+    for (const row of replays) {
       replayByInbound.set(row.inbound_message_id as string, {
         status: row.status as string,
         cancel_reason: (row.cancel_reason as string | null) ?? null,

@@ -4,6 +4,7 @@ import { parseAccentHex } from "@/lib/brand/accent";
 import { availableQuantity, isVariantLowStock } from "@/lib/products/stock";
 import { canAcceptOrders } from "@/lib/stripe/billing-gate";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 import { storefrontOrderMessage, waMeOrderUrl } from "./whatsapp-order";
 
@@ -143,24 +144,28 @@ export const fetchPublicStorefront = cache(
       };
     }
 
-    const { data: productRows, error: productError } = await supabase
-      .from("products")
-      .select(
-        "name, description, price_pence, photo_url, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_status, allergens_text, product_faqs, product_images(image_url, sort_order), product_variants(id, label, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)",
-      )
-      .eq("business_id", business.id)
-      .eq("active", true)
-      .is("deleted_at", null)
-      .order("name", { ascending: true });
+    const { rows: productRows, error: productError } = await fetchAllRows(
+      (from, to) =>
+        supabase
+          .from("products")
+          .select(
+            "name, description, price_pence, photo_url, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_status, allergens_text, product_faqs, product_images(image_url, sort_order), product_variants(id, label, deleted_at, track_inventory, stock_quantity, reserved_quantity, low_stock_threshold)",
+          )
+          .eq("business_id", business.id)
+          .eq("active", true)
+          .is("deleted_at", null)
+          .order("name", { ascending: true })
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+    );
 
     if (productError) {
-      throw new Error(
-        `storefront catalog lookup failed: ${productError.message}`,
-      );
+      throw new Error(`storefront catalog lookup failed: ${productError}`);
     }
 
     const products: PublicStorefrontProduct[] = [];
-    for (const row of productRows ?? []) {
+    for (const row of productRows) {
       const name = row.name as string;
       const variants = ((row.product_variants as VariantRow[] | null) ?? [])
         .filter((variant) => !variant.deleted_at)
