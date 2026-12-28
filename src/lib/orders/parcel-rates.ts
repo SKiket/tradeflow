@@ -10,7 +10,11 @@ import {
   type DeliveryService,
   type SizeClass,
 } from "@/lib/orders/delivery-rates";
-import { parcelsFromQuote, validateSellerParcels } from "@/lib/orders/pack-order";
+import {
+  isParcelAsPlanned,
+  parcelsFromQuote,
+  validateSellerParcels,
+} from "@/lib/orders/pack-order";
 import {
   DispatchPrepError,
   loadValidatedShipAddresses,
@@ -54,12 +58,14 @@ export function toParcelRates(params: {
   rates: ShippoRate[];
   service: DeliveryService;
   quotedCourierCostPence: number;
+  asPlanned?: boolean;
 }): ParcelRate[] {
   const inputs = params.rates.map(mapShippoRate);
   const chosen = chooseRate({
     rates: inputs,
     service: params.service,
     quotedCourierCostPence: params.quotedCourierCostPence,
+    ignoreAllowance: params.asPlanned,
   });
   const autoPickId = chosen.ok ? chosen.rate.objectId : null;
   const sorted = inputs
@@ -74,10 +80,9 @@ export function toParcelRates(params: {
           pricePence,
           estimatedDays: rate.estimatedDays,
           allowedCarrier: isAllowedCarrier(rate.carrier),
-          withinAllowance: isWithinAllowance(
-            pricePence,
-            params.quotedCourierCostPence,
-          ),
+          withinAllowance:
+            rate.objectId === autoPickId ||
+            isWithinAllowance(pricePence, params.quotedCourierCostPence),
           autoPick: rate.objectId === autoPickId,
         },
       ];
@@ -150,6 +155,7 @@ export async function quoteParcelRates(
   if (boughtError) throw new Error(boughtError.message);
   const boughtIndexes = new Set((bought ?? []).map((row) => row.parcel_index));
 
+  const planned = parcelsFromQuote(order.delivery_parcels);
   const quoted = await Promise.all(
     parcels.map(async (parcel, parcelIndex): Promise<ParcelRates> => {
       const base = {
@@ -171,6 +177,9 @@ export async function quoteParcelRates(
         rates: shipment.rates ?? [],
         service,
         quotedCourierCostPence: quotedCosts[parcelIndex] ?? 0,
+        asPlanned:
+          planned?.length === parcels.length &&
+          isParcelAsPlanned(parcel, planned[parcelIndex]),
       });
       if (!shipment.object_id || rates.length === 0) {
         const hint = (shipment.messages ?? [])

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireUser } from "@/lib/api/auth";
+import { planLimitMessage, resolvePackLang } from "@/lib/orders/pack-copy";
 import { packOrder } from "@/lib/orders/pack-order";
 
 interface RouteContext {
@@ -32,7 +33,13 @@ export async function POST(request: NextRequest, context: RouteContext) {
   });
   if (!result.ok) {
     const status = result.error === "Order not found." ? 404 : 400;
-    return NextResponse.json({ ok: false, error: result.error, orderId }, { status });
+    const error = result.planLimit
+      ? planLimitMessage(
+          result.planLimit,
+          resolvePackLang(request.headers.get("accept-language")),
+        )
+      : result.error;
+    return NextResponse.json({ ok: false, error, orderId }, { status });
   }
   return NextResponse.json(result);
 }

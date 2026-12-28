@@ -1,3 +1,5 @@
+import type { PlanLimitError } from "@/lib/orders/pack-order";
+
 export type PackLang = "en" | "fr";
 
 export function resolvePackLang(raw: string | null | undefined): PackLang {
@@ -18,6 +20,11 @@ const COPY = {
     addParcel: "Add parcel",
     removeParcel: "Remove",
     markPacked: "Mark packed",
+    packedAsPlanned: "Packed as planned",
+    useBigger: "Doesn't fit? Use a bigger package",
+    biggerHelp:
+      "Bigger packages can cost more. Options above the allowed delivery cost may be unavailable.",
+    maxWeight: (grams: number) => `Max ${grams} g`,
     packedOn: (date: string) => `Packed on ${date}`,
     undo: "Undo",
     cancel: "Cancel",
@@ -46,6 +53,11 @@ const COPY = {
     addParcel: "Ajouter un colis",
     removeParcel: "Retirer",
     markPacked: "Marquer emballé",
+    packedAsPlanned: "Emballé comme prévu",
+    useBigger: "Ne rentre pas ? Utiliser un colis plus grand",
+    biggerHelp:
+      "Les colis plus grands peuvent coûter plus cher. Les options au-dessus du coût de livraison autorisé peuvent être indisponibles.",
+    maxWeight: (grams: number) => `Max ${grams} g`,
     packedOn: (date: string) => `Emballé le ${date}`,
     undo: "Annuler",
     cancel: "Annuler",
@@ -66,4 +78,23 @@ const COPY = {
 
 export function packCopy(lang: PackLang) {
   return COPY[lang];
+}
+
+export function planLimitMessage(limit: PlanLimitError, lang: PackLang): string {
+  const copy = COPY[lang];
+  const fr = lang === "fr";
+  if (limit.code === "count") {
+    return fr
+      ? `Cette commande doit être emballée en ${limit.count} colis, comme prévu.`
+      : `This order must be packed in ${limit.count} parcel${limit.count === 1 ? "" : "s"}, as planned.`;
+  }
+  const parcel = `${copy.parcel} ${limit.index + 1}`;
+  if (limit.code === "size") {
+    return fr
+      ? `${parcel} doit être de taille ${copy[limit.size]} ou plus grande.`
+      : `${parcel} must be ${copy[limit.size]} or larger.`;
+  }
+  return fr
+    ? `${parcel} : un colis ${copy[limit.size]} peut peser au maximum ${limit.maxGrams} g.`
+    : `${parcel}: a ${copy[limit.size]} package can weigh at most ${limit.maxGrams} g.`;
 }

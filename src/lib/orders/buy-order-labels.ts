@@ -2,6 +2,7 @@
  * Step 34b-2a — buy one Shippo label per packed parcel, then dispatch.
  * Fail closed: a later parcel error keeps earlier labels and leaves the order PAID.
  */
+import * as Sentry from "@sentry/nextjs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
@@ -14,7 +15,12 @@ import {
 } from "@/lib/orders/delivery-rates";
 import { clearAutoLabelFailure } from "@/lib/orders/auto-label-failure";
 import { dispatchOrder } from "@/lib/orders/dispatch-order";
-import { validateSellerParcels, type PackedParcelRecord } from "@/lib/orders/pack-order";
+import {
+  isParcelAsPlanned,
+  parcelsFromQuote,
+  validateSellerParcels,
+  type PackedParcelRecord,
+} from "@/lib/orders/pack-order";
 import { parseStoredParcels } from "@/lib/orders/parcel-packing";
 import {
   DispatchPrepError,
@@ -71,7 +77,30 @@ export type BuyOrderLabelsDeps = {
   chooseRate?: typeof chooseRate;
   retrieveRate?: typeof retrieveRate;
   retrieveShipment?: typeof retrieveShipment;
+  captureMessage?: typeof Sentry.captureMessage;
 };
+
+const OVERSPEND_ALERT_PENCE = 500;
+
+function reportOverspend(
+  detail: {
+    orderId: string;
+    parcelIndex: number;
+    quotedPence: number;
+    actualPence: number;
+  },
+  captureMessage: typeof Sentry.captureMessage,
+) {
+  console.warn("[buy-order-labels] planned parcel label over allowance", detail);
+  if (detail.actualPence - detail.quotedPence > OVERSPEND_ALERT_PENCE) {
+    captureMessage("Planned parcel label cost well above estimate", {
+      level: "warning",
+      tags: { event: "planned_parcel_overspend" },
+      fingerprint: ["planned_parcel_overspend"],
+      extra: detail,
+    });
+  }
+}
 
 export type RateChoice = { parcelIndex: number; rateObjectId: string };
 
@@ -250,6 +279,8 @@ type BuyOrderLabelsParams = {
   supabase: SupabaseClient;
   orderId: string;
   rateChoices?: RateChoice[];
+  /** Seller's own purchase: parcels packed as planned skip the allowance cap. */
+  absorbPlannedOverspend?: boolean;
   deps?: BuyOrderLabelsDeps;
 };
 
@@ -355,6 +386,13 @@ async function buyClaimedOrderLabels(
         : 0,
   });
 
+  const planned = params.absorbPlannedOverspend
+    ? parcelsFromQuote(order.delivery_parcels)
+    : null;
+  const asPlanned = (index: number) =>
+    planned?.length === packedParcels.length &&
+    isParcelAsPlanned(packedParcels[index]!, planned[index]);
+
   const chosenRates = new Map<
     number,
     { shipment: ShippoShipment; rate: ReturnType<typeof mapShippoRate> }
@@ -400,7 +438,17 @@ async function buyClaimedOrderLabels(
       const price = poundsToPence(rate.amount);
       if (price == null) return reject(index, "rate_choice_invalid");
       if (!isWithinAllowance(price, quotedCosts[index] ?? 0)) {
-        return reject(index, "rate_over_allowance");
+        const cheapest = asPlanned(index)
+          ? chooseRate({
+              rates: (shipment.rates ?? []).map(mapShippoRate),
+              service,
+              quotedCourierCostPence: quotedCosts[index] ?? 0,
+              ignoreAllowance: true,
+            })
+          : null;
+        if (!cheapest?.ok || cheapest.rate.objectId !== rate.object_id) {
+          return reject(index, "rate_over_allowance");
+        }
       }
       chosenRates.set(index, { shipment, rate: mapShippoRate(rate) });
     }
@@ -434,6 +482,7 @@ async function buyClaimedOrderLabels(
           rates: (shipment.rates ?? []).map(mapShippoRate),
           service,
           quotedCourierCostPence: quotedCosts[index] ?? 0,
+          ignoreAllowance: asPlanned(index),
         });
     if (!chosen.ok) {
       return fail(byIndex.size, packedParcels.length, index, chosen.reason);
@@ -537,6 +586,13 @@ async function buyClaimedOrderLabels(
       );
     }
     byIndex.set(index, inserted as OrderShipmentRow);
+    const quotedPence = quotedCosts[index] ?? 0;
+    if (asPlanned(index) && !isWithinAllowance(cost, quotedPence)) {
+      reportOverspend(
+        { orderId: params.orderId, parcelIndex: index, quotedPence, actualPence: cost },
+        params.deps?.captureMessage ?? Sentry.captureMessage.bind(Sentry),
+      );
+    }
   }
 
   const shipments = packedParcels.map((_, index) => byIndex.get(index)).filter(

@@ -6,15 +6,22 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SIZE_CLASSES, type SizeClass } from "@/lib/orders/delivery-rates";
+import {
+  PARCEL_MAX_GRAMS,
+  SIZE_CLASSES,
+  type SizeClass,
+} from "@/lib/orders/delivery-rates";
 import { formatPence } from "@/lib/orders/display";
 import { containsRawShippoLeak, labelCopy } from "@/lib/orders/label-copy";
 import {
   packCopy,
+  planLimitMessage,
   type PackLang,
 } from "@/lib/orders/pack-copy";
 import {
+  checkParcelsAgainstPlan,
   packingExceedsQuote,
+  sizesFromPlan,
   type PackedParcelRecord,
 } from "@/lib/orders/pack-order";
 import type { ParcelRates } from "@/lib/orders/parcel-rates";
@@ -115,6 +122,8 @@ export function PackingCard({
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteRun, setQuoteRun] = useState(0);
   const [choices, setChoices] = useState<Record<number, string>>({});
+  const [biggerOpen, setBiggerOpen] = useState(false);
+  const hasPlan = quotedParcels.length > 0;
 
   const quoteKey = packedAt
     ? `${orderId}:${packedAt}:${JSON.stringify(packedParcels ?? [])}:${quoteRun}`
@@ -176,9 +185,15 @@ export function PackingCard({
   const exceeds =
     parsed.ok && packingExceedsQuote(quotedParcels, parsed.parcels);
 
-  async function markPacked() {
-    if (!parsed.ok) {
+  async function markPacked(asPlanned = false) {
+    if (!asPlanned && !parsed.ok) {
       setError("Parcel weight must be a whole number of grams from 1 to 30000.");
+      return;
+    }
+    const parcels = !asPlanned && parsed.ok ? parsed.parcels : undefined;
+    const limit = parcels && hasPlan ? checkParcelsAgainstPlan(quotedParcels, parcels) : null;
+    if (limit) {
+      setError(planLimitMessage(limit, lang));
       return;
     }
     setBusy(true);
@@ -186,7 +201,8 @@ export function PackingCard({
     setRetry(false);
     setManualDispatch(false);
     try {
-      await postJson(`/api/orders/${orderId}/pack`, { parcels: parsed.parcels });
+      await postJson(`/api/orders/${orderId}/pack`, parcels ? { parcels } : {});
+      setBiggerOpen(false);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -386,8 +402,42 @@ export function PackingCard({
             </Button>
           </div>
         </div>
+      ) : hasPlan && !biggerOpen ? (
+        <div className="space-y-3" data-tf-packing-plan>
+          {quotedParcels.map((parcel, index) => (
+            <p
+              key={`${parcel.size}-${index}`}
+              className="text-sm text-[var(--tf-text-primary)]"
+            >
+              {copy.parcel} {index + 1}: {copy[parcel.size]} ·{" "}
+              <span className="tabular-nums">{parcel.weightGrams} g</span>
+            </p>
+          ))}
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => void markPacked(true)}
+          >
+            {copy.packedAsPlanned}
+          </Button>
+          <button
+            type="button"
+            disabled={busy}
+            className="block text-left text-sm font-medium text-[var(--copalla-teal)] underline underline-offset-4"
+            onClick={() => {
+              setDrafts(toDraft(quotedParcels));
+              setError(null);
+              setBiggerOpen(true);
+            }}
+          >
+            {copy.useBigger}
+          </button>
+        </div>
       ) : (
         <div className="space-y-3">
+          {hasPlan ? (
+            <p className="text-sm text-[var(--tf-text-secondary)]">{copy.biggerHelp}</p>
+          ) : null}
           {drafts.map((draft, index) => (
             <div
               key={index}
@@ -411,7 +461,10 @@ export function PackingCard({
                     }}
                     className="flex h-9 w-full rounded-lg border border-[var(--tf-border)] bg-[var(--tf-bg-surface)] px-3 py-1 text-sm text-[var(--tf-text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-mint)]"
                   >
-                    {SIZE_CLASSES.map((size) => (
+                    {(quotedParcels[index]
+                      ? sizesFromPlan(quotedParcels[index].size)
+                      : SIZE_CLASSES
+                    ).map((size) => (
                       <option key={size} value={size}>
                         {copy[size]}
                       </option>
@@ -438,9 +491,14 @@ export function PackingCard({
                       {kgLabel(draft.weightGrams, lang)}
                     </p>
                   ) : null}
+                  {hasPlan ? (
+                    <p className="text-xs tabular-nums text-[var(--tf-text-muted)]">
+                      {copy.maxWeight(PARCEL_MAX_GRAMS[draft.size])}
+                    </p>
+                  ) : null}
                 </div>
               </div>
-              {drafts.length > 1 ? (
+              {!hasPlan && drafts.length > 1 ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -454,7 +512,7 @@ export function PackingCard({
               ) : null}
             </div>
           ))}
-          {drafts.length < 10 ? (
+          {!hasPlan && drafts.length < 10 ? (
             <Button
               type="button"
               variant="outline"
@@ -471,13 +529,28 @@ export function PackingCard({
           {exceeds ? (
             <p className="text-sm text-[var(--tf-text-secondary)]">{copy.biggerNote}</p>
           ) : null}
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() => void markPacked()}
-          >
-            {copy.markPacked}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void markPacked()}
+            >
+              {copy.markPacked}
+            </Button>
+            {hasPlan ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  setError(null);
+                  setBiggerOpen(false);
+                }}
+              >
+                {copy.cancel}
+              </Button>
+            ) : null}
+          </div>
         </div>
       )}
 

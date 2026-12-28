@@ -79,6 +79,7 @@ export function chooseRate<T extends CourierRateInput>(params: {
   rates: T[];
   service: CourierService;
   quotedCourierCostPence: number;
+  ignoreAllowance?: boolean;
 }): ChooseRateResult<T> {
   const eligible = params.rates.filter((rate) => isEligible(rate, params.service));
   if (!eligible.length) {
@@ -102,7 +103,10 @@ export function chooseRate<T extends CourierRateInput>(params: {
   if (cost == null) {
     return { ok: false, reason: "no_suitable_service" };
   }
-  if (cost > params.quotedCourierCostPence + MAX_OVERSPEND_PENCE) {
+  if (
+    !params.ignoreAllowance &&
+    cost > params.quotedCourierCostPence + MAX_OVERSPEND_PENCE
+  ) {
     return { ok: false, reason: "label_cost_too_high" };
   }
   return { ok: true, rate: chosen };

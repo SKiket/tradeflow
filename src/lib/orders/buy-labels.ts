@@ -139,6 +139,7 @@ export async function buyLabelsForOrder(params: {
     supabase: params.supabase,
     orderId: params.orderId,
     rateChoices: params.rateChoices,
+    absorbPlannedOverspend: true,
     deps: params.deps,
   });
   return toSellerBuyResult(params.orderId, result, params.lang);

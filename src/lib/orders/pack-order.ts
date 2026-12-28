@@ -9,7 +9,12 @@ import {
   clearAutoLabelFailure,
 } from "@/lib/orders/auto-label-failure";
 import { londonClock } from "@/lib/orders/delivery-estimate";
-import { SIZE_CLASSES, type SizeClass } from "@/lib/orders/delivery-rates";
+import {
+  PARCEL_MAX_GRAMS,
+  SIZE_CLASSES,
+  type SizeClass,
+} from "@/lib/orders/delivery-rates";
+import { planLimitMessage } from "@/lib/orders/pack-copy";
 import { parseStoredParcels } from "@/lib/orders/parcel-packing";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
@@ -28,7 +33,7 @@ export type PackOrderResult =
       packedAt: string;
       packedParcels: PackedParcelRecord[];
     }
-  | { ok: false; error: string; orderId?: string };
+  | { ok: false; error: string; orderId?: string; planLimit?: PlanLimitError };
 
 export type UnpackOrderResult =
   | { ok: true; action: "unpacked" | "noop"; orderId: string }
@@ -136,6 +141,49 @@ export function parcelsFromQuote(raw: unknown): PackedParcelRecord[] | null {
     })),
   );
   return validated.ok ? validated.parcels : null;
+}
+
+export function isParcelAsPlanned(
+  parcel: PackedParcelRecord,
+  planned: PackedParcelRecord | undefined,
+): boolean {
+  return (
+    Boolean(planned) &&
+    parcel.size === planned!.size &&
+    parcel.weightGrams === planned!.weightGrams
+  );
+}
+
+/** Sizes a seller may switch a planned parcel to: the planned size or larger. */
+export function sizesFromPlan(planned: SizeClass): readonly SizeClass[] {
+  return SIZE_CLASSES.slice(sizeRank(planned));
+}
+
+export type PlanLimitError =
+  | { code: "count"; count: number }
+  | { code: "size"; index: number; size: SizeClass }
+  | { code: "weight"; index: number; size: SizeClass; maxGrams: number };
+
+export function checkParcelsAgainstPlan(
+  planned: PackedParcelRecord[],
+  parcels: PackedParcelRecord[],
+): PlanLimitError | null {
+  if (parcels.length !== planned.length) {
+    return { code: "count", count: planned.length };
+  }
+  for (let index = 0; index < parcels.length; index += 1) {
+    const parcel = parcels[index]!;
+    const plan = planned[index]!;
+    if (isParcelAsPlanned(parcel, plan)) continue;
+    if (sizeRank(parcel.size) < sizeRank(plan.size)) {
+      return { code: "size", index, size: plan.size };
+    }
+    const maxGrams = PARCEL_MAX_GRAMS[parcel.size];
+    if (parcel.weightGrams > maxGrams) {
+      return { code: "weight", index, size: parcel.size, maxGrams };
+    }
+  }
+  return null;
 }
 
 export function packingExceedsQuote(
@@ -248,6 +296,16 @@ export async function packOrder(params: {
       return { ok: false, error: validated.error, orderId: params.orderId };
     }
     parcels = validated.parcels;
+    const planned = parcelsFromQuote(row.delivery_parcels);
+    const planLimit = planned ? checkParcelsAgainstPlan(planned, parcels) : null;
+    if (planLimit) {
+      return {
+        ok: false,
+        error: planLimitMessage(planLimit, "en"),
+        orderId: params.orderId,
+        planLimit,
+      };
+    }
   } else {
     const quoted = parcelsFromQuote(row.delivery_parcels);
     if (!quoted) {
