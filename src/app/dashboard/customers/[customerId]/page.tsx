@@ -59,6 +59,7 @@ export default async function CustomerDetailPage({
     customer_phone: customer.phone_e164 as string,
     customer_name: (customer.name as string | null) ?? null,
     delivery_method: (row.delivery_method as string | null) ?? null,
+    packed_at: typeof row.packed_at === "string" ? row.packed_at : null,
     ready_for_collection_at: readyForCollectionAtOf(row),
   }));
 

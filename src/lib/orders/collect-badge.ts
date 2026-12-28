@@ -3,6 +3,9 @@ import { ORDER_STATUS } from "@/lib/orders/status";
 
 export type CollectBadge = { label: string; className: string };
 
+const TO_PREPARE_CLASS =
+  "border border-[var(--copalla-amber)] bg-[var(--copalla-amber)] text-[var(--copalla-navy)]";
+
 /** Seller badge for collect orders. Null means keep the generic status badge. */
 export function collectBadge(params: {
   deliveryMethod: string | null | undefined;
@@ -20,8 +23,7 @@ export function collectBadge(params: {
         }
       : {
           label: t("collect.badge_to_prepare", params.lang),
-          className:
-            "border border-[var(--copalla-amber)] bg-[var(--copalla-amber)] text-[var(--copalla-navy)]",
+          className: TO_PREPARE_CLASS,
         };
   }
   if (params.status === ORDER_STATUS.DELIVERED) {
@@ -31,5 +33,34 @@ export function collectBadge(params: {
         "border border-tradeflow-status-paid-border bg-tradeflow-status-paid text-tradeflow-status-paid-text",
     };
   }
+  return null;
+}
+
+/** Seller badge for unpacked paid delivery orders. Null keeps the generic badge. */
+export function deliveryBadge(params: {
+  deliveryMethod: string | null | undefined;
+  status: string;
+  packedAt: string | null | undefined;
+  lang: string | null | undefined;
+}): CollectBadge | null {
+  if (
+    params.deliveryMethod !== "delivery" ||
+    params.status !== ORDER_STATUS.PAID ||
+    params.packedAt
+  ) {
+    return null;
+  }
+  return {
+    label: t("delivery.badge_to_prepare", params.lang),
+    className: TO_PREPARE_CLASS,
+  };
+}
+
+export function orderTypeLabel(
+  deliveryMethod: string | null | undefined,
+  lang: string | null | undefined,
+): string | null {
+  if (deliveryMethod === "collect") return t("orders.type_collection", lang);
+  if (deliveryMethod === "delivery") return t("orders.type_delivery", lang);
   return null;
 }

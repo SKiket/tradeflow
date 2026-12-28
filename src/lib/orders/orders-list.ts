@@ -30,7 +30,7 @@ export async function fetchSellerOrdersList(
     });
 
   const base = customerId
-    ? "id, order_ref, status, total_pence, refunded_amount_pence, created_at, delivery_method"
+    ? "id, order_ref, status, total_pence, refunded_amount_pence, created_at, delivery_method, packed_at"
     : "id, order_ref, status, total_pence, created_at, delivery_method, packed_at, customers(phone_e164, name)";
 
   let result = await load(`ready_for_collection_at, ${base}`);
@@ -40,10 +40,8 @@ export async function fetchSellerOrdersList(
   ) {
     result = await load(base);
   }
-  if (!customerId && result.error && /packed_at/i.test(result.error)) {
-    result = await load(
-      "id, order_ref, status, total_pence, created_at, delivery_method, customers(phone_e164, name)",
-    );
+  if (result.error && /packed_at/i.test(result.error)) {
+    result = await load(base.replace(", packed_at", ""));
   }
   return result;
 }

@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatPence, poundsToPence, penceToPoundsInput } from "@/lib/orders/display";
-import { canShowReadyForCollectionButton } from "@/lib/orders/ready-for-collection";
+import { t } from "@/lib/i18n";
+import { collectPrimaryAction } from "@/lib/orders/ready-for-collection";
 import { RETURN_REASON_LABEL, parseReturnReason } from "@/lib/orders/return-reasons";
 import { ORDER_STATUS, REFUNDABLE_STATUSES } from "@/lib/orders/status";
 
@@ -129,7 +130,7 @@ export function OrderActions({
   const isCollect = deliveryMethod === "collect";
   const canDispatch = status === ORDER_STATUS.PAID && !isCollect;
   const canCollect = status === ORDER_STATUS.PAID && isCollect;
-  const canReadyForCollection = canShowReadyForCollectionButton({
+  const collectAction = collectPrimaryAction({
     status,
     deliveryMethod,
     readyForCollectionAt,
@@ -269,6 +270,13 @@ export function OrderActions({
     }
   }
 
+  function markCollected() {
+    void run("collect", async () => {
+      await postAction(`/api/orders/${orderId}/collect`);
+      setSuccess("Order marked as collected.");
+    });
+  }
+
   return (
     <section className="space-y-3 text-[var(--tf-text-primary)]">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--tf-text-secondary)]">
@@ -302,10 +310,14 @@ export function OrderActions({
           <div className="space-y-3" data-tf-collect-note="ready">
             <p className="text-sm font-medium">Collect in person</p>
             <p className="text-xs text-[var(--tf-text-secondary)]">
-              This order is for collection. No shipping label is required.
-              Mark it as collected when the buyer picks it up.
+              {t(
+                collectAction === "ready"
+                  ? "collect.help_ready"
+                  : "collect.help_collected",
+                lang,
+              )}
             </p>
-            {canReadyForCollection ? (
+            {collectAction === "ready" ? (
               <Button
                 type="button"
                 disabled={pending !== null}
@@ -341,19 +353,32 @@ export function OrderActions({
                 )}
               </p>
             ) : null}
-            <Button
-              type="button"
-              disabled={pending !== null}
-              onClick={() => {
-                void run("collect", async () => {
-                  await postAction(`/api/orders/${orderId}/collect`);
-                  setSuccess("Order marked as collected.");
-                });
-              }}
-              data-tf-collect-button
-            >
-              {pending === "collect" ? "Updating…" : "Mark as collected"}
-            </Button>
+            {collectAction === "ready" ? (
+              <div>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto px-0 text-xs whitespace-normal text-left"
+                  disabled={pending !== null}
+                  onClick={markCollected}
+                  data-tf-already-handed-over
+                >
+                  {pending === "collect"
+                    ? "Updating…"
+                    : t("collect.already_handed_over", lang)}
+                </Button>
+              </div>
+            ) : collectAction === "collect" ? (
+              <Button
+                type="button"
+                disabled={pending !== null}
+                onClick={markCollected}
+                data-tf-collect-button
+              >
+                {pending === "collect" ? "Updating…" : "Mark as collected"}
+              </Button>
+            ) : null}
           </div>
         ) : null}
 

@@ -17,3 +17,16 @@ export function canShowReadyForCollectionButton(params: {
     !params.readyForCollectionAt
   );
 }
+
+/** The single primary collect action for an order, or null when there is none. */
+export function collectPrimaryAction(
+  params: Parameters<typeof canShowReadyForCollectionButton>[0],
+): "ready" | "collect" | null {
+  if (
+    params.status !== ORDER_STATUS.PAID ||
+    params.deliveryMethod !== COLLECT_METHOD
+  ) {
+    return null;
+  }
+  return canShowReadyForCollectionButton(params) ? "ready" : "collect";
+}

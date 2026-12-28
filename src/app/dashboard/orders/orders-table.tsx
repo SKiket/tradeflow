@@ -7,7 +7,11 @@ import { ClipboardList } from "lucide-react";
 
 import { StatusBadge } from "@/components/orders/status-badge";
 import { Input } from "@/components/ui/input";
-import { collectBadge } from "@/lib/orders/collect-badge";
+import {
+  collectBadge,
+  deliveryBadge,
+  orderTypeLabel,
+} from "@/lib/orders/collect-badge";
 import { formatDispatchByDate } from "@/lib/orders/delivery-estimate";
 import {
   formatDateTime,
@@ -74,13 +78,34 @@ function OrderStatusBadge({
   return (
     <StatusBadge
       status={order.status}
-      collect={collectBadge({
-        deliveryMethod: order.delivery_method,
-        status: order.status,
-        readyForCollectionAt: order.ready_for_collection_at,
-        lang,
-      })}
+      collect={
+        collectBadge({
+          deliveryMethod: order.delivery_method,
+          status: order.status,
+          readyForCollectionAt: order.ready_for_collection_at,
+          lang,
+        }) ??
+        deliveryBadge({
+          deliveryMethod: order.delivery_method,
+          status: order.status,
+          packedAt: order.packed_at,
+          lang,
+        })
+      }
     />
+  );
+}
+
+function OrderTypeTag({ order, lang }: { order: OrderListRow; lang: PackLang }) {
+  const label = orderTypeLabel(order.delivery_method, lang);
+  if (!label) return null;
+  return (
+    <span
+      className="text-xs text-[var(--tf-text-muted)] whitespace-nowrap"
+      data-tf-order-type={order.delivery_method}
+    >
+      {label}
+    </span>
   );
 }
 
@@ -393,14 +418,7 @@ export function OrdersTable({
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     <OrderStatusBadge order={order} lang={lang} />
                     {order.packed_at ? <PackedBadge lang={lang} /> : null}
-                    {order.delivery_method === "collect" ? (
-                      <span
-                        className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-info-text whitespace-nowrap"
-                        data-tf-collect-tag
-                      >
-                        Collect
-                      </span>
-                    ) : null}
+                    <OrderTypeTag order={order} lang={lang} />
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-sm text-muted-foreground">
@@ -445,14 +463,7 @@ export function OrdersTable({
                       <span className="inline-flex items-center gap-1.5">
                         <OrderStatusBadge order={order} lang={lang} />
                         {order.packed_at ? <PackedBadge lang={lang} /> : null}
-                        {order.delivery_method === "collect" ? (
-                          <span
-                            className="inline-flex items-center rounded-full border border-tradeflow-status-info-border bg-tradeflow-status-info px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-tradeflow-status-info-text whitespace-nowrap"
-                            data-tf-collect-tag
-                          >
-                            Collect
-                          </span>
-                        ) : null}
+                        <OrderTypeTag order={order} lang={lang} />
                       </span>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">

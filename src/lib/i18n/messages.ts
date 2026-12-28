@@ -466,6 +466,30 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Collected",
     fr: "Retirée",
   },
+  "collect.help_ready": {
+    en: "Tell the buyer when it is ready to collect.",
+    fr: "Prévenez l'acheteur quand elle est prête à retirer.",
+  },
+  "collect.help_collected": {
+    en: "Mark it as collected when the buyer picks it up.",
+    fr: "Marquez-la comme retirée quand l'acheteur vient la chercher.",
+  },
+  "collect.already_handed_over": {
+    en: "Already handed over? Mark as collected",
+    fr: "Déjà remis ? Marquer comme retiré",
+  },
+  "delivery.badge_to_prepare": {
+    en: "Paid, to prepare",
+    fr: "Payé, à préparer",
+  },
+  "orders.type_collection": {
+    en: "Collection",
+    fr: "Retrait",
+  },
+  "orders.type_delivery": {
+    en: "Delivery",
+    fr: "Livraison",
+  },
   "tracking.ready_to_collect": {
     en: "Ready to collect",
     fr: "Prête à retirer",
