@@ -1,6 +1,9 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { SignOutButton } from "@/app/dashboard/sign-out-button";
 import { getPostAuthPath } from "@/lib/auth/redirect";
+import { resolveLang, t } from "@/lib/i18n";
 import {
   formatPricingMoney,
   getActivePricing,
@@ -54,13 +57,23 @@ export default async function OnboardingPage({
     pricingCopy = undefined;
   }
 
+  const lang = resolveLang((await headers()).get("accept-language"));
+
   return (
-    <main className="flex flex-1 items-center justify-center p-6">
-      <OnboardingWizard
-        initialStep={initialStep}
-        addingAnother={addingAnother}
-        pricingCopy={pricingCopy}
-      />
+    <main className="flex flex-1 flex-col p-6">
+      <div className="mb-6 flex flex-col items-end gap-2 text-right sm:flex-row-reverse sm:items-center sm:justify-start sm:gap-3">
+        <SignOutButton />
+        <p className="text-sm text-[var(--tf-text-muted)]">
+          {t("onboarding.wrong_account", lang)}
+        </p>
+      </div>
+      <div className="flex flex-1 items-center justify-center">
+        <OnboardingWizard
+          initialStep={initialStep}
+          addingAnother={addingAnother}
+          pricingCopy={pricingCopy}
+        />
+      </div>
     </main>
   );
 }

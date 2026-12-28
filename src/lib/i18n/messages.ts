@@ -514,4 +514,8 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Next working day",
     fr: "Jour ouvré suivant",
   },
+  "onboarding.wrong_account": {
+    en: "Signed in with the wrong account? Sign out and sign in again.",
+    fr: "Mauvais compte ? Déconnectez-vous puis reconnectez-vous.",
+  },
 };

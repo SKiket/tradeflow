@@ -128,6 +128,7 @@ export type MessageId =
   | "tracking.parcel_line"
   | "tracking.parcel_status_unknown"
   | "delivery.service_standard"
-  | "delivery.service_next_day";
+  | "delivery.service_next_day"
+  | "onboarding.wrong_account";
 
 export type MessageVars = Record<string, string | number>;
