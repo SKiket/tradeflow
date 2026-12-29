@@ -13,6 +13,8 @@ import {
 } from "@/lib/orders/collect-time";
 import { isMissingColumnError } from "@/lib/orders/delivery-options";
 import { ORDER_STATUS } from "@/lib/orders/status";
+import { trackingUrl } from "@/lib/storefront/url";
+import { loadTrackingToken } from "@/lib/tracking/token";
 
 export type ConfirmCollectTimeResult =
   | {
@@ -174,6 +176,10 @@ export async function confirmCollectTime(
               lang,
               orderRef: order.order_ref as string,
               text: agreed,
+              url: trackingUrl(
+                order.order_ref as string,
+                await loadTrackingToken(supabase, orderId),
+              ),
             }),
             threadId: (order.thread_id as string | null) ?? undefined,
             customerId: customer.id as string,

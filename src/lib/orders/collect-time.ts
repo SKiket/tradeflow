@@ -32,8 +32,19 @@ export function proposedCollectText(text: string): string {
   return text.trim().slice(0, COLLECT_PROPOSED_TEXT_MAX);
 }
 
-export function collectProposalAckText(lang: string | null | undefined): string {
-  return t("collect.proposal_ack", lang);
+function withTrackingLink(
+  text: string,
+  lang: string | null | undefined,
+  url?: string,
+): string {
+  return url ? `${text}\n${t("dispatch.track_order", lang, { url })}` : text;
+}
+
+export function collectProposalAckText(
+  lang: string | null | undefined,
+  url?: string,
+): string {
+  return withTrackingLink(t("collect.proposal_ack", lang), lang, url);
 }
 
 export function collectProposalSellerText(params: {
@@ -53,9 +64,14 @@ export function collectConfirmedBuyerText(params: {
   lang: string | null | undefined;
   orderRef: string;
   text: string;
+  url?: string;
 }): string {
-  return t("collect.proposal_confirmed_buyer", params.lang, {
-    ref: params.orderRef,
-    text: params.text,
-  });
+  return withTrackingLink(
+    t("collect.proposal_confirmed_buyer", params.lang, {
+      ref: params.orderRef,
+      text: params.text,
+    }),
+    params.lang,
+    params.url,
+  );
 }

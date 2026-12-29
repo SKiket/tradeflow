@@ -17,6 +17,7 @@ import {
   isCollectionOverdueDue,
   isCollectionReminderDue,
 } from "@/lib/orders/collection-reminders";
+import { collectionReminderTemplate } from "@/lib/orders/collection-templates";
 import { collectByOrNull, formatCollectBy } from "@/lib/orders/collect-window";
 import { sellerOrderUrl } from "@/lib/orders/seller-new-order-alert";
 import { trackingUrl } from "@/lib/storefront/url";
@@ -246,11 +247,19 @@ async function sendBuyerReminder(
       (customer.last_customer_message_at as string | null) ?? null,
   });
 
+  const template = await collectionReminderTemplate(admin, {
+    businessId: order.business_id,
+    lang,
+    orderRef: order.order_ref,
+    date,
+    url: trackingUrl(order.order_ref, trackingToken),
+  });
+
   if (!inWindow) {
     if (!isTemplatesEnabled()) return "unapproved";
     const approved = await lookupApprovedTemplate({
       supabase: admin,
-      key: "order_collection_reminder",
+      key: template.key,
       language: lang,
       businessId: order.business_id,
     });
@@ -266,10 +275,7 @@ async function sendBuyerReminder(
       customerId: customer.id as string,
       supabase: admin,
       templateLanguage: lang,
-      template: {
-        key: "order_collection_reminder",
-        variables: { ref: order.order_ref, date },
-      },
+      template,
     });
     return "sent";
   } catch (err) {

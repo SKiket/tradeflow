@@ -37,7 +37,9 @@ export type TemplateKey =
   | "order_ready_for_collection"
   | "seller_new_order_alert"
   | "order_collection_reminder"
-  | "seller_collection_overdue";
+  | "seller_collection_overdue"
+  | "order_ready_for_collection_link"
+  | "order_collection_reminder_link";
 
 export interface TemplateVariableDef {
   /** Logical name used by callers (mapped to {{n}} by position). */
@@ -445,6 +447,39 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "Order {{1}} was not collected by {{2}}. Open it in your Jelillow dashboard to extend, cancel or refund: {{3}} Thank you.",
       fr: "La commande {{1}} n'a pas été retirée avant le {{2}}. Ouvrez-la dans votre tableau de bord Jelillow pour prolonger, annuler ou rembourser : {{3}} Merci.",
+    },
+  },
+  {
+    key: "order_ready_for_collection_link",
+    category: "utility",
+    variables: [
+      { name: "orderRef", sample: "TF-ABC123" },
+      {
+        name: "url",
+        sample:
+          "https://jelillow.com/t/TF-ABC123?k=0123456789abcdef0123456789abcdef",
+      },
+    ],
+    bodies: {
+      en: "Good news, your order {{1}} is ready to collect. Address, hours and collect-by date: {{2}} Reply here to arrange a time.",
+      fr: "Bonne nouvelle, votre commande {{1}} est prête à retirer. Adresse, horaires et date limite : {{2}} Répondez ici pour convenir d'un horaire.",
+    },
+  },
+  {
+    key: "order_collection_reminder_link",
+    category: "utility",
+    variables: [
+      { name: "orderRef", sample: "TF-ABC123" },
+      { name: "date", sample: "Saturday 3 January" },
+      {
+        name: "url",
+        sample:
+          "https://jelillow.com/t/TF-ABC123?k=0123456789abcdef0123456789abcdef",
+      },
+    ],
+    bodies: {
+      en: "Reminder: your order {{1}} is ready to collect until {{2}}. Details: {{3}} Reply here to arrange a time. Thank you.",
+      fr: "Rappel : votre commande {{1}} est prête à retirer jusqu'au {{2}}. Détails : {{3}} Répondez ici pour convenir d'un horaire. Merci.",
     },
   },
 ] as const;

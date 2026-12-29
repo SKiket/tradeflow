@@ -11,6 +11,7 @@ import {
   collectDetailsFromRow,
   collectReadyMessage,
 } from "@/lib/orders/collect-details";
+import { readyForCollectionTemplate } from "@/lib/orders/collection-templates";
 import {
   canShowReadyForCollectionButton,
   collectByIsoForReady,
@@ -664,7 +665,11 @@ export async function collectOrder(
   });
 
   const lang = await customerLang(row.customer_id);
-  const message = t("collect.thanks", lang, { orderRef: row.order_ref });
+  const url = trackingUrl(row.order_ref, await loadTrackingToken(supabase, orderId));
+  const message = [
+    t("collect.thanks", lang, { orderRef: row.order_ref }),
+    t("dispatch.track_order", lang, { url }),
+  ].join("\n");
 
   let outboundMessageId = "";
   try {
@@ -799,15 +804,20 @@ export async function markReadyForCollection(
     trackingUrl(row.order_ref, trackingToken),
   );
 
+  // message_templates is service-role only.
+  const template = await readyForCollectionTemplate(createAdminClient(), {
+    businessId: row.business_id,
+    lang,
+    orderRef: row.order_ref,
+    url: trackingUrl(row.order_ref, trackingToken),
+  });
+
   let outboundMessageId = "";
   try {
     outboundMessageId = await sendBuyerUpdate({
       order: row,
       text: message,
-      template: {
-        key: "order_ready_for_collection",
-        variables: { orderRef: row.order_ref },
-      },
+      template,
     });
   } catch (sendError) {
     const messageText =

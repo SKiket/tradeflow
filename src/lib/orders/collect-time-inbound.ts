@@ -16,10 +16,12 @@ import {
 import { isMissingColumnError } from "@/lib/orders/delivery-options";
 import { sellerOrderUrl } from "@/lib/orders/seller-new-order-alert";
 import { ORDER_STATUS } from "@/lib/orders/status";
+import { trackingUrl } from "@/lib/storefront/url";
 import {
   notifySellerOfCollectTime,
   resolveSellerNoticeLang,
 } from "@/lib/support/notify-seller";
+import { loadTrackingToken } from "@/lib/tracking/token";
 
 export type CollectTimeInboundResult =
   | { handled: true; outcome: Record<string, unknown> }
@@ -136,7 +138,13 @@ export async function tryHandleCollectTimeProposal(params: {
     await sendWhatsAppMessage({
       businessId: params.businessId,
       toPhoneE164: params.customerPhoneE164,
-      text: collectProposalAckText(lang),
+      text: collectProposalAckText(
+        lang,
+        trackingUrl(
+          order.order_ref,
+          await loadTrackingToken(params.supabase, order.id),
+        ),
+      ),
       threadId: params.threadId,
       customerId: params.customerId,
       supabase: params.supabase,
