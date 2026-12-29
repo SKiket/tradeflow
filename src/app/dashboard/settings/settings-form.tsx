@@ -86,6 +86,7 @@ export type SettingsFormValues = {
   collect_address: string | null;
   collect_hours: string | null;
   collect_instructions: string | null;
+  collect_flexible: boolean;
   delivery_standard_enabled: boolean;
   delivery_free_threshold_pence: number | null;
   dispatch_days: number[];
@@ -180,6 +181,9 @@ export function SettingsForm({
   const [collectHours, setCollectHours] = useState(business.collect_hours ?? "");
   const [collectInstructions, setCollectInstructions] = useState(
     business.collect_instructions ?? "",
+  );
+  const [collectFlexible, setCollectFlexible] = useState(
+    business.collect_flexible === true,
   );
   const [deliveryEnabled, setDeliveryEnabled] = useState(
     business.delivery_standard_enabled !== false,
@@ -317,6 +321,7 @@ export function SettingsForm({
           collect_address: normaliseCollectDetail(collectAddress),
           collect_hours: normaliseCollectDetail(collectHours),
           collect_instructions: normaliseCollectDetail(collectInstructions),
+          collect_flexible: collectFlexible,
           delivery_standard_enabled: deliveryEnabled,
           delivery_free_threshold_pence: freeThresholdPence,
           dispatch_days: [...dispatchDays].sort((a, b) => a - b),
@@ -348,7 +353,7 @@ export function SettingsForm({
 
       if (
         updateError &&
-        /collect_address|collect_hours|collect_instructions/i.test(
+        /collect_address|collect_hours|collect_instructions|collect_flexible/i.test(
           updateError.message,
         )
       ) {
@@ -735,6 +740,25 @@ export function SettingsForm({
                   disabled={pending}
                 />
               </div>
+              <label className="flex items-start gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1 size-4 rounded border-[var(--tf-border)]"
+                  checked={collectFlexible}
+                  onChange={(event) => setCollectFlexible(event.target.checked)}
+                  disabled={pending}
+                  data-tf-collect-flexible
+                />
+                <span>
+                  <span className="font-medium text-[var(--tf-text-primary)]">
+                    {t("collect.flexible", "en")} / {t("collect.flexible", "fr")}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    {t("collect.flexible_help", "en")} /{" "}
+                    {t("collect.flexible_help", "fr")}
+                  </span>
+                </span>
+              </label>
               {collectDetailsNeedPlaceNote(collectEnabled, {
                 address: normaliseCollectDetail(collectAddress),
                 hours: normaliseCollectDetail(collectHours),

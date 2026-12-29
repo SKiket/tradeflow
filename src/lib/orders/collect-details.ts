@@ -45,6 +45,7 @@ export function collectReadyMessage(
   orderRef: string,
   details: CollectDetails,
   collectBy?: string | null,
+  flexible = false,
 ): string {
   const lines = [
     t("collect.ready_intro", lang, { orderRef }),
@@ -66,7 +67,9 @@ export function collectReadyMessage(
       }),
     );
   }
-  lines.push(t("collect.reply_time", lang));
+  lines.push(
+    t(flexible ? "collect.reply_time_or_place" : "collect.reply_time", lang),
+  );
   return lines.join("\n");
 }
 

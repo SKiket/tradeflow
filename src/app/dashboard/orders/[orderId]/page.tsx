@@ -47,7 +47,10 @@ import { orderTrackingUrl } from "@/lib/storefront/url";
 
 import { requireSeller } from "../../require-seller";
 import { CollectOverdueBanner } from "./collect-overdue-banner";
-import { CollectProposalCard } from "./collect-proposal-card";
+import {
+  CollectAgreeCard,
+  CollectProposalCard,
+} from "./collect-proposal-card";
 import { OrderActions } from "./order-actions";
 import { PackingCard } from "./packing-card";
 import { ShippingCard, type ShippingParcel } from "./shipping-card";
@@ -204,6 +207,8 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   let collectProposedText: string | null = null;
   let collectProposedAt: string | null = null;
   let collectConfirmedAt: string | null = null;
+  let collectAgreedText: string | null = null;
+  let collectFlexible = false;
   let orderThreadId: string | null = null;
   const readyLookup = await supabase
     .from("orders")
@@ -241,20 +246,34 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
       error: collectByLookup.error.message,
     });
   }
-  const proposalLookup = await supabase
+  let proposalLookup = await supabase
     .from("orders")
     .select(
-      "thread_id, collect_proposed_text, collect_proposed_at, collect_confirmed_at",
+      "thread_id, collect_proposed_text, collect_proposed_at, collect_confirmed_at, collect_agreed_text",
     )
     .eq("id", orderId)
     .eq("business_id", businessId)
     .maybeSingle();
+  if (
+    proposalLookup.error &&
+    isMissingColumnError(proposalLookup.error.message, "collect_agreed_text")
+  ) {
+    proposalLookup = await supabase
+      .from("orders")
+      .select(
+        "thread_id, collect_proposed_text, collect_proposed_at, collect_confirmed_at",
+      )
+      .eq("id", orderId)
+      .eq("business_id", businessId)
+      .maybeSingle();
+  }
   if (!proposalLookup.error) {
     const row = proposalLookup.data as {
       thread_id?: string | null;
       collect_proposed_text?: string | null;
       collect_proposed_at?: string | null;
       collect_confirmed_at?: string | null;
+      collect_agreed_text?: string | null;
     } | null;
     orderThreadId =
       typeof row?.thread_id === "string" && row.thread_id.trim()
@@ -273,12 +292,32 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
       typeof row?.collect_confirmed_at === "string"
         ? row.collect_confirmed_at
         : null;
+    collectAgreedText =
+      typeof row?.collect_agreed_text === "string" &&
+      row.collect_agreed_text.trim()
+        ? row.collect_agreed_text.trim()
+        : null;
   } else if (
     !isMissingColumnError(proposalLookup.error.message, "collect_proposed_text")
   ) {
     console.error("[orders] collect proposal lookup failed", {
       orderId,
       error: proposalLookup.error.message,
+    });
+  }
+  const flexibleLookup = await supabase
+    .from("businesses")
+    .select("collect_flexible")
+    .eq("id", businessId)
+    .maybeSingle();
+  if (!flexibleLookup.error) {
+    collectFlexible = flexibleLookup.data?.collect_flexible === true;
+  } else if (
+    !isMissingColumnError(flexibleLookup.error.message, "collect_flexible")
+  ) {
+    console.error("[orders] collect_flexible lookup failed", {
+      orderId,
+      error: flexibleLookup.error.message,
     });
   }
   let extraCostPence = 0;
@@ -639,11 +678,40 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
         <CollectProposalCard
           orderId={order.id as string}
           threadId={orderThreadId}
-          text={collectProposedText}
+          text={
+            collectConfirmedAt
+              ? (collectAgreedText ?? collectProposedText)
+              : collectProposedText
+          }
           proposedAt={collectProposedAt}
           confirmed={Boolean(collectConfirmedAt)}
           lang={packLang}
         />
+      ) : null}
+
+      {order.delivery_method === "collect" &&
+      order.status === "PAID" &&
+      readyForCollectionAt &&
+      collectConfirmedAt &&
+      collectAgreedText &&
+      !collectProposedText ? (
+        <CollectProposalCard
+          orderId={order.id as string}
+          threadId={orderThreadId}
+          text={collectAgreedText}
+          proposedAt={null}
+          confirmed
+          lang={packLang}
+        />
+      ) : null}
+
+      {order.delivery_method === "collect" &&
+      order.status === "PAID" &&
+      readyForCollectionAt &&
+      collectFlexible &&
+      !collectProposedText &&
+      !collectConfirmedAt ? (
+        <CollectAgreeCard orderId={order.id as string} lang={packLang} />
       ) : null}
 
       {order.delivery_method === "collect" &&

@@ -474,6 +474,18 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Reply with the day and time you plan to come.",
     fr: "Répondez avec le jour et l'heure où vous comptez venir.",
   },
+  "collect.reply_time_or_place": {
+    en: "Reply with the day and time you plan to come, or suggest another place that suits you.",
+    fr: "Répondez avec le jour et l'heure où vous comptez venir, ou proposez un autre lieu qui vous arrange.",
+  },
+  "collect.flexible": {
+    en: "I'm happy to meet elsewhere",
+    fr: "Je peux aussi vous retrouver ailleurs",
+  },
+  "collect.flexible_help": {
+    en: "Buyers can suggest another place and time. You confirm it before anything is agreed.",
+    fr: "Les acheteurs peuvent proposer un autre lieu et un autre horaire. Vous confirmez avant que quoi que ce soit soit convenu.",
+  },
   "collect.address_label": {
     en: "Collection address or meeting point",
     fr: "Adresse de retrait ou point de rendez-vous",
@@ -551,8 +563,20 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     fr: 'L\'acheteur propose : « {text} »',
   },
   "collect.proposal_confirm": {
-    en: "Confirm this time",
-    fr: "Confirmer cet horaire",
+    en: "Confirm",
+    fr: "Confirmer",
+  },
+  "collect.proposal_edit_help": {
+    en: "Edit the wording to add the place or time you agree, for example 'Saturday 11am at your home, 12 Oak Road'.",
+    fr: "Modifiez le texte pour ajouter le lieu ou l'horaire convenu, par exemple « Samedi 11h chez vous, 12 Oak Road ».",
+  },
+  "collect.agree_box": {
+    en: "Agree a time and place",
+    fr: "Convenir d'un horaire et d'un lieu",
+  },
+  "collect.agree_send": {
+    en: "Send to buyer",
+    fr: "Envoyer à l'acheteur",
   },
   "collect.proposal_inbox": {
     en: "Need a different time? Reply to the buyer in your inbox",
@@ -563,12 +587,16 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     fr: "Confirmé : {text}",
   },
   "collect.proposal_confirmed_buyer": {
-    en: "Confirmed: collection of order {ref} on {text}. See you then!",
-    fr: "Confirmé : retrait de la commande {ref} {text}. À bientôt !",
+    en: "Confirmed: collection of order {ref}: {text}. See you then!",
+    fr: "Confirmé : retrait de la commande {ref} : {text}. À bientôt !",
   },
   "collect.proposal_buyer_missed": {
     en: "Could not message the buyer",
     fr: "Impossible d'écrire à l'acheteur",
+  },
+  "collect.proposal_buyer_missed_inbox": {
+    en: "Could not message the buyer; reply to them in your inbox",
+    fr: "Impossible d'écrire à l'acheteur ; répondez-lui dans votre boîte de réception",
   },
   "collect.badge_time_suggested": {
     en: "Time suggested",

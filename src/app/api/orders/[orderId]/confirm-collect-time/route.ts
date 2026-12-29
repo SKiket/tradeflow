@@ -40,16 +40,37 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
+    let text: string | undefined;
+    try {
+      const body = (await request.json()) as { text?: unknown };
+      if (typeof body?.text === "string") text = body.text;
+    } catch {
+      text = undefined;
+    }
+    if (typeof text === "string" && text.trim().length > 300) {
+      return NextResponse.json(
+        { ok: false, error: "Keep the agreed wording to 300 characters" },
+        { status: 400 },
+      );
+    }
+
     const outcome = await confirmCollectTime(
       createAdminClient(),
       orderId,
       business.id,
+      { text },
     );
     if (outcome.ok) {
       return NextResponse.json(outcome);
     }
     if (outcome.reason === "not_found") {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+    if (outcome.reason === "invalid_text") {
+      return NextResponse.json(
+        { ok: false, error: "Enter the place or time you agree" },
+        { status: 400 },
+      );
     }
     if (outcome.reason === "not_confirmable") {
       return NextResponse.json(

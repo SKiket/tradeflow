@@ -125,6 +125,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     collect_address: null,
     collect_hours: null,
     collect_instructions: null,
+    collect_flexible: false,
     delivery_standard_enabled: data.delivery_standard_enabled !== false,
     delivery_free_threshold_pence:
       typeof data.delivery_free_threshold_pence === "number"
@@ -200,11 +201,23 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     })(),
   };
 
-  const collectLookup = await supabase
+  let collectLookup = await supabase
     .from("businesses")
-    .select("collect_address, collect_hours, collect_instructions")
+    .select(
+      "collect_address, collect_hours, collect_instructions, collect_flexible",
+    )
     .eq("id", businessId)
     .maybeSingle();
+  if (
+    collectLookup.error &&
+    isMissingColumnError(collectLookup.error.message, "collect_flexible")
+  ) {
+    collectLookup = await supabase
+      .from("businesses")
+      .select("collect_address, collect_hours, collect_instructions")
+      .eq("id", businessId)
+      .maybeSingle();
+  }
   if (!collectLookup.error && collectLookup.data) {
     business.collect_address =
       (collectLookup.data.collect_address as string | null) ?? null;
@@ -212,6 +225,9 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       (collectLookup.data.collect_hours as string | null) ?? null;
     business.collect_instructions =
       (collectLookup.data.collect_instructions as string | null) ?? null;
+    business.collect_flexible =
+      (collectLookup.data as { collect_flexible?: unknown }).collect_flexible ===
+      true;
   } else if (
     collectLookup.error &&
     !isMissingColumnError(collectLookup.error.message, "collect_address")

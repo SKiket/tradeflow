@@ -9,6 +9,7 @@ import { getCustomerPreferredLanguage } from "@/lib/i18n/language";
 import {
   collectProposalAckText,
   collectProposalSellerText,
+  looksLikeCollectionPlace,
   looksLikeCollectionTime,
   proposedCollectText,
 } from "@/lib/orders/collect-time";
@@ -49,7 +50,24 @@ export async function tryHandleCollectTimeProposal(params: {
   supabase: SupabaseClient;
   now?: Date;
 }): Promise<CollectTimeInboundResult> {
-  if (!looksLikeCollectionTime(params.messageText)) return { handled: false };
+  const timeLike = looksLikeCollectionTime(params.messageText);
+  const placeLike = looksLikeCollectionPlace(params.messageText);
+  if (!timeLike && !placeLike) return { handled: false };
+
+  if (!timeLike) {
+    const flexibleLookup = await params.supabase
+      .from("businesses")
+      .select("collect_flexible")
+      .eq("id", params.businessId)
+      .maybeSingle();
+    if (flexibleLookup.error) {
+      if (isMissingColumnError(flexibleLookup.error.message, "collect_flexible")) {
+        return { handled: false };
+      }
+      throw new Error(flexibleLookup.error.message);
+    }
+    if (flexibleLookup.data?.collect_flexible !== true) return { handled: false };
+  }
 
   const { data, error } = await params.supabase
     .from("orders")
@@ -80,12 +98,32 @@ export async function tryHandleCollectTimeProposal(params: {
       collect_proposed_text: text,
       collect_proposed_at: now,
       collect_confirmed_at: null,
+      collect_agreed_text: null,
     })
     .eq("id", order.id)
     .eq("business_id", params.businessId)
     .eq("customer_id", params.customerId)
     .eq("status", ORDER_STATUS.PAID);
-  if (updateError) {
+  if (
+    updateError &&
+    isMissingColumnError(updateError.message, "collect_agreed_text")
+  ) {
+    const retry = await params.supabase
+      .from("orders")
+      .update({
+        collect_proposed_text: text,
+        collect_proposed_at: now,
+        collect_confirmed_at: null,
+      })
+      .eq("id", order.id)
+      .eq("business_id", params.businessId)
+      .eq("customer_id", params.customerId)
+      .eq("status", ORDER_STATUS.PAID);
+    if (retry.error) {
+      if (missingProposalColumns(retry.error.message)) return { handled: false };
+      throw new Error(retry.error.message);
+    }
+  } else if (updateError) {
     if (missingProposalColumns(updateError.message)) return { handled: false };
     throw new Error(updateError.message);
   }

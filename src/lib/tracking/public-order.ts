@@ -69,6 +69,8 @@ export type PublicTrackingOrder = {
   collectBy: string | null;
   /** Confirmed collection time, buyer's words. Null until the seller confirms. */
   collectAgreedText: string | null;
+  /** Shop will consider another collection place. False when unset or column missing. */
+  collectFlexible: boolean;
   deliveryService: string | null;
   estimatedDeliveryFrom: string | null;
   estimatedDeliveryTo: string | null;
@@ -291,25 +293,42 @@ export const fetchPublicTrackingOrder = cache(
     let collectInstructions: string | null = null;
     let collectBy: string | null = null;
     let collectAgreedText: string | null = null;
+    let collectFlexible = false;
     if (deliveryMethod === "collect" && readyForCollectionAt) {
-      const agreedLookup = await supabase
+      let agreedLookup = await supabase
         .from("orders")
-        .select("collect_proposed_text, collect_confirmed_at")
+        .select("collect_proposed_text, collect_confirmed_at, collect_agreed_text")
         .eq("id", orderId)
         .maybeSingle();
+      if (
+        agreedLookup.error &&
+        isMissingColumnError(agreedLookup.error.message, "collect_agreed_text")
+      ) {
+        agreedLookup = await supabase
+          .from("orders")
+          .select("collect_proposed_text, collect_confirmed_at")
+          .eq("id", orderId)
+          .maybeSingle();
+      }
       if (!agreedLookup.error) {
         const agreed = agreedLookup.data as {
           collect_proposed_text?: unknown;
           collect_confirmed_at?: unknown;
+          collect_agreed_text?: unknown;
         } | null;
         const confirmed =
           typeof agreed?.collect_confirmed_at === "string" &&
           agreed.collect_confirmed_at.trim();
-        const text =
+        const agreedText =
+          typeof agreed?.collect_agreed_text === "string"
+            ? agreed.collect_agreed_text.trim()
+            : "";
+        const proposedText =
           typeof agreed?.collect_proposed_text === "string"
             ? agreed.collect_proposed_text.trim()
             : "";
-        if (confirmed && text) collectAgreedText = text;
+        if (confirmed && agreedText) collectAgreedText = agreedText;
+        else if (confirmed && proposedText) collectAgreedText = proposedText;
       }
       const collectByLookup = await supabase
         .from("orders")
@@ -329,16 +348,31 @@ export const fetchPublicTrackingOrder = cache(
       const businessId =
         typeof orderBiz?.business_id === "string" ? orderBiz.business_id : null;
       if (businessId) {
-        const detailsLookup = await supabase
+        let detailsLookup = await supabase
           .from("businesses")
-          .select("collect_address, collect_hours, collect_instructions")
+          .select(
+            "collect_address, collect_hours, collect_instructions, collect_flexible",
+          )
           .eq("id", businessId)
           .maybeSingle();
+        if (
+          detailsLookup.error &&
+          isMissingColumnError(detailsLookup.error.message, "collect_flexible")
+        ) {
+          detailsLookup = await supabase
+            .from("businesses")
+            .select("collect_address, collect_hours, collect_instructions")
+            .eq("id", businessId)
+            .maybeSingle();
+        }
         if (!detailsLookup.error) {
           const details = collectDetailsFromRow(detailsLookup.data);
           collectAddress = details.address;
           collectHours = details.hours;
           collectInstructions = details.instructions;
+          collectFlexible =
+            (detailsLookup.data as { collect_flexible?: unknown } | null)
+              ?.collect_flexible === true;
         }
       }
     }
@@ -366,6 +400,7 @@ export const fetchPublicTrackingOrder = cache(
       collectInstructions,
       collectBy,
       collectAgreedText,
+      collectFlexible,
       deliveryService:
         typeof (order as { delivery_service?: unknown }).delivery_service ===
         "string"

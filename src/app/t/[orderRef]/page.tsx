@@ -404,6 +404,17 @@ function TrackingView({
                 )
               : t("tracking.ready_to_collect", lang)}
           </p>
+          {order.status === ORDER_STATUS.PAID &&
+          order.readyForCollectionAt &&
+          order.collectFlexible &&
+          !order.collectAgreedText ? (
+            <p
+              className="mt-3 text-sm text-[var(--tf-text-secondary)]"
+              data-tf-collect-reply
+            >
+              {t("collect.reply_time_or_place", lang)}
+            </p>
+          ) : null}
           {showCollectDetailsCard({
             deliveryMethod: order.deliveryMethod,
             readyForCollectionAt: order.readyForCollectionAt,

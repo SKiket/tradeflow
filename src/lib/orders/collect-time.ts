@@ -12,6 +12,22 @@ export function looksLikeCollectionTime(text: string): boolean {
   return TIME_PROPOSAL.test(trimmed);
 }
 
+const PLACE_PROPOSAL =
+  /(?<![\p{L}\p{N}_])(?:my place|my home|at my|chez moi|chez nous|near|station|meet at|meet|rendez-vous|retrouver|devant|près de|pres de|à la gare|a la gare)(?![\p{L}\p{N}_])/iu;
+
+/** True when the buyer message looks like a collection place suggestion. */
+export function looksLikeCollectionPlace(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  return PLACE_PROPOSAL.test(trimmed);
+}
+
+export function agreedCollectText(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > COLLECT_PROPOSED_TEXT_MAX) return null;
+  return trimmed;
+}
+
 export function proposedCollectText(text: string): string {
   return text.trim().slice(0, COLLECT_PROPOSED_TEXT_MAX);
 }

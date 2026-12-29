@@ -748,17 +748,39 @@ export async function markReadyForCollection(
   }
 
   const lang = await customerLang(row.customer_id);
-  const detailsLookup = await supabase
+  let detailsLookup = await supabase
     .from("businesses")
-    .select("collect_address, collect_hours, collect_instructions")
+    .select(
+      "collect_address, collect_hours, collect_instructions, collect_flexible",
+    )
     .eq("id", row.business_id)
     .maybeSingle();
+  if (
+    detailsLookup.error &&
+    /collect_flexible/i.test(detailsLookup.error.message)
+  ) {
+    detailsLookup = await supabase
+      .from("businesses")
+      .select("collect_address, collect_hours, collect_instructions")
+      .eq("id", row.business_id)
+      .maybeSingle();
+  }
   const details = detailsLookup.error
     ? collectDetailsFromRow(null)
     : collectDetailsFromRow(detailsLookup.data);
+  const flexible =
+    !detailsLookup.error &&
+    (detailsLookup.data as { collect_flexible?: unknown } | null)
+      ?.collect_flexible === true;
   const readyAt = new Date().toISOString();
   const collectBy = collectByIsoForReady(readyAt);
-  const message = collectReadyMessage(lang, row.order_ref, details, collectBy);
+  const message = collectReadyMessage(
+    lang,
+    row.order_ref,
+    details,
+    collectBy,
+    flexible,
+  );
 
   let outboundMessageId = "";
   try {
