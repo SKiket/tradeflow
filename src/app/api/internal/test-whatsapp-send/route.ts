@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { notFoundInProduction } from "@/lib/api/internal-only";
 import { WhatsAppNotConfiguredError } from "@/lib/channels/send/errors";
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
+import { limitRequest } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -22,6 +23,8 @@ const SANDBOX_NUMBER = "+14155238886";
 export async function GET(request: NextRequest) {
   const blocked = notFoundInProduction();
   if (blocked) return blocked;
+  const limited = await limitRequest(request, "internalTest");
+  if (limited) return limited;
 
   const params = new URL(request.url).searchParams;
   return handleSend({
@@ -34,6 +37,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const blocked = notFoundInProduction();
   if (blocked) return blocked;
+  const limited = await limitRequest(request, "internalTest");
+  if (limited) return limited;
 
   const body = (await request.json().catch(() => ({}))) as Record<
     string,

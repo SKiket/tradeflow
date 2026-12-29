@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { watchWebhook } from "@/lib/rate-limit/webhook-watch";
 import { handleShippoEvent } from "@/lib/webhooks/handlers/shippo";
 import { handleStripeEvent } from "@/lib/webhooks/handlers/stripe";
 import {
@@ -87,6 +88,7 @@ export async function POST(request: NextRequest) {
     if (isDuplicate) {
       return NextResponse.json({ ok: true, duplicate: true }, { status: 200 });
     }
+    watchWebhook("shippo");
     try {
       const result = await handleShippoEvent(rawBody);
       return NextResponse.json(result.body, { status: result.status });
@@ -116,6 +118,11 @@ export async function POST(request: NextRequest) {
       return verifyJson
         ? NextResponse.json({ ok: true, duplicate: true }, { status: 200 })
         : twimlAck();
+    }
+    try {
+      watchWebhook("whatsapp", parseFormBody(rawBody).To ?? "");
+    } catch {
+      // Monitoring must never affect delivery.
     }
     try {
       const result = await handleTwilioWhatsApp(rawBody);

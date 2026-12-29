@@ -253,7 +253,7 @@ let server: ReturnType<typeof spawn> | null = null;
 async function startServer() {
   server = spawn(process.execPath, [resolve(root, "node_modules/next/dist/bin/next"), "dev", "-p", PORT], {
     cwd: root,
-    env: { ...process.env, TWILIO_DRY_RUN: "true", TEMPLATES_ENABLED: "true" },
+    env: { ...process.env, TWILIO_DRY_RUN: "true", TEMPLATES_ENABLED: "true", RATE_LIMIT_DISABLED: "true" },
     stdio: "ignore",
     windowsHide: true,
   });

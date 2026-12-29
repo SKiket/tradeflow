@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { watchWebhook } from "@/lib/rate-limit/webhook-watch";
 import { handleShippoEvent } from "@/lib/webhooks/handlers/shippo";
 import { deriveIdempotencyKey } from "@/lib/webhooks/handlers/stub";
 import { checkIdempotency } from "@/lib/webhooks/idempotency";
@@ -56,6 +57,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, duplicate: true }, { status: 200 });
   }
 
+  watchWebhook("shippo");
   try {
     const result = await handleShippoEvent(rawBody);
     return NextResponse.json(result.body, { status: result.status });

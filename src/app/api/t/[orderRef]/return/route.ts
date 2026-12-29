@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requestReturnByOrderRef } from "@/lib/orders/request-return";
 import { parseReturnReason } from "@/lib/orders/return-reasons";
+import { limitTracking } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasTrackingAccess, trackingTokenParam } from "@/lib/tracking/token";
 
@@ -15,6 +16,8 @@ interface RouteContext {
  */
 export async function POST(request: NextRequest, context: RouteContext) {
   const { orderRef } = await context.params;
+  const limited = await limitTracking(request, "returnRequest", orderRef, "api");
+  if (limited) return limited;
 
   let body: { k?: unknown; reason?: string; detail?: string } = {};
   let invalidJson = false;

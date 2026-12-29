@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { notFoundInProduction } from "@/lib/api/internal-only";
+import { limitRequest } from "@/lib/rate-limit";
 import { createDestinationPaymentIntent } from "@/lib/stripe/payments";
 
 /**
@@ -13,6 +14,8 @@ import { createDestinationPaymentIntent } from "@/lib/stripe/payments";
 export async function GET(request: NextRequest) {
   const blocked = notFoundInProduction();
   if (blocked) return blocked;
+  const limited = await limitRequest(request, "internalTest");
+  if (limited) return limited;
 
   const params = new URL(request.url).searchParams;
   const connectedAccountId = params.get("account");

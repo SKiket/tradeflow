@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { notFoundInProduction } from "@/lib/api/internal-only";
 import { run } from "@/lib/ai/gateway";
+import { limitRequest } from "@/lib/rate-limit";
 
 /**
  * Internal verification route. Hidden with 404 in production.
@@ -18,9 +19,11 @@ const PING_SCHEMA: JSONSchema7 = {
   additionalProperties: false,
 };
 
-export async function GET() {
+export async function GET(request: Request) {
   const blocked = notFoundInProduction();
   if (blocked) return blocked;
+  const limited = await limitRequest(request, "internalTest");
+  if (limited) return limited;
 
   try {
     const result = await run({

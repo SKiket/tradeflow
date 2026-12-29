@@ -4,6 +4,7 @@ import {
   PlaceStorefrontOrderError,
   placeStorefrontOrder,
 } from "@/lib/orders/place-storefront-order";
+import { limitRequest } from "@/lib/rate-limit";
 
 /**
  * Public storefront checkout. No auth — the buyer is not a Jelillow user.
@@ -11,6 +12,9 @@ import {
  * which re-prices from the catalog and re-checks live stock.
  */
 export async function POST(request: NextRequest) {
+  const limited = await limitRequest(request, ["checkoutMinute", "checkoutHour"]);
+  if (limited) return limited;
+
   let body: {
     businessId?: unknown;
     items?: unknown;

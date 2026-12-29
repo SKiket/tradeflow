@@ -882,4 +882,8 @@ export const MESSAGES: Record<MessageId, Record<SupportedLang, string>> = {
     en: "Return to WhatsApp if you'd like to try again.",
     fr: "Revenez sur WhatsApp si vous souhaitez réessayer.",
   },
+  "rate_limit.wait": {
+    en: "Please wait a moment and try again.",
+    fr: "Veuillez patienter un instant et réessayer.",
+  },
 };

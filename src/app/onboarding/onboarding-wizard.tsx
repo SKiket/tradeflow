@@ -52,6 +52,7 @@ export function OnboardingWizard({
   const [slugTouched, setSlugTouched] = useState(false);
   const [slugAvailable, setSlugAvailable] = useState<boolean | null>(null);
   const [slugChecking, setSlugChecking] = useState(false);
+  const [slugWait, setSlugWait] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [startingTrial, setStartingTrial] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +74,8 @@ export function OnboardingWizard({
       `/api/onboarding/slug-available?slug=${encodeURIComponent(slug)}`,
     );
     const result = await response.json();
-    setSlugAvailable(result.available === true);
+    setSlugWait(response.status === 429 ? String(result.error ?? "") : null);
+    setSlugAvailable(response.status === 429 ? null : result.available === true);
     setSlugChecking(false);
   }, []);
 
@@ -329,6 +331,9 @@ export function OnboardingWizard({
               <p className="text-xs text-[var(--copalla-teal-deep)]">
                 Slug is available
               </p>
+            )}
+            {!slugChecking && slugWait && form.slug && (
+              <p className="text-xs text-destructive">{slugWait}</p>
             )}
             {!slugChecking && slugAvailable === false && (
               <p className="text-xs text-destructive">

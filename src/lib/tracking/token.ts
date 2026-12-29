@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cache } from "react";
 
+import { recordTokenFailure } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const ORDER_REF_RE = /^TF-[A-Za-z0-9-]{4,48}$/;
@@ -61,5 +62,7 @@ export const hasTrackingAccess = cache(async (
     if (typeof value === "string") stored = value;
   }
   const matches = trackingTokenMatches(stored || DUMMY_TOKEN, token);
-  return Boolean(stored) && matches;
+  const allowed = Boolean(stored) && matches;
+  if (!allowed) await recordTokenFailure(orderRef);
+  return allowed;
 });

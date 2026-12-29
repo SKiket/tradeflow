@@ -220,6 +220,7 @@ export type MessageId =
   | "pay.includes_free_delivery"
   | "pay.track_order"
   | "pay.cancelled_closed"
-  | "pay.cancelled_retry";
+  | "pay.cancelled_retry"
+  | "rate_limit.wait";
 
 export type MessageVars = Record<string, string | number>;

@@ -540,7 +540,7 @@ async function ensureServer() {
     [resolve(root, "node_modules/next/dist/bin/next"), "dev", "-p", PORT],
     {
       cwd: root,
-      env: { ...process.env, TWILIO_DRY_RUN: "true" },
+      env: { ...process.env, TWILIO_DRY_RUN: "true", RATE_LIMIT_DISABLED: "true" },
       stdio: "ignore",
       windowsHide: true,
     },
