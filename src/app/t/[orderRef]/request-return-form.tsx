@@ -8,7 +8,13 @@ import {
   type ReturnReason,
 } from "@/lib/orders/return-reasons";
 
-export function RequestReturnForm({ orderRef }: { orderRef: string }) {
+export function RequestReturnForm({
+  orderRef,
+  trackingToken,
+}: {
+  orderRef: string;
+  trackingToken: string;
+}) {
   const [reason, setReason] = useState<ReturnReason>("damaged_faulty");
   const [detail, setDetail] = useState("");
   const [pending, setPending] = useState(false);
@@ -48,6 +54,7 @@ export function RequestReturnForm({ orderRef }: { orderRef: string }) {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
+                  k: trackingToken,
                   reason,
                   detail: detail.trim() || undefined,
                 }),

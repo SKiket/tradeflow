@@ -17,8 +17,9 @@ import {
   type OrderShippingAddress,
 } from "@/lib/orders/shipping-address";
 import { ORDER_STATUS } from "@/lib/orders/status";
-import { orderTrackingUrl } from "@/lib/storefront/url";
+import { trackingUrl } from "@/lib/storefront/url";
 import { capturePaymentIntentForOrder } from "@/lib/stripe/capture-payment-intent";
+import { loadTrackingToken } from "@/lib/tracking/token";
 
 export type FulfilOrderOutcome =
   | {
@@ -160,11 +161,15 @@ export async function fulfilPaidOrder(
       ? "fulfil.payment_received_collect"
       : "fulfil.payment_received";
     const buyerLang = customer?.preferred_language;
+    const url = trackingUrl(
+      row.order_ref,
+      await loadTrackingToken(supabase, orderId),
+    );
     const buyerText = collect
       ? t(paymentKey, buyerLang, {
           orderRef: row.order_ref,
           total: formatPence(paidPence),
-          url: orderTrackingUrl(row.order_ref),
+          url,
         })
       : t(paymentKey, buyerLang, {
           orderRef: row.order_ref,
@@ -174,7 +179,7 @@ export async function fulfilPaidOrder(
               ? t("fulfil.delivery_free", buyerLang)
               : formatPence(deliveryPence),
           paid: formatPence(paidPence),
-          url: orderTrackingUrl(row.order_ref),
+          url,
         });
 
     const buyerSent = await send({

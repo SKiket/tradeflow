@@ -56,11 +56,15 @@ export function collectionReminderText(params: {
   lang: string | null | undefined;
   orderRef: string;
   collectBy: string;
+  url?: string;
 }): string {
-  return t("collect.reminder", params.lang, {
+  const text = t("collect.reminder", params.lang, {
     ref: params.orderRef,
     date: formatCollectBy(params.collectBy, params.lang),
   });
+  return params.url
+    ? `${text}\n${t("dispatch.track_order", params.lang, { url: params.url })}`
+    : text;
 }
 
 export function collectionOverdueSellerText(params: {

@@ -14,6 +14,7 @@ import {
 } from "@/lib/i18n/pay-page";
 import { paidTotalDisplay } from "@/lib/orders/paid-total";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { loadTrackingToken } from "@/lib/tracking/token";
 
 interface PaySuccessPageProps {
   searchParams: Promise<{ session_id?: string }>;
@@ -26,6 +27,7 @@ const DEFAULT_SHOP: PayShopBrand = {
 };
 
 type OrderRow = {
+  id: string;
   order_ref: string;
   status: string;
   total_pence: number;
@@ -67,7 +69,7 @@ async function loadSuccessOrder(sessionId: string | undefined) {
   const { data: order } = await supabase
     .from("orders")
     .select(
-      "order_ref, status, total_pence, delivery_fee_pence, delivery_method, customers(preferred_language), businesses(name, logo_url, storefront_accent_color)",
+      "id, order_ref, status, total_pence, delivery_fee_pence, delivery_method, customers(preferred_language), businesses(name, logo_url, storefront_accent_color)",
     )
     .eq("stripe_checkout_session_id", sessionId)
     .maybeSingle();
@@ -132,6 +134,7 @@ export default async function PaySuccessPage({
     );
   }
 
+  const trackingToken = await loadTrackingToken(createAdminClient(), order.id);
   const shop = shopFromOrder(order);
   const paid = paidTotalDisplay({
     totalPence: order.total_pence,
@@ -175,7 +178,11 @@ export default async function PaySuccessPage({
           {t("pay.status_fallback", lang, { status: order.status })}
         </p>
       )}
-      <PayTrackLink orderRef={order.order_ref} lang={lang} />
+      <PayTrackLink
+        orderRef={order.order_ref}
+        trackingToken={trackingToken}
+        lang={lang}
+      />
     </PayResultShell>
   );
 }

@@ -16,7 +16,7 @@ import {
 } from "@/lib/orders/display";
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { resolveOgImageUrl, shareMetadata } from "@/lib/seo/open-graph";
-import { orderTrackingUrl } from "@/lib/storefront/url";
+import { returnSlipUrl, trackingUrl } from "@/lib/storefront/url";
 import { waMeOrderHelpUrl } from "@/lib/storefront/whatsapp-order";
 import { cn } from "@/lib/utils";
 import {
@@ -49,6 +49,7 @@ import {
   fetchPublicTrackingOrder,
   type PublicTrackingOrder,
 } from "@/lib/tracking/public-order";
+import { hasTrackingAccess, trackingTokenParam } from "@/lib/tracking/token";
 import {
   expectedDeliveryLine,
   londonClock,
@@ -66,6 +67,16 @@ export const dynamic = "force-dynamic";
 
 interface TrackingPageProps {
   params: Promise<{ orderRef: string }>;
+  searchParams: Promise<{ k?: string | string[] }>;
+}
+
+async function loadAuthorizedOrder({ params, searchParams }: TrackingPageProps) {
+  const [{ orderRef }, query] = await Promise.all([params, searchParams]);
+  const trackingToken = trackingTokenParam(query.k);
+  const order = (await hasTrackingAccess(orderRef, trackingToken))
+    ? await fetchPublicTrackingOrder(orderRef)
+    : null;
+  return { order, trackingToken };
 }
 
 const MILESTONE_DOT: Record<MilestoneState, string> = {
@@ -83,18 +94,17 @@ const MILESTONE_HINT: Record<MilestoneState, string> = {
   todo: "to do",
 };
 
-export async function generateMetadata({
-  params,
-}: TrackingPageProps): Promise<Metadata> {
-  const { orderRef } = await params;
-  const order = await fetchPublicTrackingOrder(orderRef);
+export async function generateMetadata(
+  props: TrackingPageProps,
+): Promise<Metadata> {
+  const { order, trackingToken } = await loadAuthorizedOrder(props);
   if (!order) {
     return { title: "Order not found" };
   }
   return shareMetadata({
     title: order.orderRef,
     description: "Track your order",
-    url: orderTrackingUrl(order.orderRef),
+    url: trackingUrl(order.orderRef, trackingToken),
     imageUrl: resolveOgImageUrl(order.bannerUrl, order.logoUrl),
     imageAlt: "Jelillow",
   });
@@ -107,16 +117,17 @@ async function resolveTrackingLang(): Promise<SupportedLang> {
   return resolveLang(first);
 }
 
-export default async function TrackingPage({ params }: TrackingPageProps) {
+export default async function TrackingPage(props: TrackingPageProps) {
   await connection();
-  const { orderRef } = await params;
-  const [order, lang] = await Promise.all([
-    fetchPublicTrackingOrder(orderRef),
+  const [{ order, trackingToken }, lang] = await Promise.all([
+    loadAuthorizedOrder(props),
     resolveTrackingLang(),
   ]);
   if (!order) notFound();
 
-  return <TrackingView order={order} lang={lang} />;
+  return (
+    <TrackingView order={order} lang={lang} trackingToken={trackingToken} />
+  );
 }
 
 const RETURN_OPEN_STATUSES = new Set<string>([
@@ -129,9 +140,11 @@ const RETURN_OPEN_STATUSES = new Set<string>([
 function TrackingView({
   order,
   lang,
+  trackingToken,
 }: {
   order: PublicTrackingOrder;
   lang: SupportedLang;
+  trackingToken: string;
 }) {
   const refunded = order.refundedAmountPence > 0;
   const canRequestReturn = order.status === ORDER_STATUS.DELIVERED;
@@ -605,7 +618,10 @@ function TrackingView({
             You arrange and pay return postage. The seller will review your
             request first.
           </p>
-          <RequestReturnForm orderRef={order.orderRef} />
+          <RequestReturnForm
+            orderRef={order.orderRef}
+            trackingToken={trackingToken}
+          />
         </section>
       ) : null}
 
@@ -620,7 +636,7 @@ function TrackingView({
           {order.status === ORDER_STATUS.RETURN_APPROVED ||
           order.status === ORDER_STATUS.RETURNED ? (
             <a
-              href={`/t/${encodeURIComponent(order.orderRef)}/return-slip`}
+              href={returnSlipUrl(order.orderRef, trackingToken)}
               className="tf-storefront-cta mt-3 inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold"
             >
               Print return slip

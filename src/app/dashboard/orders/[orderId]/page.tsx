@@ -43,7 +43,8 @@ import {
   resolveReturnsLang,
   returnsCopy,
 } from "@/lib/returns/returns-copy";
-import { orderTrackingUrl } from "@/lib/storefront/url";
+import { returnSlipUrl, trackingUrl as buyerTrackingUrl } from "@/lib/storefront/url";
+import { loadTrackingToken } from "@/lib/tracking/token";
 
 import { requireSeller } from "../../require-seller";
 import { CollectOverdueBanner } from "./collect-overdue-banner";
@@ -421,7 +422,9 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
       ? (order.return_restocked as boolean)
       : null;
 
-  const trackingUrl = orderTrackingUrl(order.order_ref as string);
+  const trackingToken = await loadTrackingToken(supabase, order.id as string);
+  const trackingUrl = buyerTrackingUrl(order.order_ref as string, trackingToken);
+  const slipUrl = returnSlipUrl(order.order_ref as string, trackingToken);
   const trackingStatus = (order.tracking_status as string | null) ?? null;
   const deliveryIssue =
     trackingStatus === "RETURNED"
@@ -729,7 +732,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
 
       <OrderActions
         orderId={order.id as string}
-        orderRef={order.order_ref as string}
+        returnSlipUrl={slipUrl}
         status={order.status as string}
         totalPence={order.total_pence as number}
         refundedAmountPence={(order.refunded_amount_pence as number) ?? 0}

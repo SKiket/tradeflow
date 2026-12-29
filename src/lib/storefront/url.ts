@@ -56,6 +56,11 @@ export function storefrontUrl(slug: string): string {
   return shopUrl({ slug });
 }
 
-export function orderTrackingUrl(orderRef: string): string {
-  return `${publicAppOrigin()}/t/${encodeURIComponent(orderRef)}`;
+/** Buyer tracking link. The token is the access key; never log it. */
+export function trackingUrl(orderRef: string, trackingToken: string): string {
+  return `${publicAppOrigin()}/t/${encodeURIComponent(orderRef)}?k=${encodeURIComponent(trackingToken)}`;
+}
+
+export function returnSlipUrl(orderRef: string, trackingToken: string): string {
+  return `${publicAppOrigin()}/t/${encodeURIComponent(orderRef)}/return-slip?k=${encodeURIComponent(trackingToken)}`;
 }

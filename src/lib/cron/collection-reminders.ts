@@ -19,8 +19,10 @@ import {
 } from "@/lib/orders/collection-reminders";
 import { collectByOrNull, formatCollectBy } from "@/lib/orders/collect-window";
 import { sellerOrderUrl } from "@/lib/orders/seller-new-order-alert";
+import { trackingUrl } from "@/lib/storefront/url";
 import { resolveSellerNoticeLang } from "@/lib/support/notify-seller";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { loadTrackingToken } from "@/lib/tracking/token";
 
 export type CollectionRemindersResult = {
   shopsChecked: number;
@@ -232,10 +234,12 @@ async function sendBuyerReminder(
       : null,
   );
   const date = formatCollectBy(collectBy, lang);
+  const trackingToken = await loadTrackingToken(admin, order.id);
   const text = collectionReminderText({
     lang,
     orderRef: order.order_ref,
     collectBy,
+    url: trackingUrl(order.order_ref, trackingToken),
   });
   const inWindow = isInServiceWindow({
     last_customer_message_at:

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { LegalFooter } from "@/components/brand/legal-footer";
 import { tenantAccentStyle } from "@/lib/brand/accent";
 import { t, type SupportedLang } from "@/lib/i18n";
+import { trackingUrl } from "@/lib/storefront/url";
 
 export type PayShopBrand = {
   name: string;
@@ -110,14 +111,17 @@ export function PayStatusIcon({
 
 export function PayTrackLink({
   orderRef,
+  trackingToken,
   lang = "en",
 }: {
   orderRef: string;
+  trackingToken: string;
   lang?: SupportedLang;
 }) {
+  const url = new URL(trackingUrl(orderRef, trackingToken));
   return (
     <Link
-      href={`/t/${encodeURIComponent(orderRef)}`}
+      href={`${url.pathname}${url.search}`}
       className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-[12px] bg-[var(--tenant-accent)] px-4 text-sm font-semibold text-[var(--tenant-accent-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tenant-accent)] focus-visible:ring-offset-2"
     >
       {t("pay.track_order", lang)}

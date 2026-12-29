@@ -35,7 +35,8 @@ import {
 } from "@/lib/orders/late-notice";
 import { resolvePackLang, type PackLang } from "@/lib/orders/pack-copy";
 import { resolveLang } from "@/lib/i18n";
-import { orderTrackingUrl, publicAppOrigin } from "@/lib/storefront/url";
+import { publicAppOrigin, trackingUrl } from "@/lib/storefront/url";
+import { loadTrackingToken } from "@/lib/tracking/token";
 import {
   notifySellerOfPackReminder,
   type SellerNotifyResult,
@@ -465,7 +466,10 @@ async function runShopLateNotices(params: {
     try {
       const lang = await buyerLang(params.admin, order.customer_id);
       const window = formatEstimateWindow(estimate.from, estimate.to, lang);
-      const url = orderTrackingUrl(order.order_ref);
+      const url = trackingUrl(
+        order.order_ref,
+        await loadTrackingToken(params.admin, order.id),
+      );
       const text = lateNoticeText({
         lang,
         orderRef: order.order_ref,

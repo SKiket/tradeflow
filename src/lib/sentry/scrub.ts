@@ -25,6 +25,7 @@ function scrubString(value: string): string {
     return "[redacted-message]";
   }
   return value
+    .replace(/(^|[?&])k=[^&#\s]*/g, "$1k=[redacted]")
     .replace(new RegExp(PHONE_RE.source, "g"), "[redacted-phone]")
     .replace(ADDRESS_LIKE_RE, "[redacted-address]");
 }
@@ -124,6 +125,12 @@ export function scrubSentryEvent(
     }
     if (event.request.data != null) {
       event.request.data = scrubDeep(event.request.data, "body");
+    }
+    if (event.request.url) {
+      event.request.url = event.request.url.replace(
+        /([?&])k=[^&#\s]*/g,
+        "$1k=[redacted]",
+      );
     }
     if (event.request.query_string) {
       event.request.query_string = scrubString(

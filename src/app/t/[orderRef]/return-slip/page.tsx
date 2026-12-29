@@ -4,11 +4,12 @@ import { notFound } from "next/navigation";
 
 import { ORDER_STATUS } from "@/lib/orders/status";
 import { resolveOgImageUrl, shareMetadata } from "@/lib/seo/open-graph";
-import { orderTrackingUrl } from "@/lib/storefront/url";
+import { returnSlipUrl, trackingUrl } from "@/lib/storefront/url";
 import {
   fetchPublicReturnSlip,
   type PublicReturnSlip,
 } from "@/lib/tracking/public-order";
+import { hasTrackingAccess, trackingTokenParam } from "@/lib/tracking/token";
 
 import { PrintSlipButton } from "./print-button";
 
@@ -16,6 +17,19 @@ export const dynamic = "force-dynamic";
 
 interface ReturnSlipPageProps {
   params: Promise<{ orderRef: string }>;
+  searchParams: Promise<{ k?: string | string[] }>;
+}
+
+async function loadAuthorizedSlip({
+  params,
+  searchParams,
+}: ReturnSlipPageProps) {
+  const [{ orderRef }, query] = await Promise.all([params, searchParams]);
+  const trackingToken = trackingTokenParam(query.k);
+  const slip = (await hasTrackingAccess(orderRef, trackingToken))
+    ? await fetchPublicReturnSlip(orderRef)
+    : null;
+  return { slip, trackingToken };
 }
 
 const SLIP_STATUSES = new Set<string>([
@@ -23,33 +37,37 @@ const SLIP_STATUSES = new Set<string>([
   ORDER_STATUS.RETURNED,
 ]);
 
-export async function generateMetadata({
-  params,
-}: ReturnSlipPageProps): Promise<Metadata> {
-  const { orderRef } = await params;
-  const slip = await fetchPublicReturnSlip(orderRef);
+export async function generateMetadata(
+  props: ReturnSlipPageProps,
+): Promise<Metadata> {
+  const { slip, trackingToken } = await loadAuthorizedSlip(props);
   if (!slip || !SLIP_STATUSES.has(slip.status)) {
     return { title: "Return slip not found" };
   }
   return shareMetadata({
     title: `Return slip ${slip.orderRef}`,
     description: `Return slip for ${slip.orderRef}`,
-    url: `${orderTrackingUrl(slip.orderRef)}/return-slip`,
+    url: returnSlipUrl(slip.orderRef, trackingToken),
     imageUrl: resolveOgImageUrl(null, null),
     imageAlt: "Jelillow",
   });
 }
 
-export default async function ReturnSlipPage({ params }: ReturnSlipPageProps) {
+export default async function ReturnSlipPage(props: ReturnSlipPageProps) {
   await connection();
-  const { orderRef } = await params;
-  const slip = await fetchPublicReturnSlip(orderRef);
+  const { slip, trackingToken } = await loadAuthorizedSlip(props);
   if (!slip || !SLIP_STATUSES.has(slip.status)) notFound();
 
-  return <ReturnSlipView slip={slip} />;
+  return <ReturnSlipView slip={slip} trackingToken={trackingToken} />;
 }
 
-function ReturnSlipView({ slip }: { slip: PublicReturnSlip }) {
+function ReturnSlipView({
+  slip,
+  trackingToken,
+}: {
+  slip: PublicReturnSlip;
+  trackingToken: string;
+}) {
   const addressLines = [
     slip.returnAddress.line1,
     slip.returnAddress.city,
@@ -72,7 +90,7 @@ function ReturnSlipView({ slip }: { slip: PublicReturnSlip }) {
       <div className="mx-auto min-h-full max-w-lg bg-[var(--tf-bg-page)] px-4 py-8 text-[var(--tf-text-primary)]">
         <div className="return-slip-no-print mb-6 flex items-center justify-between gap-3">
           <a
-            href={orderTrackingUrl(slip.orderRef)}
+            href={trackingUrl(slip.orderRef, trackingToken)}
             className="text-sm text-[var(--tf-text-primary)] underline underline-offset-4"
           >
             Back to order

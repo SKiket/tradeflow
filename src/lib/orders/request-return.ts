@@ -19,8 +19,9 @@ import {
   notifySellerOfAutoApprovedReturn,
   notifySellerOfReturnRequest,
 } from "@/lib/support/notify-seller";
-import { orderTrackingUrl } from "@/lib/storefront/url";
+import { returnSlipUrl } from "@/lib/storefront/url";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { loadTrackingToken } from "@/lib/tracking/token";
 
 export {
   isReturnReason,
@@ -37,17 +38,14 @@ const OPEN_RETURN_STATUSES = new Set<string>([
   ORDER_STATUS.RETURNED,
 ]);
 
-export function returnSlipUrl(orderRef: string): string {
-  return `${orderTrackingUrl(orderRef)}/return-slip`;
-}
-
 export function buyerReturnApprovedMessage(
   orderRef: string,
+  slipUrl: string,
   lang?: string | null,
 ): string {
   return t("return.approved", lang, {
     orderRef,
-    slipUrl: returnSlipUrl(orderRef),
+    slipUrl,
   });
 }
 
@@ -322,12 +320,15 @@ export async function requestReturn(
       supabase,
     });
     const lang = await getCustomerPreferredLanguage(supabase, row.customer_id);
-    const slip = returnSlipUrl(row.order_ref);
+    const slip = returnSlipUrl(
+      row.order_ref,
+      await loadTrackingToken(supabase, orderId),
+    );
     await sendBuyerWhatsApp({
       businessId: row.business_id,
       customerId: row.customer_id,
       threadId: row.thread_id,
-      text: buyerReturnApprovedMessage(row.order_ref, lang),
+      text: buyerReturnApprovedMessage(row.order_ref, slip, lang),
       template: {
         key: "return_approved",
         variables: {
@@ -430,14 +431,17 @@ export async function decideReturn(
     to_status: nextStatus,
   });
 
-  const slipUrl = returnSlipUrl(order.order_ref as string);
+  const slipUrl = returnSlipUrl(
+    order.order_ref as string,
+    await loadTrackingToken(supabase, orderId),
+  );
   const lang = await getCustomerPreferredLanguage(
     supabase,
     order.customer_id as string,
   );
   const text =
     decision === "approve"
-      ? buyerReturnApprovedMessage(order.order_ref as string, lang)
+      ? buyerReturnApprovedMessage(order.order_ref as string, slipUrl, lang)
       : await declineBuyerMessage(
           supabase,
           order.business_id as string,

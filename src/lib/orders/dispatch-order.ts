@@ -16,8 +16,9 @@ import {
   collectByIsoForReady,
 } from "@/lib/orders/ready-for-collection";
 import { ORDER_STATUS } from "@/lib/orders/status";
-import { orderTrackingUrl } from "@/lib/storefront/url";
+import { trackingUrl } from "@/lib/storefront/url";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { loadTrackingToken } from "@/lib/tracking/token";
 
 interface OrderRow {
   id: string;
@@ -157,6 +158,7 @@ async function customerLang(
 
 function buildDispatchMessage(
   orderRef: string,
+  trackingToken: string,
   itemLines: string[],
   trackingNumber?: string,
   carrier?: string,
@@ -188,7 +190,9 @@ function buildDispatchMessage(
     }
   }
   lines.push(
-    t("dispatch.track_order", lang, { url: orderTrackingUrl(orderRef) }),
+    t("dispatch.track_order", lang, {
+      url: trackingUrl(orderRef, trackingToken),
+    }),
   );
   lines.push("", t("dispatch.on_its_way", lang));
 
@@ -215,6 +219,7 @@ async function loadDispatchParcels(
 
 export function buildDeliverMessage(
   orderRef: string,
+  trackingToken: string,
   itemLines: string[],
   lang?: string | null,
 ): string {
@@ -225,7 +230,9 @@ export function buildDeliverMessage(
     "",
     t("deliver.enjoy", lang),
     "",
-    t("deliver.track_manage", lang, { url: orderTrackingUrl(orderRef) }),
+    t("deliver.track_manage", lang, {
+      url: trackingUrl(orderRef, trackingToken),
+    }),
   ].join("\n");
 }
 
@@ -337,8 +344,10 @@ export async function dispatchOrder(
   const itemLines = await formatItemLines(supabase, orderId);
   const lang = await customerLang(row.customer_id);
   const parcels = await loadDispatchParcels(supabase, orderId);
+  const trackingToken = await loadTrackingToken(supabase, orderId);
   const message = buildDispatchMessage(
     row.order_ref,
+    trackingToken,
     itemLines,
     trackingNumber,
     carrier || undefined,
@@ -356,7 +365,7 @@ export async function dispatchOrder(
           orderRef: row.order_ref,
           carrier: carrier || "carrier",
           trackingNumber,
-          url: orderTrackingUrl(row.order_ref),
+          url: trackingUrl(row.order_ref, trackingToken),
         },
       },
     });
@@ -494,7 +503,13 @@ export async function deliverOrder(
 
   const itemLines = await formatItemLines(supabase, orderId);
   const lang = await customerLang(row.customer_id);
-  const message = buildDeliverMessage(row.order_ref, itemLines, lang);
+  const trackingToken = await loadTrackingToken(supabase, orderId);
+  const message = buildDeliverMessage(
+    row.order_ref,
+    trackingToken,
+    itemLines,
+    lang,
+  );
 
   let outboundMessageId = "";
   try {
@@ -505,7 +520,7 @@ export async function deliverOrder(
         key: "order_delivered",
         variables: {
           orderRef: row.order_ref,
-          url: orderTrackingUrl(row.order_ref),
+          url: trackingUrl(row.order_ref, trackingToken),
         },
       },
     });
@@ -774,12 +789,14 @@ export async function markReadyForCollection(
       ?.collect_flexible === true;
   const readyAt = new Date().toISOString();
   const collectBy = collectByIsoForReady(readyAt);
+  const trackingToken = await loadTrackingToken(supabase, orderId);
   const message = collectReadyMessage(
     lang,
     row.order_ref,
     details,
     collectBy,
     flexible,
+    trackingUrl(row.order_ref, trackingToken),
   );
 
   let outboundMessageId = "";

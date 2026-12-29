@@ -46,6 +46,7 @@ export function collectReadyMessage(
   details: CollectDetails,
   collectBy?: string | null,
   flexible = false,
+  url?: string,
 ): string {
   const lines = [
     t("collect.ready_intro", lang, { orderRef }),
@@ -67,6 +68,7 @@ export function collectReadyMessage(
       }),
     );
   }
+  if (url) lines.push(t("dispatch.track_order", lang, { url }));
   lines.push(
     t(flexible ? "collect.reply_time_or_place" : "collect.reply_time", lang),
   );

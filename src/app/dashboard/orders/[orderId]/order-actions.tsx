@@ -26,7 +26,7 @@ type QuotedRate = {
 
 export type OrderActionsProps = {
   orderId: string;
-  orderRef: string;
+  returnSlipUrl: string;
   status: string;
   totalPence: number;
   refundedAmountPence: number;
@@ -106,7 +106,7 @@ function formatEta(days: number | null) {
 
 export function OrderActions({
   orderId,
-  orderRef,
+  returnSlipUrl,
   status,
   totalPence,
   refundedAmountPence,
@@ -628,8 +628,8 @@ export function OrderActions({
             }}
           >
             <p className="text-sm font-medium">Returned parcel</p>
-            <p className="mt-1 text-xs text-[var(--tf-text-secondary)]">
-              Buyer tracking slip: /t/{orderRef}/return-slip
+            <p className="mt-1 break-all text-xs text-[var(--tf-text-secondary)]">
+              Buyer tracking slip: {returnSlipUrl}
             </p>
             {hasTrackedInventory ? (
               <div className="mt-3 space-y-1">

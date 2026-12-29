@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requestReturnByOrderRef } from "@/lib/orders/request-return";
 import { parseReturnReason } from "@/lib/orders/return-reasons";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { PUBLIC_ORDER_REF_RE } from "@/lib/tracking/public-order";
+import { hasTrackingAccess, trackingTokenParam } from "@/lib/tracking/token";
 
 interface RouteContext {
   params: Promise<{ orderRef: string }>;
@@ -11,22 +11,31 @@ interface RouteContext {
 
 /**
  * Public tracking-page return request. Same requestReturn() as WhatsApp.
- * order_ref is globally unique; no auth — possession of the tracking URL is the gate.
+ * No auth — the order's tracking token (body `k` or `?k=`) is the gate.
  */
 export async function POST(request: NextRequest, context: RouteContext) {
   const { orderRef } = await context.params;
-  const trimmed = decodeURIComponent(orderRef).trim();
-  if (!PUBLIC_ORDER_REF_RE.test(trimmed)) {
-    return NextResponse.json({ error: "Order not found" }, { status: 404 });
-  }
 
-  let body: { reason?: string; detail?: string } = {};
+  let body: { k?: unknown; reason?: string; detail?: string } = {};
+  let invalidJson = false;
   try {
     const text = await request.text();
     if (text.trim()) {
-      body = JSON.parse(text) as typeof body;
+      body = (JSON.parse(text) ?? {}) as typeof body;
     }
   } catch {
+    invalidJson = true;
+  }
+
+  const token =
+    trackingTokenParam(body.k) ||
+    trackingTokenParam(request.nextUrl.searchParams.get("k"));
+  if (!(await hasTrackingAccess(orderRef, token))) {
+    return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  }
+  const trimmed = decodeURIComponent(orderRef).trim();
+
+  if (invalidJson) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 

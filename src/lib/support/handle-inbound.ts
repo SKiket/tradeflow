@@ -398,7 +398,11 @@ async function applyReturnRequest(params: {
   }
   if (outcome.action === "auto_approved") {
     return {
-      reply: buyerReturnApprovedMessage(outcome.orderRef, params.lang),
+      reply: buyerReturnApprovedMessage(
+        outcome.orderRef,
+        outcome.slipUrl,
+        params.lang,
+      ),
       returnOutcome: outcome,
     };
   }
