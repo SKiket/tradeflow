@@ -123,6 +123,28 @@ export function createAdmin(options = {}) {
   return client;
 }
 
+/** Read an order's buyer tracking token (service role). */
+export async function trackingTokenFor(admin, orderRef) {
+  const { data, error } = await admin
+    .from("orders")
+    .select("tracking_token")
+    .eq("order_ref", orderRef)
+    .single();
+  if (error || !data?.tracking_token) {
+    throw new Error(`tracking_token missing for ${orderRef}: ${error?.message ?? "empty"}`);
+  }
+  return data.tracking_token;
+}
+
+/** Tokenised path for /t/<ref>, its return slip, or the return API. */
+export async function trackingPath(admin, orderRef, kind = "page") {
+  const ref = encodeURIComponent(orderRef);
+  const k = encodeURIComponent(await trackingTokenFor(admin, orderRef));
+  if (kind === "slip") return `/t/${ref}/return-slip?k=${k}`;
+  if (kind === "api") return `/api/t/${ref}/return?k=${k}`;
+  return `/t/${ref}?k=${k}`;
+}
+
 export function hashTag(runId) {
   return createHash("sha1").update(runId).digest("hex").slice(0, 10);
 }

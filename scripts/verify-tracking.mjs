@@ -15,7 +15,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import { PILOT_SLUG, trackingPath } from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -134,8 +134,10 @@ function sourceContainsTracking() {
   );
   // Copy moved to i18n keys (fulfil.payment_received / dispatch.track_order); URL builder remains.
   return (
-    fulfil.includes("orderTrackingUrl") &&
-    dispatch.includes("orderTrackingUrl") &&
+    fulfil.includes("trackingUrl(") &&
+    dispatch.includes("trackingUrl(") &&
+    fulfil.includes("loadTrackingToken(") &&
+    dispatch.includes("loadTrackingToken(") &&
     (dispatch.includes("dispatch.track_order") ||
       dispatch.includes("Track your order:") ||
       dispatch.includes("deliver.track_manage"))
@@ -262,7 +264,9 @@ async function main() {
     `anonRow=${JSON.stringify(anonRow)}`,
   );
 
-  const page = await fetchPublic(`/t/${encodeURIComponent(primary.order_ref)}`);
+  const pathSuffix = await trackingPath(admin, primary.order_ref);
+  const page = await fetchPublic(pathSuffix);
+  const noToken = await fetchPublic(`/t/${encodeURIComponent(primary.order_ref)}`);
   // business_id appears in public branding asset paths (business-branding/{id}/logo-…)
   // — that is intentional CDN structure, not a sensitive payload leak.
   const brandingSafe = page.body.replace(
@@ -283,13 +287,14 @@ async function main() {
   const itemsVisible = productNames.every((name) => page.body.includes(name));
   const pagePass =
     page.status === 200 &&
+    noToken.status === 404 &&
     page.body.includes(primary.order_ref) &&
     itemsVisible &&
     leaks.length === 0;
   record(
-    "1. Unauthenticated /t/{order_ref} shows this order only, with no sensitive payload",
+    "1. Unauthenticated /t/{order_ref}?k= shows this order only (404 without token), with no sensitive payload",
     pagePass,
-    `status=${page.status} leaks=${JSON.stringify(leaks)} products=${productNames.join("|")} len=${page.body.length}`,
+    `status=${page.status} noToken=${noToken.status} leaks=${JSON.stringify(leaks)} products=${productNames.join("|")} len=${page.body.length}`,
   );
 
   const trackingNumber = primary.dispatch_tracking_number;
@@ -331,7 +336,7 @@ async function main() {
   } else {
     try {
       const otherPage = await fetchPublic(
-        `/t/${encodeURIComponent(otherOrder.order_ref)}`,
+        await trackingPath(admin, otherOrder.order_ref),
       );
       let otherPhone = null;
       if (otherOrder.customer_id) {
@@ -370,7 +375,6 @@ async function main() {
     }
   }
 
-  const pathSuffix = `/t/${encodeURIComponent(primary.order_ref)}`;
   const expectedCandidates = [
     `${APP_ORIGIN}${pathSuffix}`,
     `${BASE}${pathSuffix}`,
@@ -392,7 +396,7 @@ async function main() {
   record(
     "5. Tracking URL is in fulfil/dispatch WhatsApp copy and dashboard order detail",
     dashboardPass && messagesPass,
-    `dashboard=${detail.status} urlInDashboard=${urlInDashboard} sourceMessages=${messagesPass} candidates=${expectedCandidates.join("|")}`,
+    `dashboard=${detail.status} urlInDashboard=${urlInDashboard} sourceMessages=${messagesPass}`,
   );
 
   console.log("\n========================================");

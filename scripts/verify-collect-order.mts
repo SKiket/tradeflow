@@ -10,9 +10,6 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 
-import { collectOrder } from "../src/lib/orders/dispatch-order.ts";
-import { createAdminClient } from "../src/lib/supabase/admin.ts";
-
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(
   /\/$/,
@@ -46,6 +43,12 @@ for (const [k, v] of Object.entries(fileEnv)) {
   if (!process.env[k]) process.env[k] = v;
 }
 process.env.TWILIO_DRY_RUN = "true";
+process.env.TEMPLATES_ENABLED = "true";
+
+const { collectOrder } = await import("../src/lib/orders/dispatch-order.ts");
+const { createAdminClient } = await import("../src/lib/supabase/admin.ts");
+const { trackingUrl } = await import("../src/lib/storefront/url.ts");
+const { loadTrackingToken } = await import("../src/lib/tracking/token.ts");
 
 const admin = createAdminClient();
 const tag = `${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
@@ -143,6 +146,8 @@ async function createCustomer(
       phone_e164: phone,
       preferred_language: lang,
       name: `Collect Buyer ${lang ?? "en"}`,
+      // The collected thank-you is free-form only, so keep the 24h window open.
+      last_customer_message_at: new Date().toISOString(),
     })
     .select("id")
     .single();
@@ -436,15 +441,22 @@ async function main() {
       deliveryMethod: "collect",
       status: "PAID",
     });
+    const trackLink = new URL(
+      trackingUrl(
+        trackPaid.order_ref as string,
+        await loadTrackingToken(admin, trackPaid.id as string),
+      ),
+    );
+    const trackHref = `${BASE}${trackLink.pathname}${trackLink.search}`;
     const paidEn = await fetch(
-      `${BASE}/t/${encodeURIComponent(trackPaid.order_ref as string)}`,
+      trackHref,
       {
         headers: { "Accept-Language": "en-GB,en;q=0.9" },
       },
     );
     const paidEnHtml = strip(await paidEn.text());
     const paidFr = await fetch(
-      `${BASE}/t/${encodeURIComponent(trackPaid.order_ref as string)}`,
+      trackHref,
       {
         headers: { "Accept-Language": "fr-FR,fr;q=0.9" },
       },
@@ -455,14 +467,14 @@ async function main() {
     await new Promise((r) => setTimeout(r, 500));
 
     const collEn = await fetch(
-      `${BASE}/t/${encodeURIComponent(trackPaid.order_ref as string)}`,
+      trackHref,
       {
         headers: { "Accept-Language": "en-GB,en;q=0.9" },
       },
     );
     const collEnHtml = strip(await collEn.text());
     const collFr = await fetch(
-      `${BASE}/t/${encodeURIComponent(trackPaid.order_ref as string)}`,
+      trackHref,
       {
         headers: { "Accept-Language": "fr-FR,fr;q=0.9" },
       },

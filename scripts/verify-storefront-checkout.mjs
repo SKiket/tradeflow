@@ -24,6 +24,7 @@ import {
   newRunId,
   phoneFromRunId,
   PILOT_SLUG,
+  trackingPath,
 } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -438,9 +439,10 @@ async function main() {
   const confirmMsg = (buyerMsgs ?? []).find((m) =>
     /Payment received/i.test(m.normalised_text ?? ""),
   );
+  const trackingHref = await trackingPath(admin, order.order_ref);
   const trackingInMsg =
     typeof confirmMsg?.normalised_text === "string" &&
-    confirmMsg.normalised_text.includes(`/t/${order.order_ref}`);
+    confirmMsg.normalised_text.includes(trackingHref);
 
   const case2 =
     paidResp.status === 200 &&
@@ -539,7 +541,7 @@ async function main() {
     .eq("id", order.id)
     .single();
 
-  const trackingPage = await fetchHtml(`/t/${order.order_ref}`);
+  const trackingPage = await fetchHtml(trackingHref);
   const cookies = await mintOwnerCookies(ownerEmail);
   const dashList = await fetch(`${BASE}/dashboard/orders`, {
     headers: { Cookie: cookies.map((c) => `${c.name}=${c.value}`).join("; ") },

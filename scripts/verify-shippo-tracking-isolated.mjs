@@ -17,6 +17,7 @@ import {
   newRunId,
   PILOT_SLUG,
   PILOT_NAME,
+  trackingPath,
 } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -354,7 +355,7 @@ async function countSellerDeliveryIssue(businessId, orderRef, sinceIso) {
 }
 
 async function fetchTrackingPage(orderRef) {
-  const response = await fetch(`${BASE}/t/${encodeURIComponent(orderRef)}`, {
+  const response = await fetch(`${BASE}${await trackingPath(admin, orderRef)}`, {
     redirect: "manual",
   });
   const html = (await response.text()).replace(/<!--[\s\S]*?-->/g, "");

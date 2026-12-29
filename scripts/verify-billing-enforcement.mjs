@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
-import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+import { PILOT_NAME, PILOT_SLUG, trackingPath } from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -731,7 +731,7 @@ async function main() {
     .select("status, dispatch_tracking_number, order_ref")
     .eq("id", paid.id)
     .single();
-  const tracking = await fetchHtml(`/t/${paid.order_ref}`);
+  const tracking = await fetchHtml(await trackingPath(admin, paid.order_ref));
   const deliver = await apiPost(token, `/api/orders/${paid.id}/deliver`);
   await sleep(500);
   const { data: afterDeliver } = await admin

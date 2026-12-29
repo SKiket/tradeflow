@@ -21,7 +21,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import { PILOT_SLUG, trackingPath } from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -528,7 +528,7 @@ async function main() {
     );
 
     // ========== 3. Tracking page path ==========
-    const trackPost = await fetch(`${BASE}/api/t/${encodeURIComponent(trackOrder.order_ref)}/return`, {
+    const trackPost = await fetch(`${BASE}${await trackingPath(admin, trackOrder.order_ref, "api")}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -600,9 +600,10 @@ async function main() {
       .limit(1)
       .maybeSingle();
     approveMessageText = approveMsg?.normalised_text ?? "";
-    const slipUrlMatch = approveMessageText.match(/https?:\/\/\S+\/return-slip/);
+    const slipPath = await trackingPath(admin, waOrder.order_ref, "slip");
+    const slipUrlMatch = approveMessageText.match(/https?:\/\/\S+\/return-slip\?k=[0-9a-f]{32}/);
+    const slipUrlMatches = Boolean(slipUrlMatch?.[0].endsWith(slipPath));
     const postageNote = /return postage/i.test(approveMessageText);
-    const slipPath = `/t/${encodeURIComponent(waOrder.order_ref)}/return-slip`;
     const slipRes = await fetch(`${BASE}${slipPath}`);
     slipHtml = await slipRes.text();
     const slipOk =
@@ -617,7 +618,7 @@ async function main() {
       "5. Approve → RETURN_APPROVED, buyer WhatsApp with working return-slip + print CSS",
       approveRes.status === 200 &&
         approved?.status === "RETURN_APPROVED" &&
-        Boolean(slipUrlMatch) &&
+        slipUrlMatches &&
         postageNote &&
         slipOk,
       `api=${approveRes.status} status=${approved?.status}\nmsg="${approveMessageText}"\nslipHttp=${slipRes.status} printCss=${/@media print/.test(slipHtml)}`,
@@ -632,7 +633,7 @@ async function main() {
       mug.price_pence,
     );
     await admin.from("orders").update({ status: "DELIVERED" }).eq("id", paid.id);
-    const refundReturn = await fetch(`${BASE}/api/t/${encodeURIComponent(paid.order_ref)}/return`, {
+    const refundReturn = await fetch(`${BASE}${await trackingPath(admin, paid.order_ref, "api")}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reason: "wrong_size" }),
@@ -674,7 +675,7 @@ async function main() {
 
     // ========== 7. Decline ==========
     const declineReq = await fetch(
-      `${BASE}/api/t/${encodeURIComponent(declineOrder.order_ref)}/return`,
+      `${BASE}${await trackingPath(admin, declineOrder.order_ref, "api")}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -721,7 +722,7 @@ async function main() {
       .single();
     const replyPaid = waPaid.json.support?.reply ?? "";
     const trackPaid = await fetch(
-      `${BASE}/api/t/${encodeURIComponent(paidOrder.order_ref)}/return`,
+      `${BASE}${await trackingPath(admin, paidOrder.order_ref, "api")}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },

@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import { PILOT_SLUG, trackingPath } from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -614,7 +614,7 @@ async function main() {
 
     // ========== 5. Dashboard distinguishes auto vs seller-approved ==========
     const sellerReq = await fetch(
-      `${BASE}/api/t/${encodeURIComponent(sellerAppOrder.order_ref)}/return`,
+      `${BASE}${await trackingPath(admin, sellerAppOrder.order_ref, "api")}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -650,7 +650,7 @@ async function main() {
 
     // ========== 6. Tracking-page auto-approval ==========
     const trackPost = await fetch(
-      `${BASE}/api/t/${encodeURIComponent(trackOrder.order_ref)}/return`,
+      `${BASE}${await trackingPath(admin, trackOrder.order_ref, "api")}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -689,7 +689,7 @@ async function main() {
       daysAgo(3),
     );
     const refundReturn = await fetch(
-      `${BASE}/api/t/${encodeURIComponent(paid.order_ref)}/return`,
+      `${BASE}${await trackingPath(admin, paid.order_ref, "api")}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -756,7 +756,7 @@ async function main() {
       deliveredAt: daysAgo(5),
     });
     const otherPost = await fetch(
-      `${BASE}/api/t/${encodeURIComponent(otherOrder.order_ref)}/return`,
+      `${BASE}${await trackingPath(admin, otherOrder.order_ref, "api")}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },

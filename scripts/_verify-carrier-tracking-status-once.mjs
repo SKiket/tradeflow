@@ -10,6 +10,7 @@ import {
   loadVerifyEnv,
   newRunId,
   PILOT_SLUG,
+  trackingPath,
 } from "./lib/verify-harness.mjs";
 
 loadVerifyEnv();
@@ -118,7 +119,7 @@ async function createOrder(businessId, { trackingStatus }) {
 }
 
 async function fetchTracking(orderRef, lang) {
-  const res = await fetch(`${BASE}/t/${encodeURIComponent(orderRef)}`, {
+  const res = await fetch(`${BASE}${await trackingPath(admin, orderRef)}`, {
     headers: {
       "Accept-Language": lang === "fr" ? "fr-FR,fr;q=0.9" : "en-GB,en;q=0.9",
     },

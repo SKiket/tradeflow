@@ -22,6 +22,7 @@ import {
   PILOT_SLUG,
   deleteIsolationTenantA,
   ensureIsolationTenantA,
+  trackingPath,
 } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -399,7 +400,7 @@ async function main() {
 
   if (trackingOrder?.order_ref) {
     const tracking = await fetch(
-      `${BASE}/t/${encodeURIComponent(trackingOrder.order_ref)}`,
+      `${BASE}${await trackingPath(admin, trackingOrder.order_ref)}`,
       {
         headers: { Accept: "text/html", "User-Agent": "WhatsApp/2.24.0" },
         cache: "no-store",

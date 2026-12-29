@@ -401,7 +401,11 @@ async function main() {
         assert(def.variables.some((v) => v.name === "url"), `${key} has no url`);
       }
       const dispatch = src("src/lib/orders/dispatch-order.ts");
-      assert((dispatch.match(/url: trackingUrl\(row\.order_ref, trackingToken\)/g) ?? []).length === 2, "dispatch templates");
+      assert(
+        /key: "order_dispatched",\s*variables: \{[^}]*url: trackingUrl\(row\.order_ref, trackingToken\)/.test(dispatch) &&
+          /key: "order_delivered",\s*variables: \{[^}]*url: trackingUrl\(row\.order_ref, trackingToken\)/.test(dispatch),
+        "dispatch templates",
+      );
       assert(/url: slip,/.test(src("src/lib/orders/request-return.ts")), "return template");
       assert(/url: slipUrl,/.test(src("src/lib/orders/request-return.ts")), "decide template");
       assert(/trackingUrl\(\s*order\.order_ref,\s*await loadTrackingToken/.test(src("src/lib/cron/pack-reminders.ts")), "late notice");
@@ -595,7 +599,11 @@ async function main() {
       const run = await runCollectionReminders(admin, { businessIds: [b.businessId] });
       assert(run.remindersSent === 1, `remindersSent ${run.remindersSent}`);
       const reminder = await latestOutbound(collect.customerId);
-      assert(reminder.template?.key === "order_collection_reminder" && reminder.text.includes(link), "reminder");
+      assert(
+        ["order_collection_reminder", "order_collection_reminder_link"].includes(reminder.template?.key ?? "") &&
+          reminder.text.includes(link),
+        "reminder",
+      );
     });
   } catch (err) {
     results.push(false);

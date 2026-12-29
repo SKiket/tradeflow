@@ -6,6 +6,7 @@
  *
  *   npx --yes tsx scripts/verify-late-notice.mts
  */
+import "./lib/templates-enabled.mts";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -31,8 +32,9 @@ import {
   revisedEstimate,
   runningLateLine,
 } from "../src/lib/orders/late-notice.ts";
-import { orderTrackingUrl } from "../src/lib/storefront/url.ts";
+import { trackingUrl } from "../src/lib/storefront/url.ts";
 import { fetchPublicTrackingOrder } from "../src/lib/tracking/public-order.ts";
+import { loadTrackingToken } from "../src/lib/tracking/token.ts";
 import { createAdminClient } from "../src/lib/supabase/admin.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -683,7 +685,10 @@ async function main() {
         service: "standard",
       });
       const windowEn = formatEstimateWindow(expected.from, expected.to, "en");
-      const urlA = orderTrackingUrl(String(lateOrder.order_ref));
+      const urlA = trackingUrl(
+        String(lateOrder.order_ref),
+        await loadTrackingToken(admin, lateOrder.id as string),
+      );
       check(
         "late unpacked order in window: one buyer message, late_notice_at set, estimate refreshed, dispatch_by unchanged",
         first.lateNoticesSent === 1 &&
@@ -763,7 +768,10 @@ async function main() {
               orderRef: String(frOrder.order_ref),
               shopName: shopB.name,
               window: windowFr,
-              url: orderTrackingUrl(String(frOrder.order_ref)),
+              url: trackingUrl(
+                String(frOrder.order_ref),
+                await loadTrackingToken(admin, frOrder.id as string),
+              ),
               offersCancel: true,
             }) &&
           (toldB[0] ?? "").includes(

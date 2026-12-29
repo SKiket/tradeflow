@@ -7,6 +7,7 @@
  *
  *   npx --yes tsx scripts/verify-buy-order-labels.mts
  */
+import "./lib/templates-enabled.mts";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -28,6 +29,7 @@ import {
 } from "../src/lib/shipping/courier-rule.ts";
 import { purchaseLabel } from "../src/lib/shippo/client.ts";
 import { createAdminClient } from "../src/lib/supabase/admin.ts";
+import { loadTrackingToken } from "../src/lib/tracking/token.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PILOT_SLUG = "herbal-tisane-shop";
@@ -485,6 +487,7 @@ async function main() {
       );
       const expectedSingle = buildDispatchMessage(
         single.order_ref as string,
+        await loadTrackingToken(admin, single.id as string),
         [`• 1× ZZ Label Tea ${tag} (default)`],
         singleShip[0]?.tracking_number as string,
         singleShip[0]?.carrier as string,

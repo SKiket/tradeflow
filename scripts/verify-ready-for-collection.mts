@@ -6,6 +6,7 @@
  *
  *   npx --yes tsx scripts/verify-ready-for-collection.mts
  */
+import "./lib/templates-enabled.mts";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -18,8 +19,9 @@ import { isMissingColumnError } from "../src/lib/orders/delivery-options.ts";
 import { markReadyForCollection } from "../src/lib/orders/dispatch-order.ts";
 import { fulfilPaidOrder } from "../src/lib/orders/fulfil-order.ts";
 import { canShowReadyForCollectionButton } from "../src/lib/orders/ready-for-collection.ts";
-import { orderTrackingUrl } from "../src/lib/storefront/url.ts";
+import { trackingUrl } from "../src/lib/storefront/url.ts";
 import { createAdminClient } from "../src/lib/supabase/admin.ts";
+import { loadTrackingToken } from "../src/lib/tracking/token.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PILOT_SLUG = "herbal-tisane-shop";
@@ -428,7 +430,10 @@ async function main() {
         items: formatPence(order.total_pence as number),
         delivery: formatPence(350),
         paid: formatPence((order.total_pence as number) + 350),
-        url: orderTrackingUrl(order.order_ref as string),
+        url: trackingUrl(
+          order.order_ref as string,
+          await loadTrackingToken(admin, order.id as string),
+        ),
       });
       check(
         "c",
