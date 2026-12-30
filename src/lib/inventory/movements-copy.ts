@@ -30,6 +30,7 @@ const COPY = {
       manual_adjustment: () => "You changed stock",
       initial: () => "Starting stock",
       other: () => "Stock updated",
+      purchase: () => "You received stock",
     } satisfies Record<
       InventoryMovementReason,
       (orderRef: string | null) => string
@@ -55,6 +56,7 @@ const COPY = {
       manual_adjustment: () => "Vous avez modifié le stock",
       initial: () => "Stock initial",
       other: () => "Stock mis à jour",
+      purchase: () => "Vous avez reçu du stock",
     } satisfies Record<
       InventoryMovementReason,
       (orderRef: string | null) => string

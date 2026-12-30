@@ -9,7 +9,8 @@ export type InventoryMovementReason =
   | "restock_return"
   | "manual_adjustment"
   | "initial"
-  | "other";
+  | "other"
+  | "purchase";
 
 export type InventoryMovementRow = {
   id: string;
