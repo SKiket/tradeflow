@@ -130,6 +130,7 @@ interface ResolvedLine {
   variantLabel: string | null;
   quantity: number;
   unitPricePence: number;
+  costPenceSnapshot: number | null;
   matchConfidence: number;
   trackInventory: boolean;
   available: number;
@@ -422,6 +423,7 @@ export async function createDraftOrderFromParse(
       product_variant_id: string;
       quantity: number;
       unit_price_pence: number;
+      cost_pence_snapshot: number | null;
     }>;
   } | null = null;
 
@@ -432,7 +434,7 @@ export async function createDraftOrderFromParse(
 
     const { data: priorItems } = await supabase
       .from("order_items")
-      .select("product_variant_id, quantity, unit_price_pence")
+      .select("product_variant_id, quantity, unit_price_pence, cost_pence_snapshot")
       .eq("order_id", orderId);
     previousDraft = {
       totalPence: existing.total_pence,
@@ -440,6 +442,10 @@ export async function createDraftOrderFromParse(
         product_variant_id: row.product_variant_id as string,
         quantity: row.quantity as number,
         unit_price_pence: row.unit_price_pence as number,
+        cost_pence_snapshot:
+          typeof row.cost_pence_snapshot === "number"
+            ? row.cost_pence_snapshot
+            : null,
       })),
     };
 
@@ -595,6 +601,7 @@ export async function createDraftOrderFromParse(
     product_variant_id: line.variantId,
     quantity: line.quantity,
     unit_price_pence: line.unitPricePence,
+    cost_pence_snapshot: line.costPenceSnapshot,
   }));
 
   const { error: itemsError } = await supabase
@@ -759,6 +766,7 @@ async function revertUndeliveredDraft(
         product_variant_id: string;
         quantity: number;
         unit_price_pence: number;
+        cost_pence_snapshot: number | null;
       }>;
     } | null;
   },
@@ -773,6 +781,7 @@ async function revertUndeliveredDraft(
           product_variant_id: item.product_variant_id,
           quantity: item.quantity,
           unit_price_pence: item.unit_price_pence,
+          cost_pence_snapshot: item.cost_pence_snapshot,
         })),
       );
     }
@@ -887,11 +896,11 @@ async function resolveLine(
   }
 
   const productSelectWithMeasurements =
-    "id, name, price_pence, active, deleted_at, size_class, weight_grams, length_mm, width_mm, height_mm, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)";
+    "id, name, price_pence, active, deleted_at, size_class, weight_grams, length_mm, width_mm, height_mm, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at, avg_cost_pence)";
   const productSelectWithWeight =
-    "id, name, price_pence, active, deleted_at, size_class, weight_grams, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)";
+    "id, name, price_pence, active, deleted_at, size_class, weight_grams, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at, avg_cost_pence)";
   const productSelectNoWeight =
-    "id, name, price_pence, active, deleted_at, size_class, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)";
+    "id, name, price_pence, active, deleted_at, size_class, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at, avg_cost_pence)";
   let { data: product, error: productError } = await supabase
     .from("products")
     .select(productSelectWithMeasurements)
@@ -936,6 +945,7 @@ async function resolveLine(
       reserved_quantity: number;
       track_inventory: boolean;
       deleted_at: string | null;
+      avg_cost_pence: number | null;
     }> | null) ?? []
   ).filter((variant) => !variant.deleted_at);
 
@@ -985,6 +995,8 @@ async function resolveLine(
       variantLabel: variant.label,
       quantity,
       unitPricePence: product.price_pence as number,
+      costPenceSnapshot:
+        typeof variant.avg_cost_pence === "number" ? variant.avg_cost_pence : null,
       matchConfidence: item.match_confidence,
       trackInventory: variant.track_inventory === true,
       available,
@@ -1225,6 +1237,7 @@ export function buildDraftConfirmationText(
       variantLabel: line.variantLabel,
       quantity: line.quantity,
       unitPricePence: line.unitPricePence,
+      costPenceSnapshot: null,
       sizeClass: line.sizeClass ?? sizeClass ?? "small",
       weightGrams: line.weightGrams ?? null,
       fitsDelivery: productFitsDelivery({

@@ -60,6 +60,7 @@ type ResolvedLine = {
   variantLabel: string | null;
   quantity: number;
   unitPricePence: number;
+  costPenceSnapshot: number | null;
 };
 
 type VariantJoin = {
@@ -241,6 +242,7 @@ export async function placeStorefrontOrder(
       product_variant_id: line.variantId,
       quantity: line.quantity,
       unit_price_pence: line.unitPricePence,
+      cost_pence_snapshot: line.costPenceSnapshot,
     })),
   );
 
@@ -380,7 +382,7 @@ async function loadPricedLines(
   const { data: rows, error } = await supabase
     .from("product_variants")
     .select(
-      "id, label, deleted_at, products(id, name, price_pence, active, deleted_at)",
+      "id, label, deleted_at, avg_cost_pence, products(id, name, price_pence, active, deleted_at)",
     )
     .eq("business_id", businessId)
     .in("id", ids);
@@ -400,6 +402,7 @@ async function loadPricedLines(
       productName: string;
       variantLabel: string | null;
       unitPricePence: number;
+      costPenceSnapshot: number | null;
     }
   >();
 
@@ -413,6 +416,8 @@ async function loadPricedLines(
       productName: product.name,
       variantLabel: (row.label as string | null) ?? null,
       unitPricePence: product.price_pence,
+      costPenceSnapshot:
+        typeof row.avg_cost_pence === "number" ? row.avg_cost_pence : null,
     });
   }
 
