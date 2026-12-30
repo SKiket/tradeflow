@@ -24,11 +24,11 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
   const { supabase, businessId } = await requireSeller();
 
   const productSelectWithMeasurements =
-    "id, name, description, price_pence, photo_url, active, size_class, weight_grams, length_mm, width_mm, height_mm, packing_estimated, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams)";
+    "id, name, description, price_pence, photo_url, active, size_class, weight_grams, length_mm, width_mm, height_mm, packing_estimated, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams, avg_cost_pence)";
   const productSelectWithWeight =
-    "id, name, description, price_pence, photo_url, active, size_class, weight_grams, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams)";
+    "id, name, description, price_pence, photo_url, active, size_class, weight_grams, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams, avg_cost_pence)";
   const productSelectNoWeight =
-    "id, name, description, price_pence, photo_url, active, size_class, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams)";
+    "id, name, description, price_pence, photo_url, active, size_class, usage_instructions, ingredients, storage_and_care, size_and_fit, allergens_text, allergens_status, product_faqs, product_images(id, image_url, sort_order), product_variants(id, label, stock_quantity, low_stock_threshold, track_inventory, weight_grams, avg_cost_pence)";
 
   const [{ data: productWithMeasurements, error: productError }, sellerLang] =
     await Promise.all([
@@ -155,6 +155,11 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
       low_stock_threshold: variant.low_stock_threshold as number,
       track_inventory: variant.track_inventory as boolean,
       weight_grams: (variant.weight_grams as number | null) ?? 200,
+      avg_cost_pence:
+        typeof (variant as { avg_cost_pence?: number | null }).avg_cost_pence ===
+        "number"
+          ? (variant as { avg_cost_pence: number }).avg_cost_pence
+          : null,
     })),
   };
 
@@ -178,6 +183,7 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
         lang={sellerLang ?? "en"}
       />
       <StockHistorySection
+        businessId={businessId}
         productId={productId}
         variants={liveVariants.map((variant) => ({
           id: variant.id as string,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   INVENTORY_HISTORY_PAGE_SIZE,
@@ -11,14 +11,20 @@ import {
   inventoryCopy,
   type InventoryLang,
 } from "@/lib/inventory/movements-copy";
+import { fetchVariantInventoryMovements } from "@/lib/inventory/movements";
+import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
+import { STOCK_RECEIVED_EVENT } from "./receive-stock-panel";
+
 export function StockHistorySection({
+  businessId,
   productId,
   variants,
   initialByVariant,
   lang,
 }: {
+  businessId: string;
   productId: string;
   variants: { id: string; label: string | null }[];
   initialByVariant: Record<string, InventoryMovementRow[]>;
@@ -36,6 +42,7 @@ export function StockHistorySection({
       {variants.map((variant) => (
         <VariantHistory
           key={variant.id}
+          businessId={businessId}
           variantId={variant.id}
           label={variant.label?.trim() || "Default"}
           initial={initialByVariant[variant.id] ?? []}
@@ -47,11 +54,13 @@ export function StockHistorySection({
 }
 
 function VariantHistory({
+  businessId,
   variantId,
   label,
   initial,
   lang,
 }: {
+  businessId: string;
   variantId: string;
   label: string;
   initial: InventoryMovementRow[];
@@ -60,9 +69,31 @@ function VariantHistory({
   const copy = inventoryCopy(lang);
   const [rows, setRows] = useState(initial);
   const [loading, setLoading] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(
     initial.length >= INVENTORY_HISTORY_PAGE_SIZE,
   );
+
+  useEffect(() => {
+    async function refresh(event: Event) {
+      const detail = (event as CustomEvent<{ variantId?: string }>).detail;
+      if (detail?.variantId !== variantId) return;
+      const next = await fetchVariantInventoryMovements(
+        createClient(),
+        businessId,
+        variantId,
+      );
+      if (next.error) {
+        setRefreshError(copy.loadError);
+        return;
+      }
+      setRefreshError(null);
+      setRows(next.rows);
+      setHasMore(next.rows.length >= INVENTORY_HISTORY_PAGE_SIZE);
+    }
+    window.addEventListener(STOCK_RECEIVED_EVENT, refresh);
+    return () => window.removeEventListener(STOCK_RECEIVED_EVENT, refresh);
+  }, [businessId, variantId, copy.loadError]);
 
   async function loadMore() {
     if (loading || rows.length === 0) return;
@@ -95,6 +126,11 @@ function VariantHistory({
       <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </p>
+      {refreshError ? (
+        <p className="mb-2 text-sm text-destructive" role="alert">
+          {refreshError}
+        </p>
+      ) : null}
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{copy.empty}</p>
       ) : (

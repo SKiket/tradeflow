@@ -33,6 +33,7 @@ import {
   sortProductImages,
   type ProductImageRow,
 } from "@/lib/products/images";
+import { ReceiveStockPanel } from "./receive-stock-panel";
 import { createClient } from "@/lib/supabase/client";
 import { t } from "@/lib/i18n";
 import type { MessageId } from "@/lib/i18n";
@@ -49,6 +50,7 @@ export type ProductFormVariant = {
   low_stock_threshold: number;
   track_inventory: boolean;
   weight_grams: number;
+  avg_cost_pence?: number | null;
 };
 
 export type ProductFormValues = {
@@ -85,6 +87,7 @@ type VariantDraft = {
   lowStockThreshold: string;
   trackInventory: boolean;
   weightGrams: string;
+  avgCostPence: number | null;
   removed: boolean;
 };
 
@@ -103,6 +106,7 @@ function blankVariant(lowStockThreshold = 5): VariantDraft {
     lowStockThreshold: String(lowStockThreshold),
     trackInventory: true,
     weightGrams: "200",
+    avgCostPence: null,
     removed: false,
   };
 }
@@ -197,6 +201,8 @@ export function ProductForm({
         lowStockThreshold: String(variant.low_stock_threshold),
         trackInventory: variant.track_inventory,
         weightGrams: String(variant.weight_grams ?? 200),
+        avgCostPence:
+          typeof variant.avg_cost_pence === "number" ? variant.avg_cost_pence : null,
         removed: false,
       }));
     }
@@ -820,6 +826,25 @@ export function ProductForm({
                       disabled={pending}
                     />
                   </div>
+                  {isEdit && variant.id && variant.trackInventory ? (
+                    <ReceiveStockPanel
+                      variantId={variant.id}
+                      stock={variant.initialStockQuantity ?? 0}
+                      avgCostPence={variant.avgCostPence}
+                      lang={lang}
+                      disabled={pending}
+                      onReceived={(next) =>
+                        updateVariant(variant.clientId, {
+                          stockQuantity: String(next.stock),
+                          initialStockQuantity: next.stock,
+                          avgCostPence: next.avgCostPence,
+                        })
+                      }
+                      onCostSet={(avgCostPence) =>
+                        updateVariant(variant.clientId, { avgCostPence })
+                      }
+                    />
+                  ) : null}
                   <div className="space-y-1">
                     <Label htmlFor={`variant-threshold-${variant.clientId}`}>
                       Low stock threshold
