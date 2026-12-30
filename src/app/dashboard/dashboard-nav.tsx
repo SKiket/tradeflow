@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  CalendarDays,
   ClipboardList,
   Inbox,
   Package,
@@ -27,6 +28,7 @@ type NavItem = {
 const NAV: NavItem[] = [
   { href: "/dashboard/inbox", label: "Inbox", icon: Inbox, live: true },
   { href: "/dashboard/orders", label: "Orders", icon: ClipboardList, live: true },
+  { href: "/dashboard/bookings", label: "Bookings", icon: CalendarDays, live: true },
   { href: "/dashboard/returns", label: "Returns", icon: RotateCcw, live: true },
   { href: "/dashboard/disputes", label: "Disputes", icon: Scale, live: true },
   { href: "/dashboard/customers", label: "Customers", icon: Users, live: true },
@@ -46,12 +48,16 @@ export function DashboardNav({
   orientation,
   shareLabel,
   stockLabel,
+  bookingsLabel,
+  showBookings,
 }: {
   orientation: "side" | "top";
   /** Optional seller-language override for Share / Partager. */
   shareLabel?: string;
   /** Optional seller-language override for Stock. */
   stockLabel?: string;
+  bookingsLabel?: string;
+  showBookings?: boolean;
 }) {
   const pathname = usePathname();
   const side = orientation === "side";
@@ -63,7 +69,7 @@ export function DashboardNav({
       )}
       aria-label="Dashboard"
     >
-      {NAV.map((item) => {
+      {NAV.filter((item) => item.href !== "/dashboard/bookings" || showBookings).map((item) => {
         const Icon = item.icon;
         const active = item.live && pathname.startsWith(item.href);
 
@@ -86,7 +92,9 @@ export function DashboardNav({
               ? shareLabel
               : item.href === "/dashboard/stock" && stockLabel
                 ? stockLabel
-                : item.label}
+                : item.href === "/dashboard/bookings" && bookingsLabel
+                  ? bookingsLabel
+                  : item.label}
             {!item.live && (
               <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                 Soon

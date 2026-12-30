@@ -5,6 +5,8 @@ import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-lan
 import { countPendingReplays } from "@/lib/channels/pending-replay";
 import { shareCopy } from "@/lib/dashboard/share-copy";
 import { stockReportCopy } from "@/lib/inventory/stock-report-copy";
+import { bookingsCopy } from "@/lib/bookings/copy";
+import { isBookingsEnabled } from "@/lib/bookings/feature-flag";
 import { fetchSetupProgress } from "@/lib/dashboard/setup-progress";
 import {
   canAcceptOrders,
@@ -31,6 +33,13 @@ export default async function DashboardLayout({
   const sellerLang = await getBusinessSellerLanguage(supabase, business.id);
   const shareNavLabel = shareCopy(sellerLang).navLabel;
   const stockNavLabel = stockReportCopy(sellerLang).navLabel;
+  const bookingsNavLabel = bookingsCopy(sellerLang).navLabel;
+  const { data: flagRow } = await supabase
+    .from("businesses")
+    .select("feature_flags")
+    .eq("id", business.id)
+    .maybeSingle();
+  const showBookings = isBookingsEnabled(flagRow?.feature_flags);
 
   const billingBusiness = {
     stripe_subscription_status:
@@ -82,6 +91,8 @@ export default async function DashboardLayout({
             orientation="side"
             shareLabel={shareNavLabel}
             stockLabel={stockNavLabel}
+            bookingsLabel={bookingsNavLabel}
+            showBookings={showBookings}
           />
         </div>
         <LegalLinks
@@ -109,6 +120,8 @@ export default async function DashboardLayout({
             orientation="top"
             shareLabel={shareNavLabel}
             stockLabel={stockNavLabel}
+            bookingsLabel={bookingsNavLabel}
+            showBookings={showBookings}
           />
         </div>
         {paused ? (

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
+import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import { summarizeCustomerLifetime } from "@/lib/customers/lifetime";
 import { formatDateTime, formatPence } from "@/lib/orders/display";
 import {
@@ -12,6 +13,7 @@ import {
 import { OrdersTable, type OrderListRow } from "../../orders/orders-table";
 import { requireSeller } from "../../require-seller";
 import { CustomerProfileForm } from "./customer-profile-form";
+import { CustomerUpcomingBookings } from "./upcoming-bookings";
 import { EraseCustomerButton } from "./erase-customer-button";
 
 interface CustomerDetailPageProps {
@@ -23,10 +25,20 @@ export default async function CustomerDetailPage({
 }: CustomerDetailPageProps) {
   const { customerId } = await params;
   const { supabase, businessId } = await requireSeller();
+  const sellerLang = ((await getBusinessSellerLanguage(supabase, businessId)) ?? "en") as
+    | "en"
+    | "fr";
+  const { data: shop } = await supabase
+    .from("businesses")
+    .select("timezone")
+    .eq("id", businessId)
+    .maybeSingle();
+  const timezone = (shop?.timezone as string | null) || "Europe/London";
+  const lang = sellerLang === "fr" ? "fr" : "en";
 
   const { data: customer } = await supabase
     .from("customers")
-    .select("id, name, phone_e164, notes, tags, broadcast_opt_in, deleted_at")
+    .select("id, name, phone_e164, notes, tags, broadcast_opt_in, deleted_at, booking_payment_override")
     .eq("id", customerId)
     .eq("business_id", businessId)
     .maybeSingle();
@@ -125,6 +137,20 @@ export default async function CustomerDetailPage({
               Array.isArray(customer.tags) ? (customer.tags as string[]) : []
             }
             broadcastOptIn={customer.broadcast_opt_in !== false}
+            bookingPaymentOverride={
+              customer.booking_payment_override === "full" ||
+              customer.booking_payment_override === "deposit"
+                ? customer.booking_payment_override
+                : ""
+            }
+            lang={lang}
+          />
+          <CustomerUpcomingBookings
+            supabase={supabase}
+            businessId={businessId}
+            customerId={customer.id as string}
+            timezone={timezone}
+            lang={lang}
           />
           <section className="space-y-3">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">

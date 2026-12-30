@@ -1,0 +1,128 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { bookingsCopy } from "@/lib/bookings/copy";
+import { friendlyBookingDbError } from "@/lib/bookings/errors";
+import { isValidTimeZone } from "@/lib/bookings/types";
+import { createClient } from "@/lib/supabase/client";
+
+const STEPS = [5, 10, 15, 20, 30, 60];
+
+export function BookingSettingsClient({
+  lang,
+  businessId,
+  timezone,
+  minNoticeMinutes,
+  maxAdvanceDays,
+  slotStepMinutes,
+}: {
+  lang: "en" | "fr";
+  businessId: string;
+  timezone: string;
+  minNoticeMinutes: number;
+  maxAdvanceDays: number;
+  slotStepMinutes: number;
+}) {
+  const copy = bookingsCopy(lang);
+  const router = useRouter();
+  const [hours, setHours] = useState(String(Math.floor(minNoticeMinutes / 60)));
+  const [minutes, setMinutes] = useState(String(minNoticeMinutes % 60));
+  const [days, setDays] = useState(String(maxAdvanceDays));
+  const [step, setStep] = useState(String(slotStepMinutes));
+  const [tz, setTz] = useState(timezone);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  async function save() {
+    setError(null);
+    setSaved(false);
+    const notice = Number(hours) * 60 + Number(minutes);
+    const advance = Number(days);
+    const slot = Number(step);
+    if (!Number.isInteger(notice) || notice < 0) {
+      setError("Minimum notice cannot be negative.");
+      return;
+    }
+    if (!Number.isInteger(advance) || advance < 1 || advance > 365) {
+      setError("How far ahead customers can book must be between 1 and 365 days.");
+      return;
+    }
+    if (!STEPS.includes(slot)) {
+      setError("Slot step must be 5, 10, 15, 20, 30 or 60 minutes.");
+      return;
+    }
+    if (!isValidTimeZone(tz.trim())) {
+      setError("Enter a valid timezone, e.g. Europe/London.");
+      return;
+    }
+    const { error: updateError } = await createClient()
+      .from("businesses")
+      .update({
+        booking_min_notice_minutes: notice,
+        booking_max_advance_days: advance,
+        booking_slot_step_minutes: slot,
+        timezone: tz.trim(),
+      })
+      .eq("id", businessId);
+    if (updateError) {
+      setError(friendlyBookingDbError(updateError.message));
+      return;
+    }
+    setSaved(true);
+    router.refresh();
+  }
+
+  return (
+    <form
+      className="max-w-lg space-y-4 rounded-xl border p-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {saved ? <p className="text-sm">{copy.settingsSaved}</p> : null}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="notice-hours">{copy.minNotice} ({copy.hoursLabel})</Label>
+          <Input id="notice-hours" className="min-h-11" value={hours} onChange={(e) => setHours(e.target.value)} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="notice-minutes">{copy.minutesLabel}</Label>
+          <Input id="notice-minutes" className="min-h-11" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="max-advance">{copy.maxAdvance} ({copy.daysLabel})</Label>
+        <Input id="max-advance" className="min-h-11" value={days} onChange={(e) => setDays(e.target.value)} />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="slot-step">{copy.slotStep}</Label>
+        <select
+          id="slot-step"
+          className="flex min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm"
+          value={step}
+          onChange={(e) => setStep(e.target.value)}
+        >
+          {STEPS.map((value) => (
+            <option key={value} value={value}>
+              {value}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="timezone">{copy.timezone}</Label>
+        <Input id="timezone" className="min-h-11" value={tz} onChange={(e) => setTz(e.target.value)} />
+      </div>
+      <Button type="submit" className="min-h-11">
+        {copy.save}
+      </Button>
+    </form>
+  );
+}
