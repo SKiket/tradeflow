@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Inbox,
   Package,
+  Boxes,
   RotateCcw,
   Scale,
   Settings,
@@ -30,6 +31,7 @@ const NAV: NavItem[] = [
   { href: "/dashboard/disputes", label: "Disputes", icon: Scale, live: true },
   { href: "/dashboard/customers", label: "Customers", icon: Users, live: true },
   { href: "/dashboard/products", label: "Products", icon: Package, live: true },
+  { href: "/dashboard/stock", label: "Stock", icon: Boxes, live: true },
   { href: "/dashboard/share", label: "Share", icon: Share2, live: true },
   {
     href: "/dashboard/performance",
@@ -43,10 +45,13 @@ const NAV: NavItem[] = [
 export function DashboardNav({
   orientation,
   shareLabel,
+  stockLabel,
 }: {
   orientation: "side" | "top";
   /** Optional seller-language override for Share / Partager. */
   shareLabel?: string;
+  /** Optional seller-language override for Stock. */
+  stockLabel?: string;
 }) {
   const pathname = usePathname();
   const side = orientation === "side";
@@ -79,7 +84,9 @@ export function DashboardNav({
             <Icon className="size-4 shrink-0" />
             {item.href === "/dashboard/share" && shareLabel
               ? shareLabel
-              : item.label}
+              : item.href === "/dashboard/stock" && stockLabel
+                ? stockLabel
+                : item.label}
             {!item.live && (
               <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                 Soon

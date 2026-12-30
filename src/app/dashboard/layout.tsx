@@ -4,6 +4,7 @@ import { LegalLinks } from "@/components/brand/legal-links";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import { countPendingReplays } from "@/lib/channels/pending-replay";
 import { shareCopy } from "@/lib/dashboard/share-copy";
+import { stockReportCopy } from "@/lib/inventory/stock-report-copy";
 import { fetchSetupProgress } from "@/lib/dashboard/setup-progress";
 import {
   canAcceptOrders,
@@ -29,6 +30,7 @@ export default async function DashboardLayout({
   const pendingReplays = await countPendingReplays(supabase, business.id);
   const sellerLang = await getBusinessSellerLanguage(supabase, business.id);
   const shareNavLabel = shareCopy(sellerLang).navLabel;
+  const stockNavLabel = stockReportCopy(sellerLang).navLabel;
 
   const billingBusiness = {
     stripe_subscription_status:
@@ -76,7 +78,11 @@ export default async function DashboardLayout({
           />
         </div>
         <div className="flex-1 p-3">
-          <DashboardNav orientation="side" shareLabel={shareNavLabel} />
+          <DashboardNav
+            orientation="side"
+            shareLabel={shareNavLabel}
+            stockLabel={stockNavLabel}
+          />
         </div>
         <LegalLinks
           className="border-t border-sidebar-border px-4 py-3 text-[11px] text-sidebar-foreground/50"
@@ -99,7 +105,11 @@ export default async function DashboardLayout({
           <SignOutButton />
         </header>
         <div className="border-b border-sidebar-border bg-sidebar px-2 py-2 text-sidebar-foreground md:hidden">
-          <DashboardNav orientation="top" shareLabel={shareNavLabel} />
+          <DashboardNav
+            orientation="top"
+            shareLabel={shareNavLabel}
+            stockLabel={stockNavLabel}
+          />
         </div>
         {paused ? (
           <BillingPausedBanner
