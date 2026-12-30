@@ -16,6 +16,13 @@ export const RATE_LIMITS = {
   storefront: { limit: 60, windowSeconds: 60 },
   /** /api/internal/test-* when reachable, per IP. */
   internalTest: { limit: 10, windowSeconds: 60 },
+  /** GET /api/s/[slug]/book/slots, per IP. */
+  bookingSlots: { limit: 30, windowSeconds: 60 },
+  /** POST /api/s/[slug]/book and amount preview, per IP. */
+  bookingCreateMinute: { limit: 5, windowSeconds: 60 },
+  bookingCreateHour: { limit: 20, windowSeconds: 3600 },
+  /** /s/[slug]/book and confirmed, per IP. */
+  bookingPage: { limit: 60, windowSeconds: 60 },
   /** Webhook monitoring only; never blocks. */
   webhookWatch: { limit: 300, windowSeconds: 60 },
   webhookWarn: { limit: 1, windowSeconds: 3600 },

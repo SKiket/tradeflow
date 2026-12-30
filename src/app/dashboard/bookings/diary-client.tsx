@@ -47,6 +47,7 @@ export type DiaryBooking = {
   paid_pence: number;
   booking_ref: string;
   notes: string | null;
+  hold_expires_at?: string | null;
   service_name?: string;
 };
 
@@ -65,6 +66,7 @@ export function DiaryClient({
   hasHours,
   slotStepMinutes,
   maxAdvanceDays,
+  autoRefundCount = 0,
 }: {
   lang: "en" | "fr";
   businessId: string;
@@ -80,6 +82,7 @@ export function DiaryClient({
   hasHours: boolean;
   slotStepMinutes: number;
   maxAdvanceDays: number;
+  autoRefundCount?: number;
 }) {
   const copy = bookingsCopy(lang);
   const router = useRouter();
@@ -95,6 +98,11 @@ export function DiaryClient({
 
   return (
     <div className="space-y-4">
+      {autoRefundCount > 0 ? (
+        <p className="rounded-xl border border-tradeflow-status-attention-border bg-tradeflow-status-attention px-3 py-2 text-sm text-tradeflow-status-attention-text">
+          {copy.autoRefundBanner}
+        </p>
+      ) : null}
       {needsSetup ? (
         <div className="rounded-xl border p-4">
           <p className="font-medium">{copy.checklistTitle}</p>
@@ -173,6 +181,21 @@ export function DiaryClient({
                       }}
                     >
                       {formatShopTime(row.starts_at, timezone)} {row.buyer_name}
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                        {row.status === "pending_payment" && row.hold_expires_at
+                          ? copy.pendingHold(formatShopTime(row.hold_expires_at, timezone))
+                          : bookingStatusLabel(row.status)}
+                      </span>
+                      <span className="block font-sans text-[11px] tabular-nums text-muted-foreground">
+                        {row.paid_pence > 0
+                          ? copy.paidOf(formatPence(row.paid_pence), formatPence(row.price_pence_snapshot))
+                          : copy.notPaidOnline}
+                      </span>
+                      {row.paid_pence > 0 && row.paid_pence < row.price_pence_snapshot ? (
+                        <span className="block font-sans text-[11px] tabular-nums text-muted-foreground">
+                          {copy.balanceDue(formatPence(row.price_pence_snapshot - row.paid_pence))}
+                        </span>
+                      ) : null}
                     </span>
                   </li>
                 ))}
@@ -288,14 +311,21 @@ function DayList({
                   <span className="text-sm">
                     {row.buyer_name} {row.buyer_phone_e164}
                   </span>
-                  <span className={cn("mt-1 inline-flex w-fit rounded-full px-2 py-0.5 text-[11px] font-bold uppercase", bookingStatusTone(row.status))}>
-                    {bookingStatusLabel(row.status)}
+                  <span className={cn("mt-1 inline-flex w-fit rounded-full px-2 py-0.5 text-[11px] font-bold", row.status === "pending_payment" ? "" : "uppercase", bookingStatusTone(row.status))}>
+                    {row.status === "pending_payment" && row.hold_expires_at
+                      ? copy.pendingHold(formatShopTime(row.hold_expires_at, timezone))
+                      : bookingStatusLabel(row.status)}
                   </span>
                   <span className="font-sans text-sm tabular-nums">
                     {row.paid_pence > 0
                       ? copy.paidOf(formatPence(row.paid_pence), formatPence(row.price_pence_snapshot))
                       : copy.notPaidOnline}
                   </span>
+                  {row.paid_pence > 0 && row.paid_pence < row.price_pence_snapshot ? (
+                    <span className="font-sans text-sm tabular-nums">
+                      {copy.balanceDue(formatPence(row.price_pence_snapshot - row.paid_pence))}
+                    </span>
+                  ) : null}
                 </button>
               </li>
             );
@@ -378,6 +408,21 @@ function BookingPanel({
           <p className="font-medium">{booking.service_name}</p>
           <p>{booking.buyer_name}</p>
           <p className="text-sm">{phone}</p>
+          <p className="mt-1 text-sm">
+            {booking.status === "pending_payment" && booking.hold_expires_at
+              ? copy.pendingHold(formatShopTime(booking.hold_expires_at, timezone))
+              : bookingStatusLabel(booking.status)}
+          </p>
+          <p className="font-sans text-sm tabular-nums">
+            {booking.paid_pence > 0
+              ? copy.paidOf(formatPence(booking.paid_pence), formatPence(booking.price_pence_snapshot))
+              : copy.notPaidOnline}
+          </p>
+          {booking.paid_pence > 0 && booking.paid_pence < booking.price_pence_snapshot ? (
+            <p className="font-sans text-sm tabular-nums">
+              {copy.balanceDue(formatPence(booking.price_pence_snapshot - booking.paid_pence))}
+            </p>
+          ) : null}
         </div>
         <Button variant="outline" className="min-h-11" onClick={onClose}>
           {copy.cancel}

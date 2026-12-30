@@ -37,6 +37,10 @@ const COPY = {
         n === 1
           ? "1 unanswered customer question"
           : `${n} unanswered customer questions`,
+      booking_auto_refund: (n: number) =>
+        n === 1
+          ? "1 booking payment auto-refunded"
+          : `${n} booking payments auto-refunded`,
     } satisfies Record<SellerAttentionKind, (n: number) => string>,
     reasons: {
       disputes: (detail: string | null) =>
@@ -52,6 +56,7 @@ const COPY = {
       delivery_failed: () => "Check Inbox for messages marked not delivered",
       low_stock: () => "Restock or raise the threshold",
       knowledge_gaps: () => "Add an answer so AI can help next time",
+      booking_auto_refund: () => "The slot was taken before payment arrived",
     } satisfies Record<SellerAttentionKind, (detail: string | null) => string>,
   },
   fr: {
@@ -90,6 +95,10 @@ const COPY = {
         n === 1
           ? "1 question client sans réponse"
           : `${n} questions clients sans réponse`,
+      booking_auto_refund: (n: number) =>
+        n === 1
+          ? "1 paiement de réservation remboursé"
+          : `${n} paiements de réservation remboursés`,
     } satisfies Record<SellerAttentionKind, (n: number) => string>,
     reasons: {
       disputes: (detail: string | null) =>
@@ -108,6 +117,7 @@ const COPY = {
       low_stock: () => "Réapprovisionnez ou augmentez le seuil",
       knowledge_gaps: () =>
         "Ajoutez une réponse pour aider l’IA la prochaine fois",
+      booking_auto_refund: () => "Le créneau a été pris avant l’arrivée du paiement",
     } satisfies Record<SellerAttentionKind, (detail: string | null) => string>,
   },
 } as const;

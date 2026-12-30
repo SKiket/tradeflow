@@ -1,5 +1,10 @@
 import type Stripe from "stripe";
 
+import {
+  handleBookingCheckoutFailed,
+  handleBookingCheckoutPaid,
+  sessionHasBookingId,
+} from "@/lib/bookings/payments";
 import { handleEarlyFraudWarning } from "@/lib/disputes/fraud-warnings";
 import { handleDisputeEvent } from "@/lib/disputes/handle-dispute-event";
 import { handleDisputeRecoveryInvoice } from "@/lib/disputes/recover";
@@ -147,6 +152,41 @@ async function handleCheckoutSessionCompleted(
     };
   }
 
+  if (sessionHasBookingId(session)) {
+    const paymentStatus = session.payment_status;
+    if (paymentStatus === "paid") {
+      const result = await handleBookingCheckoutPaid(session);
+      console.info("[stripe-webhook] checkout.session.completed — booking paid", {
+        session: session.id,
+        ...result,
+      });
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          handled: result.handled,
+          type: "checkout.session.completed",
+          paymentStatus,
+          booking: result,
+        },
+      };
+    }
+    console.info(
+      "[stripe-webhook] checkout.session.completed — booking payment pending",
+      { session: session.id, paymentStatus },
+    );
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        handled: true,
+        type: "checkout.session.completed",
+        paymentStatus,
+        booking: { action: "deferred", reason: "async_payment_pending" },
+      },
+    };
+  }
+
   const supabase = createAdminClient();
   const orderId = await resolveOrderIdFromCheckoutSession(supabase, session);
 
@@ -212,6 +252,23 @@ async function handleCheckoutSessionCompleted(
 async function handleCheckoutAsyncPaymentSucceeded(
   session: Stripe.Checkout.Session,
 ): Promise<StripeHandlerResult> {
+  if (sessionHasBookingId(session)) {
+    const result = await handleBookingCheckoutPaid(session);
+    console.info("[stripe-webhook] checkout.session.async_payment_succeeded — booking", {
+      session: session.id,
+      ...result,
+    });
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        handled: result.handled,
+        type: "checkout.session.async_payment_succeeded",
+        booking: result,
+      },
+    };
+  }
+
   const supabase = createAdminClient();
   const orderId = await resolveOrderIdFromCheckoutSession(supabase, session);
 
@@ -254,6 +311,23 @@ async function handleCheckoutAsyncPaymentSucceeded(
 async function handleCheckoutAsyncPaymentFailed(
   session: Stripe.Checkout.Session,
 ): Promise<StripeHandlerResult> {
+  if (sessionHasBookingId(session)) {
+    const result = await handleBookingCheckoutFailed(session, { paymentFailed: true });
+    console.info("[stripe-webhook] checkout.session.async_payment_failed — booking", {
+      session: session.id,
+      ...result,
+    });
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        handled: result.handled,
+        type: "checkout.session.async_payment_failed",
+        booking: result,
+      },
+    };
+  }
+
   const supabase = createAdminClient();
   const orderId = await resolveOrderIdFromCheckoutSession(supabase, session);
 
@@ -360,6 +434,23 @@ async function handlePaymentFailed(
 async function handleCheckoutSessionExpired(
   session: Stripe.Checkout.Session,
 ): Promise<StripeHandlerResult> {
+  if (sessionHasBookingId(session)) {
+    const result = await handleBookingCheckoutFailed(session);
+    console.info("[stripe-webhook] checkout.session.expired — booking", {
+      session: session.id,
+      ...result,
+    });
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        handled: result.handled,
+        type: "checkout.session.expired",
+        booking: result,
+      },
+    };
+  }
+
   const supabase = createAdminClient();
   const orderId = await resolveOrderIdFromCheckoutSession(supabase, session);
 

@@ -92,6 +92,9 @@ export type BookingsCopy = {
   alwaysDeposit: string;
   upcomingBookings: string;
   emptyUpcoming: string;
+  pendingHold: (time: string) => string;
+  balanceDue: (amount: string) => string;
+  autoRefundBanner: string;
 };
 
 const COPY: Record<SupportedLang, BookingsCopy> = {
@@ -187,6 +190,10 @@ const COPY: Record<SupportedLang, BookingsCopy> = {
     alwaysDeposit: "Always deposit",
     upcomingBookings: "Upcoming bookings",
     emptyUpcoming: "No upcoming bookings.",
+    pendingHold: (time) => `Pending payment (holding until ${time})`,
+    balanceDue: (amount) => `Balance ${amount}`,
+    autoRefundBanner:
+      "A booking payment arrived after the time was taken. The customer was refunded.",
   },
   fr: {
     navLabel: "Réservations",
@@ -280,6 +287,10 @@ const COPY: Record<SupportedLang, BookingsCopy> = {
     alwaysDeposit: "Toujours un acompte",
     upcomingBookings: "Réservations à venir",
     emptyUpcoming: "Aucune réservation à venir.",
+    pendingHold: (time) => `Paiement en attente (retenu jusqu'à ${time})`,
+    balanceDue: (amount) => `Solde ${amount}`,
+    autoRefundBanner:
+      "Un paiement de réservation est arrivé après que le créneau a été pris. Le client a été remboursé.",
   },
 };
 

@@ -1,8 +1,10 @@
 import { cache } from "react";
 
 import { parseAccentHex } from "@/lib/brand/accent";
+import { isBookingsEnabled } from "@/lib/bookings/feature-flag";
 import { availableQuantity, isVariantLowStock } from "@/lib/products/stock";
 import { canAcceptOrders } from "@/lib/stripe/billing-gate";
+import { canTakeCardPayments } from "@/lib/stripe/connect-capabilities";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
@@ -60,6 +62,10 @@ export type PublicStorefront = {
   deliveryInfo: string | null;
   shopFaq: PublicStorefrontFaq[];
   products: PublicStorefrontProduct[];
+  /** Bookings flag is on and the shop has at least one active service. */
+  bookingsOffered: boolean;
+  /** Offered and the shop can take card payments and accept orders. */
+  bookingsAvailable: boolean;
 };
 
 export type CatalogLine = {
@@ -106,7 +112,7 @@ export const fetchPublicStorefront = cache(
     const { data: business, error: businessError } = await supabase
       .from("businesses")
       .select(
-        "id, name, bio, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164, returns_policy_text, shop_faq, delivery_info, stripe_subscription_status, closed_at, dispute_balance_hold",
+        "id, name, bio, logo_url, banner_url, storefront_accent_color, whatsapp_phone_e164, returns_policy_text, shop_faq, delivery_info, stripe_subscription_status, closed_at, dispute_balance_hold, feature_flags, stripe_connected_account_id, stripe_charges_enabled, stripe_transfers_capability_active",
       )
       .eq("slug", trimmed)
       .is("deleted_at", null)
@@ -141,6 +147,8 @@ export const fetchPublicStorefront = cache(
         deliveryInfo: null,
         shopFaq: [],
         products: [],
+        bookingsOffered: false,
+        bookingsAvailable: false,
       };
     }
 
@@ -239,6 +247,33 @@ export const fetchPublicStorefront = cache(
       })
       .filter((item): item is PublicStorefrontFaq => Boolean(item));
 
+    const { count: serviceCount } = await supabase
+      .from("services")
+      .select("id", { count: "exact", head: true })
+      .eq("business_id", business.id)
+      .eq("active", true)
+      .is("deleted_at", null);
+    const bookingsOffered =
+      isBookingsEnabled(business.feature_flags) && (serviceCount ?? 0) > 0;
+    const takingOrders = canAcceptOrders({
+      stripe_subscription_status:
+        (business.stripe_subscription_status as string | null) ?? null,
+      closed_at: (business.closed_at as string | null) ?? null,
+      dispute_balance_hold:
+        (business.dispute_balance_hold as boolean | null) ?? false,
+    });
+    const bookingsAvailable =
+      bookingsOffered &&
+      takingOrders &&
+      canTakeCardPayments({
+        stripe_connected_account_id:
+          (business.stripe_connected_account_id as string | null) ?? null,
+        stripe_charges_enabled: Boolean(business.stripe_charges_enabled),
+        stripe_transfers_capability_active: Boolean(
+          business.stripe_transfers_capability_active,
+        ),
+      });
+
     return {
       businessId: business.id as string,
       slug: trimmed,
@@ -249,13 +284,7 @@ export const fetchPublicStorefront = cache(
       accentColor: parseAccentHex(business.storefront_accent_color),
       acceptingOrders: Boolean(phone),
       whatsappPhoneE164: phone,
-      takingOrders: canAcceptOrders({
-        stripe_subscription_status:
-          (business.stripe_subscription_status as string | null) ?? null,
-        closed_at: (business.closed_at as string | null) ?? null,
-        dispute_balance_hold:
-          (business.dispute_balance_hold as boolean | null) ?? false,
-      }),
+      takingOrders,
       shopClosed: false,
       hasReturnsPolicy: Boolean(
         (business.returns_policy_text as string | null)?.trim(),
@@ -263,6 +292,8 @@ export const fetchPublicStorefront = cache(
       deliveryInfo: (business.delivery_info as string | null)?.trim() || null,
       shopFaq,
       products,
+      bookingsOffered,
+      bookingsAvailable,
     };
   },
 );

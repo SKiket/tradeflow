@@ -55,8 +55,8 @@ export function validateWeekHours(
 }
 
 /**
- * Replace one provider's week. Snapshot first; if the insert fails, restore
- * the previous rows so a rejected save cannot leave a half-edited week.
+ * Replace one provider's week in one database transaction via
+ * replace_provider_opening_hours. A rejected save leaves the old week intact.
  */
 export async function replaceProviderHours(
   supabase: SupabaseClient,
@@ -69,46 +69,11 @@ export async function replaceProviderHours(
   const parsed = validateWeekHours(input.intervals);
   if (!parsed.ok) return parsed;
 
-  const { data: existing, error: readError } = await supabase
-    .from("opening_hours")
-    .select("weekday, opens, closes")
-    .eq("business_id", input.businessId)
-    .eq("provider_id", input.providerId);
-  if (readError) return { ok: false, error: friendlyBookingDbError(readError.message) };
-
-  const snapshot = (existing ?? []).map((row) => ({
-    business_id: input.businessId,
-    provider_id: input.providerId,
-    weekday: row.weekday,
-    opens: String(row.opens).slice(0, 8),
-    closes: String(row.closes).slice(0, 8),
-  }));
-
-  const { error: deleteError } = await supabase
-    .from("opening_hours")
-    .delete()
-    .eq("business_id", input.businessId)
-    .eq("provider_id", input.providerId);
-  if (deleteError) return { ok: false, error: friendlyBookingDbError(deleteError.message) };
-
-  if (parsed.rows.length > 0) {
-    const { error: insertError } = await supabase.from("opening_hours").insert(
-      parsed.rows.map((row) => ({
-        business_id: input.businessId,
-        provider_id: input.providerId,
-        weekday: row.weekday,
-        opens: row.opens,
-        closes: row.closes,
-      })),
-    );
-    if (insertError) {
-      if (snapshot.length > 0) {
-        await supabase.from("opening_hours").insert(snapshot);
-      }
-      return { ok: false, error: friendlyBookingDbError(insertError.message) };
-    }
-  }
-
+  const { error } = await supabase.rpc("replace_provider_opening_hours", {
+    p_provider_id: input.providerId,
+    p_rows: parsed.rows,
+  });
+  if (error) return { ok: false, error: friendlyBookingDbError(error.message) };
   return { ok: true };
 }
 

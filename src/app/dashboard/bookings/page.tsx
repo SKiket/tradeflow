@@ -28,7 +28,7 @@ export default async function BookingsDiaryPage({
   const rangeStart = `${monday}T00:00:00.000Z`;
   const rangeEnd = `${addCalendarDays(sunday, 1)}T23:59:59.000Z`;
 
-  const [services, hours, timeOff, bookings, customers] = await Promise.all([
+  const [services, hours, timeOff, bookings, customers, autoRefunds] = await Promise.all([
     seller.supabase
       .from("services")
       .select("id, name, duration_minutes, buffer_minutes, price_pence, active, deleted_at")
@@ -50,7 +50,7 @@ export default async function BookingsDiaryPage({
     seller.supabase
       .from("bookings")
       .select(
-        "id, service_id, customer_id, buyer_name, buyer_phone_e164, starts_at, ends_at, status, price_pence_snapshot, paid_pence, booking_ref, notes",
+        "id, service_id, customer_id, buyer_name, buyer_phone_e164, starts_at, ends_at, status, price_pence_snapshot, paid_pence, booking_ref, notes, hold_expires_at",
       )
       .eq("business_id", seller.businessId)
       .gte("starts_at", rangeStart)
@@ -63,6 +63,12 @@ export default async function BookingsDiaryPage({
       .is("deleted_at", null)
       .order("name")
       .limit(200),
+    seller.supabase
+      .from("bookings")
+      .select("id", { count: "exact", head: true })
+      .eq("business_id", seller.businessId)
+      .eq("status", "cancelled")
+      .eq("notes", "auto-refunded: slot taken"),
   ]);
 
   const serviceMap = new Map(
@@ -96,6 +102,7 @@ export default async function BookingsDiaryPage({
       hasHours={(hours.data ?? []).length > 0}
       slotStepMinutes={seller.slotStepMinutes}
       maxAdvanceDays={seller.maxAdvanceDays}
+      autoRefundCount={autoRefunds.count ?? 0}
     />
   );
 }

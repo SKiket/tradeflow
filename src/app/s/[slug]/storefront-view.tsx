@@ -6,6 +6,7 @@ import { Package, RotateCcw, ShieldCheck } from "lucide-react";
 
 import { LegalFooter } from "@/components/brand/legal-footer";
 import { ProductKnowledgeDetails } from "@/components/storefront/product-knowledge-details";
+import { buyerBookingCopy } from "@/lib/bookings/buyer-copy";
 import { formatPence } from "@/lib/orders/display";
 import {
   catalogLine,
@@ -86,6 +87,7 @@ export function StorefrontView({ storefront }: { storefront: PublicStorefront })
       />
       <StorefrontHero storefront={storefront} />
       <TrustStrip hasReturnsPolicy={storefront.hasReturnsPolicy} />
+      <BookingEntry storefront={storefront} />
 
       <main id="catalog" className="space-y-6 px-4 pb-8 pt-6 md:px-6">
         <ShopInfoSection
@@ -143,6 +145,28 @@ export function StorefrontView({ storefront }: { storefront: PublicStorefront })
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function BookingEntry({ storefront }: { storefront: PublicStorefront }) {
+  const copy = buyerBookingCopy("en");
+  if (!storefront.bookingsOffered) return null;
+  if (!storefront.bookingsAvailable) {
+    return (
+      <p className="px-4 pt-4 text-sm text-[var(--tf-text-secondary)] md:px-6">
+        {copy.bookingUnavailable}
+      </p>
+    );
+  }
+  return (
+    <div className="px-4 pt-4 md:px-6">
+      <Link
+        href={`/s/${storefront.slug}/book`}
+        className="tf-storefront-cta inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2"
+      >
+        {copy.book}
+      </Link>
     </div>
   );
 }

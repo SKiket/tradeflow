@@ -17,7 +17,8 @@ export type SellerAttentionKind =
   | "reminder_failed"
   | "delivery_failed"
   | "low_stock"
-  | "knowledge_gaps";
+  | "knowledge_gaps"
+  | "booking_auto_refund";
 
 export type SellerAttentionItem = {
   kind: SellerAttentionKind;
@@ -48,6 +49,7 @@ export const SELLER_ATTENTION_ORDER: SellerAttentionKind[] = [
   "delivery_failed",
   "low_stock",
   "knowledge_gaps",
+  "booking_auto_refund",
 ];
 
 const DELIVERY_FAIL_STATUSES = ["failed", "expired", "failed_processing"] as const;
@@ -86,6 +88,7 @@ export async function fetchSellerAttention(
     deliveryFailedCount,
     lowStockVariants,
     gapsCount,
+    bookingAutoRefundCount,
   ] = await Promise.all([
     countHead(
       supabase
@@ -176,6 +179,15 @@ export async function fetchSellerAttention(
         .eq("business_id", businessId)
         .eq("status", "open"),
       "gaps",
+    ),
+    countHead(
+      supabase
+        .from("bookings")
+        .select("id", { count: "exact", head: true })
+        .eq("business_id", businessId)
+        .eq("status", "cancelled")
+        .eq("notes", "auto-refunded: slot taken"),
+      "booking_auto_refund",
     ),
   ]);
 
@@ -307,6 +319,15 @@ export async function fetchSellerAttention(
       kind: "knowledge_gaps",
       count: gapsCount,
       href: "/dashboard/knowledge-gaps",
+      oldestAt: null,
+      detail: null,
+    });
+  }
+  if (bookingAutoRefundCount > 0) {
+    items.push({
+      kind: "booking_auto_refund",
+      count: bookingAutoRefundCount,
+      href: "/dashboard/bookings",
       oldestAt: null,
       detail: null,
     });

@@ -7,6 +7,7 @@ import { createMiddlewareClient } from "@/lib/supabase/middleware";
 const TRACKING_PATH = /^\/t\/([^/]+)(?:\/return-slip)?\/?$/;
 const PAY_PATH = /^\/pay\/(?:success|cancelled)\/?$/;
 const STOREFRONT_PATH = /^\/s\/[^/]+(?:\/p\/[^/]+)?\/?$/;
+const BOOKING_PATH = /^\/s\/[^/]+\/book(?:\/confirmed)?\/?$/;
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -21,6 +22,9 @@ export async function middleware(request: NextRequest) {
   }
   if (STOREFRONT_PATH.test(pathname)) {
     return (await limitRequest(request, "storefront", "page")) ?? NextResponse.next();
+  }
+  if (BOOKING_PATH.test(pathname)) {
+    return (await limitRequest(request, "bookingPage", "page")) ?? NextResponse.next();
   }
 
   const { supabase, response } = createMiddlewareClient(request);
@@ -81,5 +85,7 @@ export const config = {
     "/pay/cancelled",
     "/s/:slug",
     "/s/:slug/p/:productId",
+    "/s/:slug/book",
+    "/s/:slug/book/confirmed",
   ],
 };
