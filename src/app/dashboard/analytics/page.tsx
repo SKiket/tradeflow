@@ -1,15 +1,26 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 
+import { RangeToggle } from "@/components/dashboard/range-toggle";
 import {
-  priorPeriodLabel,
-  RangeToggle,
-  thisPeriodLabel,
-} from "@/components/dashboard/range-toggle";
+  analyticsCopy,
+  formatMarginLabel,
+  formatProfitChangeLabel,
+} from "@/lib/analytics/analytics-copy";
 import { fetchPaidOrderFacts, fetchPaidOrderItems } from "@/lib/analytics/paid-orders";
+import {
+  productProfitKey,
+  summarizeLiveProfit,
+} from "@/lib/analytics/profit";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
-import { parseAnalyticsRange } from "@/lib/analytics/ranges";
+import {
+  currentWindow,
+  inWindow,
+  parseAnalyticsRange,
+  previousWindow,
+} from "@/lib/analytics/ranges";
 import { summarizeLiveAnalytics, topProductsByRevenue } from "@/lib/analytics/summarize";
+import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import {
   EMPTY_CUSTOMER_LIFETIME,
   lifetimeByCustomerId,
@@ -31,7 +42,7 @@ export default async function AnalyticsPage({
   const range = parseAnalyticsRange(rangeParam);
   const { supabase, businessId } = await requireSeller();
 
-  const [{ facts, error }, customerResult] = await Promise.all([
+  const [{ facts, error }, customerResult, sellerLang] = await Promise.all([
     fetchPaidOrderFacts(supabase, businessId),
     fetchAllRows<{ id: string; created_at: string }>((from, to) =>
       supabase
@@ -42,14 +53,16 @@ export default async function AnalyticsPage({
         .order("id", { ascending: true })
         .range(from, to),
     ),
+    getBusinessSellerLanguage(supabase, businessId),
   ]);
+  const copy = analyticsCopy(sellerLang);
 
   if (error || customerResult.error) {
     return (
       <div className="space-y-2">
-        <h1 className="tf-page-heading">Analytics</h1>
+        <h1 className="tf-page-heading">{copy.title}</h1>
         <p className="text-sm text-destructive">
-          Couldn&apos;t load analytics. {error ?? customerResult.error}
+          {copy.loadError} {error ?? customerResult.error}
         </p>
       </div>
     );
@@ -57,12 +70,29 @@ export default async function AnalyticsPage({
   const customerRows = customerResult.rows;
 
   const summary = summarizeLiveAnalytics(facts, range);
+  const currentIds = summary.currentFacts.map((row) => row.orderId);
+  const priorWindow = previousWindow(range, currentWindow(range));
+  const previousIds = facts
+    .filter((row) => inWindow(row.paidAt, priorWindow))
+    .map((row) => row.orderId);
+  const itemOrderIds = [...new Set([...currentIds, ...previousIds])];
   const { items, error: itemsError } = await fetchPaidOrderItems(
     supabase,
     businessId,
-    summary.currentFacts.map((row) => row.orderId),
+    itemOrderIds,
   );
   const topProducts = topProductsByRevenue(summary.currentFacts, items);
+  const liveProfit = summarizeLiveProfit(facts, itemsError ? [] : items, range);
+  const profitByProduct = new Map(
+    liveProfit.current.products.map((row) => [
+      productProfitKey(row.productId, row.name),
+      row,
+    ]),
+  );
+  const coverage = liveProfit.current.coveragePercent;
+  const missingCosts = !itemsError && coverage < 100;
+  const noCostedSales = itemsError || liveProfit.current.profitPence == null;
+  const showMissingHint = !itemsError && coverage === 0;
 
   const orderResult = await fetchAllRows<{
     customer_id: string | null;
@@ -84,9 +114,9 @@ export default async function AnalyticsPage({
   if (orderResult.error) {
     return (
       <div className="space-y-2">
-        <h1 className="tf-page-heading">Analytics</h1>
+        <h1 className="tf-page-heading">{copy.title}</h1>
         <p className="text-sm text-destructive">
-          Couldn&apos;t load analytics. {orderResult.error}
+          {copy.loadError} {orderResult.error}
         </p>
       </div>
     );
@@ -107,17 +137,24 @@ export default async function AnalyticsPage({
 
   const up = (summary.revenueChange ?? 0) > 0;
   const down = (summary.revenueChange ?? 0) < 0;
+  const profitUp = (liveProfit.profitChange ?? 0) > 0;
+  const profitDown = (liveProfit.profitChange ?? 0) < 0;
+  const periodLabel = copy.thisPeriod(range);
+  const priorLabel = copy.priorPeriod(range);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="tf-page-heading">Analytics</h1>
-          <p className="text-sm text-muted-foreground">
-            Live from paid orders, net of refunds. Not the 3-day cache.
-          </p>
+          <h1 className="tf-page-heading">{copy.title}</h1>
+          <p className="text-sm text-muted-foreground">{copy.subtitle}</p>
         </div>
-        <RangeToggle range={range} basePath="/dashboard/analytics" />
+        <RangeToggle
+          range={range}
+          basePath="/dashboard/analytics"
+          labels={copy.range}
+          ariaLabel={copy.periodAria}
+        />
       </div>
 
       {lapsedCount > 0 ? (
@@ -126,18 +163,18 @@ export default async function AnalyticsPage({
             href="/dashboard/customers?segment=lapsed"
             className="font-medium underline-offset-4 hover:underline"
           >
-            {`${lapsedCount} customer${lapsedCount === 1 ? "" : "s"} haven't ordered in ${LAPSED_AFTER_DAYS}+ days`}
+            {copy.lapsed(lapsedCount, LAPSED_AFTER_DAYS)}
           </Link>
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          {`Lapsed: 0 customers beyond ${LAPSED_AFTER_DAYS} days.`}
+          {copy.lapsedNone(LAPSED_AFTER_DAYS)}
         </p>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
-          label={`${thisPeriodLabel(range)} revenue`}
+          label={copy.revenue(periodLabel)}
           value={formatPence(summary.current.revenuePence)}
           hint={
             <span
@@ -149,43 +186,99 @@ export default async function AnalyticsPage({
                     : "text-[var(--tf-text-muted)]"
               }
             >
-              {summary.revenueChangeLabel} ({priorPeriodLabel(range)})
+              {summary.revenueChange == null
+                ? copy.noPrior
+                : summary.revenueChange === 0
+                  ? `0% ${copy.vsPrior}`
+                  : `${summary.revenueChange > 0 ? "+" : ""}${summary.revenueChange}% ${copy.vsPrior}`}{" "}
+              ({priorLabel})
             </span>
           }
         />
         <StatCard
-          label="Orders"
+          label={copy.grossProfit}
+          value={
+            noCostedSales
+              ? copy.dash
+              : formatPence(liveProfit.current.profitPence ?? 0)
+          }
+          hint={
+            showMissingHint ? (
+              <MissingCostHint copyHint={copy.missingProfitHint} stock={copy.stockLink} />
+            ) : noCostedSales ? (
+              copy.dash
+            ) : (
+              <span
+                className={
+                  profitUp
+                    ? "text-[var(--copalla-teal-deep)]"
+                    : profitDown
+                      ? "text-tradeflow-status-danger-text"
+                      : "text-[var(--tf-text-muted)]"
+                }
+              >
+                {formatProfitChangeLabel(liveProfit.profitChange, copy)} (
+                {priorLabel})
+              </span>
+            )
+          }
+        />
+        <StatCard
+          label={copy.margin}
+          value={formatMarginLabel(liveProfit.current.marginPercent, copy.dash)}
+          hint={
+            showMissingHint ? (
+              <MissingCostHint copyHint={copy.missingProfitHint} stock={copy.stockLink} />
+            ) : (
+              copy.grossProfit
+            )
+          }
+        />
+        <StatCard
+          label={copy.orders}
           value={String(summary.current.orderCount)}
-          hint={`Prior ${priorPeriodLabel(range)}: ${summary.previous.orderCount}`}
+          hint={copy.priorOrders(priorLabel, summary.previous.orderCount)}
         />
         <StatCard
-          label="Average order value"
+          label={copy.aov}
           value={formatPence(summary.aovPence)}
-          hint="Net revenue / orders this period"
+          hint={copy.aovHint}
         />
         <StatCard
-          label="Repeat revenue"
+          label={copy.repeatRevenue}
           value={`${summary.split.repeatSharePercent}%`}
-          hint={`${formatPence(summary.split.repeatRevenuePence)} from returning buyers`}
+          hint={copy.repeatHint(formatPence(summary.split.repeatRevenuePence))}
         />
       </div>
 
+      {missingCosts ? (
+        <p className="text-sm text-muted-foreground">
+          {copy.coverage(coverage, liveProfit.current.uncostedQuantity)}{" "}
+          <Link
+            href="/dashboard/stock"
+            className="font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline"
+          >
+            {copy.stockLink}
+          </Link>
+        </p>
+      ) : null}
+
       <section className="space-y-3">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          Revenue by {range}
+          {copy.revenueBy(range)}
         </h2>
         {summary.buckets.length === 0 ? (
           <p className="rounded-xl border bg-muted/30 px-4 py-8 text-center text-sm text-muted-foreground">
-            No paid orders yet.
+            {copy.noPaidOrders}
           </p>
         ) : (
           <div className="overflow-x-auto rounded-xl border">
             <table className="w-full text-sm">
               <thead className="border-b bg-muted/40 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3">Period</th>
-                  <th className="px-4 py-3 text-right">Orders</th>
-                  <th className="px-4 py-3 text-right">Revenue</th>
+                  <th className="px-4 py-3">{copy.periodCol}</th>
+                  <th className="px-4 py-3 text-right">{copy.ordersCol}</th>
+                  <th className="px-4 py-3 text-right">{copy.revenueCol}</th>
                 </tr>
               </thead>
               <tbody>
@@ -197,10 +290,10 @@ export default async function AnalyticsPage({
                         {row.key}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
+                    <td className="px-4 py-3 text-right font-sans tabular-nums">
                       {row.orderCount}
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
+                    <td className="px-4 py-3 text-right font-sans tabular-nums">
                       {formatPence(row.revenuePence)}
                     </td>
                   </tr>
@@ -213,41 +306,89 @@ export default async function AnalyticsPage({
 
       <section className="space-y-3">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          Top products by revenue
+          {copy.topProducts}
         </h2>
         {itemsError ? (
           <p className="text-sm text-destructive">
-            Couldn&apos;t load products. {itemsError}
+            {copy.productsError} {itemsError}
           </p>
         ) : topProducts.length === 0 ? (
           <p className="rounded-xl border bg-muted/30 px-4 py-8 text-center text-sm text-muted-foreground">
-            No product sales in this period.
+            {copy.noProductSales}
           </p>
         ) : (
-          <ol className="overflow-hidden rounded-xl border">
-            {topProducts.map((product, index) => (
-              <li
-                key={product.productId ?? product.name}
-                className="flex items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0"
-              >
-                <span className="min-w-0">
-                  <span className="mr-2 text-xs tabular-nums text-muted-foreground">
-                    {index + 1}.
-                  </span>
-                  <span className="font-medium">{product.name}</span>
-                  <span className="ml-2 text-xs text-muted-foreground">
-                    {product.quantity} sold
-                  </span>
-                </span>
-                <span className="shrink-0 font-medium tabular-nums">
-                  {formatPence(product.revenuePence)}
-                </span>
-              </li>
-            ))}
-          </ol>
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-full min-w-[28rem] text-sm">
+              <thead className="border-b bg-muted/40 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3">{copy.topProducts}</th>
+                  <th className="px-4 py-3 text-right">{copy.revenueCol}</th>
+                  <th className="px-4 py-3 text-right">{copy.profitCol}</th>
+                  <th className="px-4 py-3 text-right">{copy.marginCol}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topProducts.map((product, index) => {
+                  const profit = profitByProduct.get(
+                    productProfitKey(product.productId, product.name),
+                  );
+                  return (
+                    <tr
+                      key={product.productId ?? product.name}
+                      className="border-b last:border-b-0"
+                    >
+                      <td className="px-4 py-3">
+                        <span className="mr-2 text-xs tabular-nums text-muted-foreground">
+                          {index + 1}.
+                        </span>
+                        <span className="font-medium">{product.name}</span>
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          {copy.sold(product.quantity)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right font-sans font-medium tabular-nums">
+                        {formatPence(product.revenuePence)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-sans tabular-nums">
+                        {profit?.profitPence == null
+                          ? copy.dash
+                          : formatPence(profit.profitPence)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-sans tabular-nums">
+                        {formatMarginLabel(
+                          profit?.marginPercent ?? null,
+                          copy.dash,
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>
+  );
+}
+
+function MissingCostHint({
+  copyHint,
+  stock,
+}: {
+  copyHint: string;
+  stock: string;
+}) {
+  return (
+    <span>
+      {copyHint}{" "}
+      <Link
+        href="/dashboard/stock"
+        className="font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline"
+      >
+        {stock}
+      </Link>
+    </span>
   );
 }
 
@@ -265,7 +406,7 @@ function StatCard({
       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-1 font-sans text-2xl font-semibold tabular-nums">{value}</p>
       <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
     </div>
   );

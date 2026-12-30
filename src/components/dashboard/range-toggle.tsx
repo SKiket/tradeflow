@@ -18,15 +18,20 @@ export function RangeToggle({
   range,
   basePath,
   extraParams,
+  labels,
+  ariaLabel = "Period",
 }: {
   range: AnalyticsRange;
   basePath: string;
   extraParams?: Record<string, string>;
+  labels?: Record<AnalyticsRange, string>;
+  ariaLabel?: string;
 }) {
+  const rangeLabel = labels ?? RANGE_LABEL;
   return (
     <div
       role="tablist"
-      aria-label="Period"
+      aria-label={ariaLabel}
       className="inline-flex rounded-lg border bg-muted/30 p-0.5"
     >
       {ANALYTICS_RANGES.map((id) => {
@@ -45,7 +50,7 @@ export function RangeToggle({
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
-            {RANGE_LABEL[id]}
+            {rangeLabel[id]}
           </Link>
         );
       })}

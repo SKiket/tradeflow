@@ -134,6 +134,8 @@ export type LineItemRow = {
   unitPricePence: number;
   productId: string | null;
   productName: string;
+  /** Per-unit cost at sale time. NULL means unknown — never treat as zero. */
+  costPenceSnapshot: number | null;
 };
 
 export async function fetchPaidOrderItems(
@@ -152,11 +154,14 @@ export async function fetchPaidOrderItems(
     quantity: number;
     unit_price_pence: number;
     product_variant_id: string | null;
+    cost_pence_snapshot: number | null;
   }[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from("order_items")
-      .select("order_id, quantity, unit_price_pence, product_variant_id")
+      .select(
+        "order_id, quantity, unit_price_pence, product_variant_id, cost_pence_snapshot",
+      )
       .eq("business_id", businessId)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
@@ -169,6 +174,10 @@ export async function fetchPaidOrderItems(
           quantity: (row.quantity as number) ?? 0,
           unit_price_pence: (row.unit_price_pence as number) ?? 0,
           product_variant_id: (row.product_variant_id as string | null) ?? null,
+          cost_pence_snapshot:
+            typeof row.cost_pence_snapshot === "number"
+              ? row.cost_pence_snapshot
+              : null,
         });
       }
     }
@@ -230,6 +239,7 @@ export async function fetchPaidOrderItems(
       unitPricePence: row.unit_price_pence,
       productId: resolved?.productId ?? null,
       productName: resolved?.productName ?? "Unknown product",
+      costPenceSnapshot: row.cost_pence_snapshot,
     };
   });
   return { items, error: null };
