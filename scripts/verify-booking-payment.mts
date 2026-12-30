@@ -59,6 +59,12 @@ const { handleStripeEvent } = await import("../src/lib/webhooks/handlers/stripe.
 const { generateBookingRef } = await import("../src/lib/bookings/booking-ref.ts");
 const { createAdminClient } = await import("../src/lib/supabase/admin.ts");
 const { getStripe } = await import("../src/lib/stripe/client.ts");
+const {
+  AUTO_REFUND_NOTE,
+  REVERSAL_FAILED_NOTE,
+  SYSTEM_NOTE_SEPARATOR,
+} = await import("../src/lib/bookings/payments.ts");
+const { fetchSellerAttention } = await import("../src/lib/dashboard/seller-attention.ts");
 
 const admin = createAdminClient();
 const stripe = new Stripe(stripeKey);
@@ -699,6 +705,7 @@ async function main() {
         startsAt: slot,
         name: "Late taken",
         phone: fakePhone(),
+        note: "Keep this buyer note",
       });
       assert(late.ok, late.ok ? "" : late.error);
       const { data: lateRow } = await admin
@@ -754,9 +761,132 @@ async function main() {
         .eq("id", lateRow!.id)
         .maybeSingle();
       assert(after?.status === "cancelled", `status ${after?.status}`);
-      assert(after?.notes === "auto-refunded: slot taken", `notes ${after?.notes}`);
+      assert(
+        typeof after?.notes === "string" && after.notes.startsWith("Keep this buyer note"),
+        `buyer note lost: ${after?.notes}`,
+      );
+      assert(
+        typeof after?.notes === "string" && after.notes.includes(AUTO_REFUND_NOTE),
+        `notes ${after?.notes}`,
+      );
+      assert(
+        after?.notes === `Keep this buyer note${SYSTEM_NOTE_SEPARATOR}${AUTO_REFUND_NOTE}`,
+        `notes ${after?.notes}`,
+      );
       const refunds = await stripe.refunds.list({ payment_intent: pi.id, limit: 5 });
       assert(refunds.data.length > 0, "no Stripe refund");
+      const replay = await handleStripeEvent(
+        paidEvent({
+          id: lateRow!.stripe_checkout_session_id as string,
+          bookingId: lateRow!.id as string,
+          bookingRef: lateRow!.booking_ref as string,
+          amount,
+          paymentIntent: pi.id,
+        }),
+      );
+      assert(replay.body.booking && (replay.body.booking as { action?: string }).action === "already_refunded", "late refund not idempotent");
+      const { data: replayed } = await admin
+        .from("bookings")
+        .select("status, notes")
+        .eq("id", lateRow!.id)
+        .maybeSingle();
+      assert(replayed?.notes === after?.notes, "idempotent replay changed notes");
+    });
+
+    await check("LATE refund records a missing transfer reversal on the booking and attention panel", async () => {
+      const slot = await firstSlot(shop!, full.id as string);
+      const late = await createBuyerBooking({
+        slug: shop!.slug,
+        serviceId: full.id as string,
+        startsAt: slot,
+        name: "Late reversal",
+        phone: fakePhone(),
+        note: "Buyer asked for a window seat",
+      });
+      assert(late.ok, late.ok ? "" : late.error);
+      const { data: lateRow } = await admin
+        .from("bookings")
+        .select(
+          "id, booking_ref, deposit_pence_snapshot, seller_transfer_pence, stripe_checkout_session_id, notes",
+        )
+        .eq("booking_ref", late.bookingRef)
+        .maybeSingle();
+      assert(lateRow?.notes === "Buyer asked for a window seat", `start notes ${lateRow?.notes}`);
+      await admin
+        .from("bookings")
+        .update({ status: "expired", hold_expires_at: null })
+        .eq("id", lateRow!.id);
+      const winner = await createBuyerBooking({
+        slug: shop!.slug,
+        serviceId: full.id as string,
+        startsAt: slot,
+        name: "Took reversal slot",
+        phone: fakePhone(),
+      });
+      assert(winner.ok, winner.ok ? "" : winner.error);
+      await admin
+        .from("bookings")
+        .update({ status: "confirmed", hold_expires_at: null, paid_pence: winner.dueNowPence })
+        .eq("booking_ref", winner.bookingRef);
+
+      const amount = Number(lateRow!.deposit_pence_snapshot);
+      const pi = await stripe.paymentIntents.create({
+        amount,
+        currency: "gbp",
+        payment_method: "pm_card_visa",
+        confirm: true,
+        payment_method_types: ["card"],
+      });
+      assert(pi.status === "succeeded", `pi ${pi.status}`);
+      const event = paidEvent({
+        id: lateRow!.stripe_checkout_session_id as string,
+        bookingId: lateRow!.id as string,
+        bookingRef: lateRow!.booking_ref as string,
+        amount,
+        paymentIntent: pi.id,
+      });
+      await handleStripeEvent(event);
+      const { data: after } = await admin
+        .from("bookings")
+        .select("status, notes")
+        .eq("id", lateRow!.id)
+        .maybeSingle();
+      assert(after?.status === "cancelled", `status ${after?.status}`);
+      assert(
+        typeof after?.notes === "string" && after.notes.startsWith("Buyer asked for a window seat"),
+        `buyer note lost: ${after?.notes}`,
+      );
+      assert(
+        typeof after?.notes === "string" && after.notes.includes(REVERSAL_FAILED_NOTE),
+        `reversal marker missing: ${after?.notes}`,
+      );
+      assert(
+        typeof after?.notes === "string" && after.notes.includes(AUTO_REFUND_NOTE),
+        `auto-refund marker missing: ${after?.notes}`,
+      );
+      const refunds = await stripe.refunds.list({ payment_intent: pi.id, limit: 5 });
+      assert(refunds.data.length > 0, "no Stripe refund");
+      const paymentsSrc = readFileSync(resolve(root, "src/lib/bookings/payments.ts"), "utf8");
+      assert(paymentsSrc.includes("Sentry.captureMessage"), "operator alert missing");
+      assert(
+        paymentsSrc.includes("Booking late refund transfer reversal failed"),
+        "operator alert text missing",
+      );
+      const attention = await fetchSellerAttention(admin, {
+        id: shop!.businessId,
+        stripe_connected_account_id: accountId.current,
+        stripe_charges_enabled: true,
+        stripe_transfers_capability_active: true,
+      });
+      const reversalItem = attention.find((item) => item.kind === "booking_transfer_reversal_failed");
+      assert(Boolean(reversalItem && reversalItem.count >= 1), "attention panel missed reversal failure");
+      await handleStripeEvent(event);
+      const { data: replayed } = await admin
+        .from("bookings")
+        .select("notes")
+        .eq("id", lateRow!.id)
+        .maybeSingle();
+      assert(replayed?.notes === after?.notes, "reversal failure replay changed notes");
     });
 
     await check("order webhooks still behave", async () => {

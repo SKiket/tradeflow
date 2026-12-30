@@ -95,6 +95,7 @@ export type BookingsCopy = {
   pendingHold: (time: string) => string;
   balanceDue: (amount: string) => string;
   autoRefundBanner: string;
+  reversalFailedBanner: string;
 };
 
 const COPY: Record<SupportedLang, BookingsCopy> = {
@@ -194,6 +195,8 @@ const COPY: Record<SupportedLang, BookingsCopy> = {
     balanceDue: (amount) => `Balance ${amount}`,
     autoRefundBanner:
       "A booking payment arrived after the time was taken. The customer was refunded.",
+    reversalFailedBanner:
+      "A booking refund went through, but the seller transfer could not be reversed. Check the booking note.",
   },
   fr: {
     navLabel: "Réservations",
@@ -291,6 +294,8 @@ const COPY: Record<SupportedLang, BookingsCopy> = {
     balanceDue: (amount) => `Solde ${amount}`,
     autoRefundBanner:
       "Un paiement de réservation est arrivé après que le créneau a été pris. Le client a été remboursé.",
+    reversalFailedBanner:
+      "Un remboursement de réservation a abouti, mais le virement vendeur n’a pas pu être repris. Vérifiez la note de réservation.",
   },
 };
 

@@ -5,6 +5,10 @@ import { ORDER_STATUS } from "@/lib/orders/status";
 import { countReturnsNeedingDecision } from "@/lib/returns/count-pending";
 import { countReturnedAwaitingRefund } from "@/lib/returns/count-returned-awaiting-refund";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import {
+  AUTO_REFUND_NOTE,
+  REVERSAL_FAILED_NOTE,
+} from "@/lib/bookings/payments";
 import { canTakeCardPayments } from "@/lib/stripe/connect-capabilities";
 
 export type SellerAttentionKind =
@@ -18,7 +22,8 @@ export type SellerAttentionKind =
   | "delivery_failed"
   | "low_stock"
   | "knowledge_gaps"
-  | "booking_auto_refund";
+  | "booking_auto_refund"
+  | "booking_transfer_reversal_failed";
 
 export type SellerAttentionItem = {
   kind: SellerAttentionKind;
@@ -49,6 +54,7 @@ export const SELLER_ATTENTION_ORDER: SellerAttentionKind[] = [
   "delivery_failed",
   "low_stock",
   "knowledge_gaps",
+  "booking_transfer_reversal_failed",
   "booking_auto_refund",
 ];
 
@@ -89,6 +95,7 @@ export async function fetchSellerAttention(
     lowStockVariants,
     gapsCount,
     bookingAutoRefundCount,
+    bookingReversalFailedCount,
   ] = await Promise.all([
     countHead(
       supabase
@@ -186,8 +193,16 @@ export async function fetchSellerAttention(
         .select("id", { count: "exact", head: true })
         .eq("business_id", businessId)
         .eq("status", "cancelled")
-        .eq("notes", "auto-refunded: slot taken"),
+        .like("notes", `%${AUTO_REFUND_NOTE}%`),
       "booking_auto_refund",
+    ),
+    countHead(
+      supabase
+        .from("bookings")
+        .select("id", { count: "exact", head: true })
+        .eq("business_id", businessId)
+        .like("notes", `%${REVERSAL_FAILED_NOTE}%`),
+      "booking_transfer_reversal_failed",
     ),
   ]);
 
@@ -319,6 +334,15 @@ export async function fetchSellerAttention(
       kind: "knowledge_gaps",
       count: gapsCount,
       href: "/dashboard/knowledge-gaps",
+      oldestAt: null,
+      detail: null,
+    });
+  }
+  if (bookingReversalFailedCount > 0) {
+    items.push({
+      kind: "booking_transfer_reversal_failed",
+      count: bookingReversalFailedCount,
+      href: "/dashboard/bookings",
       oldestAt: null,
       detail: null,
     });

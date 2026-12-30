@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import * as Sentry from "@sentry/nextjs";
 import type Stripe from "stripe";
 
 import { expireStaleHolds } from "@/lib/bookings/holds";
@@ -7,6 +8,26 @@ import { getStripe } from "@/lib/stripe/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const AUTO_REFUND_NOTE = "auto-refunded: slot taken";
+export const REVERSAL_FAILED_NOTE = "transfer reversal failed";
+export const SYSTEM_NOTE_SEPARATOR = "\n---\n";
+const NOTES_MAX = 500;
+
+export function notesHaveMarker(
+  notes: string | null | undefined,
+  marker: string,
+): boolean {
+  return typeof notes === "string" && notes.includes(marker);
+}
+
+export function appendSystemNote(
+  notes: string | null | undefined,
+  marker: string,
+): string {
+  const current = notes?.trim() ?? "";
+  if (current.includes(marker)) return current.slice(0, NOTES_MAX);
+  const next = current ? `${current}${SYSTEM_NOTE_SEPARATOR}${marker}` : marker;
+  return next.slice(0, NOTES_MAX);
+}
 
 export type BookingPaymentResult = {
   handled: boolean;
@@ -86,6 +107,50 @@ async function confirmPaid(
   return { handled: true, bookingId, action: "not_pending" };
 }
 
+async function recordReversalFailure(params: {
+  supabase: SupabaseClient;
+  booking: {
+    id: string;
+    booking_ref: string;
+    notes: string | null;
+  };
+  paymentIntent: string;
+  refundId: string;
+  reason: string;
+}): Promise<void> {
+  const latest = await loadBooking(params.supabase, params.booking.id);
+  const notes = appendSystemNote(latest?.notes ?? params.booking.notes, REVERSAL_FAILED_NOTE);
+  const { error } = await params.supabase
+    .from("bookings")
+    .update({ notes })
+    .eq("id", params.booking.id);
+  if (error) {
+    console.error("[booking-payment] could not store transfer reversal failure", {
+      bookingId: params.booking.id,
+      error: error.message,
+    });
+  }
+  console.error("[booking-payment] late refund transfer reversal FAILED", {
+    bookingId: params.booking.id,
+    bookingRef: params.booking.booking_ref,
+    paymentIntent: params.paymentIntent,
+    refundId: params.refundId,
+    error: params.reason,
+  });
+  Sentry.captureMessage("Booking late refund transfer reversal failed", {
+    level: "warning",
+    tags: { event: "booking_late_transfer_reversal" },
+    fingerprint: ["booking_late_transfer_reversal"],
+    extra: {
+      bookingId: params.booking.id,
+      bookingRef: params.booking.booking_ref,
+      paymentIntent: params.paymentIntent,
+      refundId: params.refundId,
+      error: params.reason,
+    },
+  });
+}
+
 async function refundLatePayment(params: {
   supabase: SupabaseClient;
   booking: {
@@ -93,6 +158,7 @@ async function refundLatePayment(params: {
     booking_ref: string;
     seller_transfer_pence: number | null;
     stripe_payment_intent_id: string | null;
+    notes: string | null;
   };
   session: Stripe.Checkout.Session;
 }): Promise<void> {
@@ -126,27 +192,40 @@ async function refundLatePayment(params: {
 
   const reversalPence = Math.max(0, Number(params.booking.seller_transfer_pence ?? 0));
   if (reversalPence > 0) {
-    const transferId = await findPaymentIntentTransferId(stripe, pi);
-    if (!transferId) {
-      console.error("[booking-payment] late refund transfer missing", {
-        bookingId: params.booking.id,
-        paymentIntent: pi,
-      });
-    } else {
-      await stripe.transfers.createReversal(
-        transferId,
-        {
-          amount: reversalPence,
-          description: `Jelillow booking late refund ${params.booking.booking_ref}`,
-          metadata: {
-            booking_id: params.booking.id,
-            booking_ref: params.booking.booking_ref,
-            stripe_refund_id: refund.id,
-            purpose: "booking_late_transfer_reversal",
+    try {
+      const transferId = await findPaymentIntentTransferId(stripe, pi);
+      if (!transferId) {
+        await recordReversalFailure({
+          supabase: params.supabase,
+          booking: params.booking,
+          paymentIntent: pi,
+          refundId: refund.id,
+          reason: "transfer missing",
+        });
+      } else {
+        await stripe.transfers.createReversal(
+          transferId,
+          {
+            amount: reversalPence,
+            description: `Jelillow booking late refund ${params.booking.booking_ref}`,
+            metadata: {
+              booking_id: params.booking.id,
+              booking_ref: params.booking.booking_ref,
+              stripe_refund_id: refund.id,
+              purpose: "booking_late_transfer_reversal",
+            },
           },
-        },
-        { idempotencyKey: `booking-late-reversal:${refund.id}` },
-      );
+          { idempotencyKey: `booking-late-reversal:${refund.id}` },
+        );
+      }
+    } catch (caught) {
+      await recordReversalFailure({
+        supabase: params.supabase,
+        booking: params.booking,
+        paymentIntent: pi,
+        refundId: refund.id,
+        reason: caught instanceof Error ? caught.message : String(caught),
+      });
     }
   }
 
@@ -163,7 +242,10 @@ async function handleLatePaid(
   booking: NonNullable<Awaited<ReturnType<typeof loadBooking>>>,
   session: Stripe.Checkout.Session,
 ): Promise<BookingPaymentResult> {
-  if (booking.status === "cancelled" && booking.notes === AUTO_REFUND_NOTE) {
+  if (
+    booking.status === "cancelled" &&
+    notesHaveMarker(booking.notes, AUTO_REFUND_NOTE)
+  ) {
     return { handled: true, bookingId: booking.id, action: "already_refunded" };
   }
   if (booking.status === "confirmed") {
@@ -202,11 +284,12 @@ async function handleLatePaid(
   }
 
   await refundLatePayment({ supabase, booking, session });
+  const latest = await loadBooking(supabase, booking.id);
   await supabase
     .from("bookings")
     .update({
       status: "cancelled",
-      notes: AUTO_REFUND_NOTE,
+      notes: appendSystemNote(latest?.notes ?? booking.notes, AUTO_REFUND_NOTE),
       paid_pence: amount,
       stripe_payment_intent_id: pi,
       hold_expires_at: null,
@@ -241,6 +324,12 @@ export async function handleBookingCheckoutPaid(
   }
   if (booking.status === "expired") {
     return handleLatePaid(supabase, booking, session);
+  }
+  if (
+    booking.status === "cancelled" &&
+    notesHaveMarker(booking.notes, AUTO_REFUND_NOTE)
+  ) {
+    return { handled: true, bookingId, action: "already_refunded" };
   }
   if (booking.status === "confirmed") {
     return { handled: true, bookingId, action: "already_confirmed" };

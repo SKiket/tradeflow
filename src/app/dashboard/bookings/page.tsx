@@ -1,3 +1,4 @@
+import { AUTO_REFUND_NOTE, REVERSAL_FAILED_NOTE } from "@/lib/bookings/payments";
 import { ensureDefaultProvider } from "@/lib/bookings/default-provider";
 import { requireBookingsSeller } from "@/lib/bookings/require-bookings";
 import { mondayOfWeek, shopYmd, weekDates } from "@/lib/bookings/seller-time";
@@ -28,7 +29,7 @@ export default async function BookingsDiaryPage({
   const rangeStart = `${monday}T00:00:00.000Z`;
   const rangeEnd = `${addCalendarDays(sunday, 1)}T23:59:59.000Z`;
 
-  const [services, hours, timeOff, bookings, customers, autoRefunds] = await Promise.all([
+  const [services, hours, timeOff, bookings, customers, autoRefunds, reversalFails] = await Promise.all([
     seller.supabase
       .from("services")
       .select("id, name, duration_minutes, buffer_minutes, price_pence, active, deleted_at")
@@ -68,7 +69,12 @@ export default async function BookingsDiaryPage({
       .select("id", { count: "exact", head: true })
       .eq("business_id", seller.businessId)
       .eq("status", "cancelled")
-      .eq("notes", "auto-refunded: slot taken"),
+      .like("notes", `%${AUTO_REFUND_NOTE}%`),
+    seller.supabase
+      .from("bookings")
+      .select("id", { count: "exact", head: true })
+      .eq("business_id", seller.businessId)
+      .like("notes", `%${REVERSAL_FAILED_NOTE}%`),
   ]);
 
   const serviceMap = new Map(
@@ -103,6 +109,7 @@ export default async function BookingsDiaryPage({
       slotStepMinutes={seller.slotStepMinutes}
       maxAdvanceDays={seller.maxAdvanceDays}
       autoRefundCount={autoRefunds.count ?? 0}
+      reversalFailedCount={reversalFails.count ?? 0}
     />
   );
 }

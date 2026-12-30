@@ -67,6 +67,7 @@ export function DiaryClient({
   slotStepMinutes,
   maxAdvanceDays,
   autoRefundCount = 0,
+  reversalFailedCount = 0,
 }: {
   lang: "en" | "fr";
   businessId: string;
@@ -83,6 +84,7 @@ export function DiaryClient({
   slotStepMinutes: number;
   maxAdvanceDays: number;
   autoRefundCount?: number;
+  reversalFailedCount?: number;
 }) {
   const copy = bookingsCopy(lang);
   const router = useRouter();
@@ -98,6 +100,11 @@ export function DiaryClient({
 
   return (
     <div className="space-y-4">
+      {reversalFailedCount > 0 ? (
+        <p className="rounded-xl border border-tradeflow-status-attention-border bg-tradeflow-status-attention px-3 py-2 text-sm text-tradeflow-status-attention-text">
+          {copy.reversalFailedBanner}
+        </p>
+      ) : null}
       {autoRefundCount > 0 ? (
         <p className="rounded-xl border border-tradeflow-status-attention-border bg-tradeflow-status-attention px-3 py-2 text-sm text-tradeflow-status-attention-text">
           {copy.autoRefundBanner}
