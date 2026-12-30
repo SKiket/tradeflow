@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { COPALLA_PRIVACY_URL, COPALLA_TERMS_URL } from "@/lib/legal";
+import { ensureDefaultProvider } from "@/lib/bookings/default-provider";
 import { slugify } from "@/lib/slug";
 import { createClient } from "@/lib/supabase/client";
 
@@ -221,6 +222,12 @@ export function OnboardingWizard({
 
     if (insertError || !created) {
       setError(insertError?.message ?? "Could not create this shop.");
+      return false;
+    }
+
+    const provider = await ensureDefaultProvider(supabase, created.id as string);
+    if ("error" in provider) {
+      setError(provider.error);
       return false;
     }
 
