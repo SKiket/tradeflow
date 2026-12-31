@@ -70,6 +70,18 @@ export type BookingsCopy = {
   markNoShow: string;
   cancel: string;
   cancelConfirm: string;
+  cancelRefundConfirm: (amount: string) => string;
+  cancelNoRefund: string;
+  noShowConfirm: string;
+  cancelledByCustomer: string;
+  cancelledByYou: string;
+  refundFailed: string;
+  retryRefund: string;
+  sendConfirmation: string;
+  freeCancelWindow: string;
+  freeCancelNone: string;
+  policyNote: string;
+  policyNoteHint: string;
   reschedule: string;
   paidOf: (paid: string, total: string) => string;
   notPaidOnline: string;
@@ -96,6 +108,7 @@ export type BookingsCopy = {
   balanceDue: (amount: string) => string;
   autoRefundBanner: string;
   reversalFailedBanner: string;
+  refundFailedBanner: string;
 };
 
 const COPY: Record<SupportedLang, BookingsCopy> = {
@@ -169,6 +182,19 @@ const COPY: Record<SupportedLang, BookingsCopy> = {
     markNoShow: "No-show",
     cancel: "Cancel",
     cancelConfirm: "Cancel this booking? The time will be free again.",
+    cancelRefundConfirm: (amount) =>
+      `Cancelling refunds ${amount} to the customer in full.`,
+    cancelNoRefund: "This booking was not paid online, so nothing will be refunded.",
+    noShowConfirm: "The customer's payment stays with you.",
+    cancelledByCustomer: "Cancelled by customer",
+    cancelledByYou: "Cancelled by you",
+    refundFailed: "Refund failed",
+    retryRefund: "Retry refund",
+    sendConfirmation: "Send confirmation",
+    freeCancelWindow: "Free cancellation window",
+    freeCancelNone: "None",
+    policyNote: "Policy note",
+    policyNoteHint: "Optional. Shown with the cancellation policy. Max 300 characters.",
     reschedule: "Reschedule",
     paidOf: (paid, total) => `Paid ${paid} of ${total}`,
     notPaidOnline: "Not paid online",
@@ -197,6 +223,8 @@ const COPY: Record<SupportedLang, BookingsCopy> = {
       "A booking payment arrived after the time was taken. The customer was refunded.",
     reversalFailedBanner:
       "A booking refund went through, but the seller transfer could not be reversed. Check the booking note.",
+    refundFailedBanner:
+      "A booking cancellation refund failed. Open the booking and retry the refund.",
   },
   fr: {
     navLabel: "Réservations",
@@ -268,6 +296,19 @@ const COPY: Record<SupportedLang, BookingsCopy> = {
     markNoShow: "Absent",
     cancel: "Annuler",
     cancelConfirm: "Annuler cette réservation ? Le créneau sera à nouveau libre.",
+    cancelRefundConfirm: (amount) =>
+      `L'annulation rembourse ${amount} au client en totalité.`,
+    cancelNoRefund: "Cette réservation n'a pas été payée en ligne, donc rien ne sera remboursé.",
+    noShowConfirm: "Le paiement du client vous reste.",
+    cancelledByCustomer: "Annulé par le client",
+    cancelledByYou: "Annulé par vous",
+    refundFailed: "Remboursement échoué",
+    retryRefund: "Réessayer le remboursement",
+    sendConfirmation: "Envoyer la confirmation",
+    freeCancelWindow: "Délai d'annulation gratuite",
+    freeCancelNone: "Aucun",
+    policyNote: "Note de politique",
+    policyNoteHint: "Facultatif. Affiché avec la politique d'annulation. 300 caractères maximum.",
     reschedule: "Déplacer",
     paidOf: (paid, total) => `Payé ${paid} sur ${total}`,
     notPaidOnline: "Non payé en ligne",
@@ -296,6 +337,8 @@ const COPY: Record<SupportedLang, BookingsCopy> = {
       "Un paiement de réservation est arrivé après que le créneau a été pris. Le client a été remboursé.",
     reversalFailedBanner:
       "Un remboursement de réservation a abouti, mais le virement vendeur n’a pas pu être repris. Vérifiez la note de réservation.",
+    refundFailedBanner:
+      "Un remboursement d'annulation a échoué. Ouvrez la réservation et réessayez.",
   },
 };
 

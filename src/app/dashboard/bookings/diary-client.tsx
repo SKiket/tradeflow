@@ -48,6 +48,10 @@ export type DiaryBooking = {
   booking_ref: string;
   notes: string | null;
   hold_expires_at?: string | null;
+  cancelled_by?: string | null;
+  refund_status?: string | null;
+  refunded_pence?: number | null;
+  refund_failed_reason?: string | null;
   service_name?: string;
 };
 
@@ -68,6 +72,7 @@ export function DiaryClient({
   maxAdvanceDays,
   autoRefundCount = 0,
   reversalFailedCount = 0,
+  refundFailedCount = 0,
 }: {
   lang: "en" | "fr";
   businessId: string;
@@ -85,6 +90,7 @@ export function DiaryClient({
   maxAdvanceDays: number;
   autoRefundCount?: number;
   reversalFailedCount?: number;
+  refundFailedCount?: number;
 }) {
   const copy = bookingsCopy(lang);
   const router = useRouter();
@@ -108,6 +114,11 @@ export function DiaryClient({
       {autoRefundCount > 0 ? (
         <p className="rounded-xl border border-tradeflow-status-attention-border bg-tradeflow-status-attention px-3 py-2 text-sm text-tradeflow-status-attention-text">
           {copy.autoRefundBanner}
+        </p>
+      ) : null}
+      {refundFailedCount > 0 ? (
+        <p className="rounded-xl border border-tradeflow-status-attention-border bg-tradeflow-status-attention px-3 py-2 text-sm text-tradeflow-status-attention-text">
+          {copy.refundFailedBanner}
         </p>
       ) : null}
       {needsSetup ? (
@@ -383,7 +394,28 @@ function BookingPanel({
   const open = canTransitionBooking(booking.status, "completed");
 
   async function setStatus(status: "completed" | "no_show" | "cancelled") {
-    if (status === "cancelled" && !window.confirm(copy.cancelConfirm)) return;
+    if (status === "no_show") {
+      const message =
+        booking.paid_pence > 0 ? copy.noShowConfirm : copy.markNoShow;
+      if (!window.confirm(message)) return;
+    }
+    if (status === "cancelled") {
+      const message =
+        booking.paid_pence > 0
+          ? copy.cancelRefundConfirm(formatPence(booking.paid_pence))
+          : copy.cancelNoRefund;
+      if (!window.confirm(message)) return;
+      const response = await fetch(`/api/dashboard/bookings/${booking.id}/cancel`, {
+        method: "POST",
+      });
+      const payload = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        setError(payload.error ?? copy.loadError);
+        return;
+      }
+      onChanged();
+      return;
+    }
     const result = await updateSellerBookingStatus(createClient(), {
       businessId,
       bookingId: booking.id,
@@ -391,6 +423,18 @@ function BookingPanel({
     });
     if (!result.ok) {
       setError(result.error);
+      return;
+    }
+    onChanged();
+  }
+
+  async function retryRefund() {
+    const response = await fetch(`/api/dashboard/bookings/${booking.id}/retry-refund`, {
+      method: "POST",
+    });
+    const payload = (await response.json()) as { error?: string };
+    if (!response.ok) {
+      setError(payload.error ?? copy.refundFailed);
       return;
     }
     onChanged();
@@ -418,8 +462,18 @@ function BookingPanel({
           <p className="mt-1 text-sm">
             {booking.status === "pending_payment" && booking.hold_expires_at
               ? copy.pendingHold(formatShopTime(booking.hold_expires_at, timezone))
-              : bookingStatusLabel(booking.status)}
+              : booking.status === "cancelled" && booking.cancelled_by === "buyer"
+                ? copy.cancelledByCustomer
+                : booking.status === "cancelled" && booking.cancelled_by === "seller"
+                  ? copy.cancelledByYou
+                  : bookingStatusLabel(booking.status)}
           </p>
+          {booking.refund_status === "failed" ? (
+            <p className="text-sm text-destructive">
+              {copy.refundFailed}
+              {booking.refund_failed_reason ? `: ${booking.refund_failed_reason}` : ""}
+            </p>
+          ) : null}
           <p className="font-sans text-sm tabular-nums">
             {booking.paid_pence > 0
               ? copy.paidOf(formatPence(booking.paid_pence), formatPence(booking.price_pence_snapshot))
@@ -465,6 +519,11 @@ function BookingPanel({
         </Button>
       </div>
       {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
+      {booking.refund_status === "failed" ? (
+        <Button variant="outline" className="mt-3 min-h-11" onClick={() => void retryRefund()}>
+          {copy.retryRefund}
+        </Button>
+      ) : null}
       {open ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <Button className="min-h-11" onClick={() => void setStatus("completed")}>
@@ -543,6 +602,7 @@ function BookingForm({
   const [phone, setPhone] = useState(existing?.buyer_phone_e164 ?? "");
   const [override, setOverride] = useState(false);
   const [customTime, setCustomTime] = useState("09:00");
+  const [sendConfirmation, setSendConfirmation] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const service = services.find((row) => row.id === serviceId) ?? services[0];
 
@@ -604,6 +664,7 @@ function BookingForm({
               buyerName: name,
               buyerPhone: phone,
               overrideHours: override,
+              sendConfirmation,
             },
       ),
     });
@@ -688,6 +749,14 @@ function BookingForm({
           </ul>
           <Input className="min-h-11" placeholder={copy.customerName} value={name} onChange={(e) => setName(e.target.value)} />
           <Input className="min-h-11" placeholder={copy.customerPhone} value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={sendConfirmation}
+              onChange={(event) => setSendConfirmation(event.target.checked)}
+            />
+            {copy.sendConfirmation}
+          </label>
         </>
       ) : null}
       <div className="flex gap-2">

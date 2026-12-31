@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { buyerBookingCopy } from "@/lib/bookings/buyer-copy";
+import { cancellationPolicyLine } from "@/lib/bookings/policy-copy";
 import type { PublicBookingService } from "@/lib/bookings/public-shop";
 import type { DaySlots } from "@/lib/bookings/types";
 import { formatPence } from "@/lib/orders/display";
@@ -13,11 +14,15 @@ export function BookForm({
   lang,
   timezone,
   services,
+  freeCancelHours,
+  policyNote,
 }: {
   slug: string;
   lang: "en" | "fr";
   timezone: string;
   services: PublicBookingService[];
+  freeCancelHours: number;
+  policyNote: string | null;
 }) {
   const copy = buyerBookingCopy(lang);
   const [serviceId, setServiceId] = useState(services[0]?.id ?? "");
@@ -136,6 +141,7 @@ export function BookForm({
           name,
           phone,
           note,
+          lang,
         }),
       });
       const body = (await response.json()) as {
@@ -309,7 +315,12 @@ export function BookForm({
               {copy.balanceAtAppointment(formatPence(balancePence))}
             </p>
           ) : null}
-          <p className="text-sm text-[var(--tf-text-secondary)]">{copy.changeOrCancel}</p>
+          <p className="text-sm text-[var(--tf-text-secondary)]">
+            {cancellationPolicyLine(freeCancelHours, lang)}
+          </p>
+          {policyNote ? (
+            <p className="text-sm text-[var(--tf-text-secondary)]">{policyNote}</p>
+          ) : null}
         </div>
       ) : null}
 

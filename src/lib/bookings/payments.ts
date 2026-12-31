@@ -3,6 +3,10 @@ import * as Sentry from "@sentry/nextjs";
 import type Stripe from "stripe";
 
 import { expireStaleHolds } from "@/lib/bookings/holds";
+import {
+  sendBookingCancelledMessages,
+  sendBookingConfirmation,
+} from "@/lib/bookings/messages";
 import { findPaymentIntentTransferId } from "@/lib/orders/refund-order";
 import { getStripe } from "@/lib/stripe/client";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -97,11 +101,13 @@ async function confirmPaid(
   }
   if (updated) {
     console.info("[booking-payment] confirmed", { bookingId, session: session.id });
+    await notifyConfirmed(bookingId);
     return { handled: true, bookingId, action: "confirmed" };
   }
 
   const current = await loadBooking(supabase, bookingId);
   if (current?.status === "confirmed") {
+    await notifyConfirmed(bookingId);
     return { handled: true, bookingId, action: "already_confirmed" };
   }
   return { handled: true, bookingId, action: "not_pending" };
@@ -249,6 +255,7 @@ async function handleLatePaid(
     return { handled: true, bookingId: booking.id, action: "already_refunded" };
   }
   if (booking.status === "confirmed") {
+    await notifyConfirmed(booking.id);
     return { handled: true, bookingId: booking.id, action: "already_confirmed" };
   }
 
@@ -272,6 +279,7 @@ async function handleLatePaid(
       bookingId: booking.id,
       session: session.id,
     });
+    await notifyConfirmed(booking.id);
     return { handled: true, bookingId: booking.id, action: "revived" };
   }
 
@@ -293,10 +301,38 @@ async function handleLatePaid(
       paid_pence: amount,
       stripe_payment_intent_id: pi,
       hold_expires_at: null,
+      cancelled_at: new Date().toISOString(),
+      cancelled_by: "system",
+      refunded_pence: amount,
+      refund_status: "done",
     })
     .eq("id", booking.id);
 
+  try {
+    await sendBookingCancelledMessages(booking.id, {
+      supabase,
+      cancelledBy: "system",
+      refundPence: amount,
+    });
+  } catch (caught) {
+    console.error("[booking-payment] cancel message failed", {
+      bookingId: booking.id,
+      error: caught instanceof Error ? caught.message : String(caught),
+    });
+  }
+
   return { handled: true, bookingId: booking.id, action: "auto_refunded" };
+}
+
+async function notifyConfirmed(bookingId: string): Promise<void> {
+  try {
+    await sendBookingConfirmation(bookingId);
+  } catch (caught) {
+    console.error("[booking-payment] confirmation send failed", {
+      bookingId,
+      error: caught instanceof Error ? caught.message : String(caught),
+    });
+  }
 }
 
 export async function handleBookingCheckoutPaid(
@@ -332,6 +368,7 @@ export async function handleBookingCheckoutPaid(
     return { handled: true, bookingId, action: "already_refunded" };
   }
   if (booking.status === "confirmed") {
+    await notifyConfirmed(bookingId);
     return { handled: true, bookingId, action: "already_confirmed" };
   }
   return { handled: true, bookingId, action: `ignored_${booking.status}` };

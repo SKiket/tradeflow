@@ -69,6 +69,12 @@ export const CRON_JOBS = {
     intervalMs: 60 * 60 * 1000,
     schedule: "15 * * * *",
   },
+  "booking-reminders": {
+    path: "/api/cron/booking-reminders",
+    // every 15 minutes
+    intervalMs: 15 * 60 * 1000,
+    schedule: "*/15 * * * *",
+  },
 } as const;
 
 export type CronJobName = keyof typeof CRON_JOBS;

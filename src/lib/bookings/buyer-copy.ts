@@ -20,6 +20,14 @@ export type BuyerBookingCopy = {
   dueNow: string;
   balanceAtAppointment: (amount: string) => string;
   changeOrCancel: string;
+  manageBooking: string;
+  cancelBooking: string;
+  confirmCancel: string;
+  keepBooking: string;
+  cancelledTitle: string;
+  refunded: (amount: string) => string;
+  noRefund: string;
+  cannotCancel: string;
   payToConfirm: (amount: string) => string;
   confirmBooking: string;
   working: string;
@@ -59,6 +67,14 @@ const COPY: Record<SupportedLang, BuyerBookingCopy> = {
     dueNow: "Due now",
     balanceAtAppointment: (amount) => `Balance ${amount} to pay at the appointment`,
     changeOrCancel: "To change or cancel, contact the shop.",
+    manageBooking: "Manage booking",
+    cancelBooking: "Cancel booking",
+    confirmCancel: "Confirm cancellation",
+    keepBooking: "Keep booking",
+    cancelledTitle: "Booking cancelled",
+    refunded: (amount) => `Refunded ${amount}`,
+    noRefund: "No refund due",
+    cannotCancel: "This booking can no longer be cancelled here.",
     payToConfirm: (amount) => `Pay ${amount} to confirm`,
     confirmBooking: "Confirm booking",
     working: "Please wait…",
@@ -96,6 +112,14 @@ const COPY: Record<SupportedLang, BuyerBookingCopy> = {
     dueNow: "À payer maintenant",
     balanceAtAppointment: (amount) => `Solde de ${amount} à régler au rendez-vous`,
     changeOrCancel: "Pour modifier ou annuler, contactez le salon.",
+    manageBooking: "Gérer la réservation",
+    cancelBooking: "Annuler la réservation",
+    confirmCancel: "Confirmer l'annulation",
+    keepBooking: "Garder la réservation",
+    cancelledTitle: "Réservation annulée",
+    refunded: (amount) => `Remboursé ${amount}`,
+    noRefund: "Aucun remboursement dû",
+    cannotCancel: "Cette réservation ne peut plus être annulée ici.",
     payToConfirm: (amount) => `Payer ${amount} pour confirmer`,
     confirmBooking: "Confirmer la réservation",
     working: "Veuillez patienter…",

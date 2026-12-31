@@ -31,6 +31,8 @@ export type PublicBookingShop = {
   connectedAccountId: string | null;
   subscriptionStatus: string | null;
   services: PublicBookingService[];
+  freeCancelHours: number;
+  policyNote: string | null;
 };
 
 /**
@@ -47,7 +49,7 @@ export async function loadPublicBookingShop(
   const { data: business, error } = await supabase
     .from("businesses")
     .select(
-      "id, name, logo_url, storefront_accent_color, timezone, booking_max_advance_days, feature_flags, stripe_subscription_status, closed_at, dispute_balance_hold, stripe_connected_account_id, stripe_charges_enabled, stripe_transfers_capability_active",
+      "id, name, logo_url, storefront_accent_color, timezone, booking_max_advance_days, booking_free_cancel_hours, booking_policy_note, feature_flags, stripe_subscription_status, closed_at, dispute_balance_hold, stripe_connected_account_id, stripe_charges_enabled, stripe_transfers_capability_active",
     )
     .eq("slug", trimmed)
     .is("deleted_at", null)
@@ -113,5 +115,11 @@ export async function loadPublicBookingShop(
     subscriptionStatus:
       (business.stripe_subscription_status as string | null) ?? null,
     services: publicServices,
+    freeCancelHours: Number(business.booking_free_cancel_hours ?? 24),
+    policyNote:
+      typeof business.booking_policy_note === "string" &&
+      business.booking_policy_note.trim()
+        ? business.booking_policy_note.trim()
+        : null,
   };
 }

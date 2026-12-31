@@ -253,6 +253,7 @@ async function deleteShop(shop: Shop, accountId: string | null) {
   await admin.from("opening_hours").delete().eq("business_id", shop.businessId);
   await admin.from("services").delete().eq("business_id", shop.businessId);
   await admin.from("providers").delete().eq("business_id", shop.businessId);
+  await admin.from("messages").delete().eq("business_id", shop.businessId);
   await admin.from("customers").delete().eq("business_id", shop.businessId);
   const { error } = await admin.from("businesses").delete().eq("id", shop.businessId);
   if (error) throw error;

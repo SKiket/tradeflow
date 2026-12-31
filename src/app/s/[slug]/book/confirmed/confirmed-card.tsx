@@ -2,8 +2,11 @@
 
 import { useEffect, useState } from "react";
 
+import Link from "next/link";
+
 import { buyerBookingCopy } from "@/lib/bookings/buyer-copy";
 import type { PublicConfirmedBooking } from "@/lib/bookings/confirmed";
+import { cancellationPolicyLine } from "@/lib/bookings/policy-copy";
 import { formatShopDateTime } from "@/lib/bookings/seller-time";
 import { formatPence } from "@/lib/orders/display";
 
@@ -95,7 +98,20 @@ export function ConfirmedCard({
           {copy.balance} {formatPence(booking.balancePence)}
         </p>
       ) : null}
-      <p className="text-sm text-[var(--tf-text-secondary)]">{copy.changeOrCancel}</p>
+      <p className="text-sm text-[var(--tf-text-secondary)]">
+        {cancellationPolicyLine(booking.freeCancelHours, lang)}
+      </p>
+      {booking.policyNote ? (
+        <p className="text-sm text-[var(--tf-text-secondary)]">{booking.policyNote}</p>
+      ) : null}
+      {booking.managePath ? (
+        <Link
+          href={booking.managePath}
+          className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--copalla-teal)] underline-offset-4 hover:underline"
+        >
+          {copy.manageBooking}
+        </Link>
+      ) : null}
     </div>
   );
 }

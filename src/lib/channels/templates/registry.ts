@@ -39,7 +39,12 @@ export type TemplateKey =
   | "order_collection_reminder"
   | "seller_collection_overdue"
   | "order_ready_for_collection_link"
-  | "order_collection_reminder_link";
+  | "order_collection_reminder_link"
+  | "booking_confirmed"
+  | "booking_reminder"
+  | "booking_cancelled"
+  | "seller_new_booking"
+  | "seller_booking_cancelled";
 
 export interface TemplateVariableDef {
   /** Logical name used by callers (mapped to {{n}} by position). */
@@ -480,6 +485,83 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "Reminder: your order {{1}} is ready to collect until {{2}}. Details: {{3}} Reply here to arrange a time. Thank you.",
       fr: "Rappel : votre commande {{1}} est prête à retirer jusqu'au {{2}}. Détails : {{3}} Répondez ici pour convenir d'un horaire. Merci.",
+    },
+  },
+  {
+    key: "booking_confirmed",
+    category: "utility",
+    variables: [
+      { name: "service", sample: "Cut and finish" },
+      { name: "dateTime", sample: "Thu 8 Jan, 10:00" },
+      { name: "shopName", sample: "Ada's Salon" },
+      {
+        name: "manageLink",
+        sample:
+          "https://jelillow.com/s/adas-salon/book/manage?ref=BK-ABCDEF12&t=0123456789abcdef",
+      },
+    ],
+    bodies: {
+      en: "Your {{1}} booking on {{2}} at {{3}} is confirmed. Manage it here: {{4}}",
+      fr: "Votre réservation {{1}} le {{2}} chez {{3}} est confirmée. Gérez-la ici : {{4}}",
+    },
+  },
+  {
+    key: "booking_reminder",
+    category: "utility",
+    variables: [
+      { name: "service", sample: "Cut and finish" },
+      { name: "dateTime", sample: "Thu 8 Jan, 10:00" },
+      { name: "shopName", sample: "Ada's Salon" },
+      {
+        name: "manageLink",
+        sample:
+          "https://jelillow.com/s/adas-salon/book/manage?ref=BK-ABCDEF12&t=0123456789abcdef",
+      },
+    ],
+    bodies: {
+      en: "Reminder: {{1}} on {{2}} at {{3}}. Manage the booking here: {{4}}",
+      fr: "Rappel : {{1}} le {{2}} chez {{3}}. Gérez la réservation ici : {{4}}",
+    },
+  },
+  {
+    key: "booking_cancelled",
+    category: "utility",
+    variables: [
+      { name: "service", sample: "Cut and finish" },
+      { name: "dateTime", sample: "Thu 8 Jan, 10:00" },
+      { name: "refundLine", sample: "Refund: £12.00" },
+    ],
+    bodies: {
+      en: "Your {{1}} booking on {{2}} is cancelled. {{3}}.",
+      fr: "Votre réservation {{1}} le {{2}} est annulée. {{3}}.",
+    },
+  },
+  {
+    key: "seller_new_booking",
+    category: "utility",
+    variables: [
+      { name: "service", sample: "Cut and finish" },
+      { name: "dateTime", sample: "Thu 8 Jan, 10:00" },
+      { name: "buyerName", sample: "Sam Taylor" },
+      { name: "paidLine", sample: "Paid £12.00" },
+    ],
+    bodies: {
+      en: "New booking: {{1}} on {{2}} for {{3}}. {{4}}.",
+      fr: "Nouvelle réservation : {{1}} le {{2}} pour {{3}}. {{4}}.",
+    },
+  },
+  {
+    key: "seller_booking_cancelled",
+    category: "utility",
+    variables: [
+      { name: "service", sample: "Cut and finish" },
+      { name: "dateTime", sample: "Thu 8 Jan, 10:00" },
+      { name: "buyerName", sample: "Sam Taylor" },
+      { name: "refundLine", sample: "Refund: £12.00" },
+    ],
+    bodies: {
+      en: "The customer cancelled {{1}} on {{2}} ({{3}}). {{4}}.",
+      fr: "Le client a annulé {{1}} le {{2}} ({{3}}). {{4}}.",
     },
   },
 ] as const;

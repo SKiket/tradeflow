@@ -71,6 +71,8 @@ export default async function StorefrontBookPage({
             lang={lang}
             timezone={shop.timezone}
             services={shop.services}
+            freeCancelHours={shop.freeCancelHours}
+            policyNote={shop.policyNote}
           />
         </div>
       )}

@@ -29,7 +29,7 @@ export default async function BookingsDiaryPage({
   const rangeStart = `${monday}T00:00:00.000Z`;
   const rangeEnd = `${addCalendarDays(sunday, 1)}T23:59:59.000Z`;
 
-  const [services, hours, timeOff, bookings, customers, autoRefunds, reversalFails] = await Promise.all([
+  const [services, hours, timeOff, bookings, customers, autoRefunds, reversalFails, refundFails] = await Promise.all([
     seller.supabase
       .from("services")
       .select("id, name, duration_minutes, buffer_minutes, price_pence, active, deleted_at")
@@ -51,7 +51,7 @@ export default async function BookingsDiaryPage({
     seller.supabase
       .from("bookings")
       .select(
-        "id, service_id, customer_id, buyer_name, buyer_phone_e164, starts_at, ends_at, status, price_pence_snapshot, paid_pence, booking_ref, notes, hold_expires_at",
+        "id, service_id, customer_id, buyer_name, buyer_phone_e164, starts_at, ends_at, status, price_pence_snapshot, paid_pence, booking_ref, notes, hold_expires_at, cancelled_by, refund_status, refunded_pence, refund_failed_reason",
       )
       .eq("business_id", seller.businessId)
       .gte("starts_at", rangeStart)
@@ -75,6 +75,11 @@ export default async function BookingsDiaryPage({
       .select("id", { count: "exact", head: true })
       .eq("business_id", seller.businessId)
       .like("notes", `%${REVERSAL_FAILED_NOTE}%`),
+    seller.supabase
+      .from("bookings")
+      .select("id", { count: "exact", head: true })
+      .eq("business_id", seller.businessId)
+      .eq("refund_status", "failed"),
   ]);
 
   const serviceMap = new Map(
@@ -110,6 +115,7 @@ export default async function BookingsDiaryPage({
       maxAdvanceDays={seller.maxAdvanceDays}
       autoRefundCount={autoRefunds.count ?? 0}
       reversalFailedCount={reversalFails.count ?? 0}
+      refundFailedCount={refundFails.count ?? 0}
     />
   );
 }

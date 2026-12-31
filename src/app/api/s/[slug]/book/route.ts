@@ -21,6 +21,7 @@ export async function POST(
     name?: unknown;
     phone?: unknown;
     note?: unknown;
+    lang?: unknown;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -32,7 +33,9 @@ export async function POST(
   }
 
   const lang = resolveLang(
-    (request.headers.get("accept-language") ?? "").split(",")[0],
+    typeof body.lang === "string"
+      ? body.lang
+      : (request.headers.get("accept-language") ?? "").split(",")[0],
   );
   const result = await createBuyerBooking({
     slug,

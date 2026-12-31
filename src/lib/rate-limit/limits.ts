@@ -23,6 +23,8 @@ export const RATE_LIMITS = {
   bookingCreateHour: { limit: 20, windowSeconds: 3600 },
   /** /s/[slug]/book and confirmed, per IP. */
   bookingPage: { limit: 60, windowSeconds: 60 },
+  /** /s/[slug]/book/manage, per IP. */
+  bookingManage: { limit: 15, windowSeconds: 60 },
   /** Webhook monitoring only; never blocks. */
   webhookWatch: { limit: 300, windowSeconds: 60 },
   webhookWarn: { limit: 1, windowSeconds: 3600 },

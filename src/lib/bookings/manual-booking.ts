@@ -12,7 +12,8 @@ import type {
   PaymentMode,
 } from "@/lib/bookings/types";
 import { findOrCreateCustomer } from "@/lib/channels/normaliser";
-import { generateOrderRef } from "@/lib/orders/create-draft-order";
+import { generateBookingRef } from "@/lib/bookings/booking-ref";
+import { sendBookingConfirmation } from "@/lib/bookings/messages";
 import { parseBuyerPhone } from "@/lib/storefront/phone";
 
 const MINUTE_MS = 60_000;
@@ -26,6 +27,8 @@ export type ManualBookingInput = {
   buyerPhone: string;
   overrideHours?: boolean;
   notes?: string | null;
+  sendConfirmation?: boolean;
+  buyerLang?: string | null;
 };
 
 function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number) {
@@ -170,7 +173,7 @@ export async function createManualBooking(
     customerOverride: (customerRow?.booking_payment_override as BookingPaymentOverride | null) ?? null,
   });
 
-  let bookingRef = generateOrderRef();
+  let bookingRef = generateBookingRef();
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const { data: created, error: insertError } = await admin
       .from("bookings")
@@ -190,15 +193,26 @@ export async function createManualBooking(
         paid_pence: 0,
         booking_ref: bookingRef,
         notes: input.notes?.trim() || null,
+        buyer_lang: input.buyerLang === "fr" ? "fr" : "en",
       })
       .select("id, booking_ref")
       .single();
     if (!insertError && created) {
+      if (input.sendConfirmation !== false) {
+        try {
+          await sendBookingConfirmation(created.id as string);
+        } catch (caught) {
+          console.error("[booking] manual confirmation send failed", {
+            bookingId: created.id,
+            error: caught instanceof Error ? caught.message : String(caught),
+          });
+        }
+      }
       return { ok: true, bookingId: created.id as string, bookingRef: created.booking_ref as string };
     }
     const message = insertError?.message ?? "";
     if (/booking_ref|duplicate/i.test(message) && !/exclusion|bookings_no_double/i.test(message)) {
-      bookingRef = generateOrderRef();
+      bookingRef = generateBookingRef();
       continue;
     }
     if (/exclusion|bookings_no_double_booking/i.test(message)) {

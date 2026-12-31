@@ -178,6 +178,18 @@ export async function recordTokenFailure(orderRef: string): Promise<void> {
   await countHit(tokenFailureKey(orderRef), limit, windowSeconds);
 }
 
+/** IP limit, then the per-reference failed-token cap. Runs before any booking lookup. */
+export async function limitBookingManage(
+  request: { headers: Headers },
+  bookingRef: string,
+  format: "page" | "api",
+): Promise<Response | null> {
+  const limited = await limitRequest(request, "bookingManage", format);
+  if (limited) return limited;
+  const failures = await tokenFailuresBlocked(bookingRef || "booking");
+  return failures.allowed ? null : tooManyRequests(failures.retryAfter, request.headers, format);
+}
+
 /** IP limit, then the per-reference failed-token cap. Runs before any order lookup. */
 export async function limitTracking(
   request: { headers: Headers },

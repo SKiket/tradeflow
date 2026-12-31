@@ -1,3 +1,4 @@
+import { bookingManagePath } from "@/lib/bookings/manage-token";
 import { loadPublicBookingShop } from "@/lib/bookings/public-shop";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -10,6 +11,9 @@ export type PublicConfirmedBooking = {
   paidPence: number;
   balancePence: number;
   pricePence: number;
+  managePath: string | null;
+  freeCancelHours: number;
+  policyNote: string | null;
 };
 
 /**
@@ -65,5 +69,11 @@ export async function loadConfirmedBooking(input: {
     paidPence,
     balancePence: Math.max(0, pricePence - paidPence),
     pricePence,
+    managePath:
+      confirmed && data.booking_ref
+        ? bookingManagePath(shop.slug, data.booking_ref as string)
+        : null,
+    freeCancelHours: shop.freeCancelHours,
+    policyNote: shop.policyNote,
   };
 }

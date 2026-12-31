@@ -45,6 +45,10 @@ const COPY = {
         n === 1
           ? "1 booking refund needs a transfer reversal"
           : `${n} booking refunds need a transfer reversal`,
+      booking_cancel_refund_failed: (n: number) =>
+        n === 1
+          ? "1 booking cancellation refund failed"
+          : `${n} booking cancellation refunds failed`,
     } satisfies Record<SellerAttentionKind, (n: number) => string>,
     reasons: {
       disputes: (detail: string | null) =>
@@ -63,6 +67,7 @@ const COPY = {
       booking_auto_refund: () => "The slot was taken before payment arrived",
       booking_transfer_reversal_failed: () =>
         "The buyer was refunded, but the seller transfer was not reversed",
+      booking_cancel_refund_failed: () => "Retry the refund from the booking diary",
     } satisfies Record<SellerAttentionKind, (detail: string | null) => string>,
   },
   fr: {
@@ -109,6 +114,10 @@ const COPY = {
         n === 1
           ? "1 remboursement de réservation sans reprise du virement"
           : `${n} remboursements de réservation sans reprise du virement`,
+      booking_cancel_refund_failed: (n: number) =>
+        n === 1
+          ? "1 remboursement d'annulation de réservation a échoué"
+          : `${n} remboursements d'annulation de réservation ont échoué`,
     } satisfies Record<SellerAttentionKind, (n: number) => string>,
     reasons: {
       disputes: (detail: string | null) =>
@@ -130,6 +139,8 @@ const COPY = {
       booking_auto_refund: () => "Le créneau a été pris avant l’arrivée du paiement",
       booking_transfer_reversal_failed: () =>
         "L’acheteur a été remboursé, mais le virement vendeur n’a pas été repris",
+      booking_cancel_refund_failed: () =>
+        "Réessayez le remboursement depuis l’agenda",
     } satisfies Record<SellerAttentionKind, (detail: string | null) => string>,
   },
 } as const;

@@ -12,6 +12,7 @@ import { isValidTimeZone } from "@/lib/bookings/types";
 import { createClient } from "@/lib/supabase/client";
 
 const STEPS = [5, 10, 15, 20, 30, 60];
+const CANCEL_HOURS = [0, 2, 6, 12, 24, 48, 72];
 
 export function BookingSettingsClient({
   lang,
@@ -20,6 +21,8 @@ export function BookingSettingsClient({
   minNoticeMinutes,
   maxAdvanceDays,
   slotStepMinutes,
+  freeCancelHours,
+  policyNote,
 }: {
   lang: "en" | "fr";
   businessId: string;
@@ -27,6 +30,8 @@ export function BookingSettingsClient({
   minNoticeMinutes: number;
   maxAdvanceDays: number;
   slotStepMinutes: number;
+  freeCancelHours: number;
+  policyNote: string;
 }) {
   const copy = bookingsCopy(lang);
   const router = useRouter();
@@ -35,6 +40,8 @@ export function BookingSettingsClient({
   const [days, setDays] = useState(String(maxAdvanceDays));
   const [step, setStep] = useState(String(slotStepMinutes));
   const [tz, setTz] = useState(timezone);
+  const [cancelHours, setCancelHours] = useState(String(freeCancelHours));
+  const [note, setNote] = useState(policyNote);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -60,6 +67,15 @@ export function BookingSettingsClient({
       setError("Enter a valid timezone, e.g. Europe/London.");
       return;
     }
+    const freeHours = Number(cancelHours);
+    if (!CANCEL_HOURS.includes(freeHours)) {
+      setError("Choose a free cancellation window.");
+      return;
+    }
+    if (note.trim().length > 300) {
+      setError("Policy note can be at most 300 characters.");
+      return;
+    }
     const { error: updateError } = await createClient()
       .from("businesses")
       .update({
@@ -67,6 +83,8 @@ export function BookingSettingsClient({
         booking_max_advance_days: advance,
         booking_slot_step_minutes: slot,
         timezone: tz.trim(),
+        booking_free_cancel_hours: freeHours,
+        booking_policy_note: note.trim() || null,
       })
       .eq("id", businessId);
     if (updateError) {
@@ -119,6 +137,32 @@ export function BookingSettingsClient({
       <div className="space-y-1.5">
         <Label htmlFor="timezone">{copy.timezone}</Label>
         <Input id="timezone" className="min-h-11" value={tz} onChange={(e) => setTz(e.target.value)} />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="free-cancel">{copy.freeCancelWindow}</Label>
+        <select
+          id="free-cancel"
+          className="flex min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm"
+          value={cancelHours}
+          onChange={(e) => setCancelHours(e.target.value)}
+        >
+          {CANCEL_HOURS.map((value) => (
+            <option key={value} value={value}>
+              {value === 0 ? copy.freeCancelNone : `${value}h`}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="policy-note">{copy.policyNote}</Label>
+        <textarea
+          id="policy-note"
+          maxLength={300}
+          className="flex min-h-20 w-full rounded-lg border px-3 py-2 text-sm"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        <p className="text-xs text-muted-foreground">{copy.policyNoteHint}</p>
       </div>
       <Button type="submit" className="min-h-11">
         {copy.save}

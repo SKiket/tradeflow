@@ -14,6 +14,8 @@ export default async function BookingSettingsPage() {
       minNoticeMinutes={seller.minNoticeMinutes}
       maxAdvanceDays={seller.maxAdvanceDays}
       slotStepMinutes={seller.slotStepMinutes}
+      freeCancelHours={seller.freeCancelHours}
+      policyNote={seller.policyNote}
     />
   );
 }

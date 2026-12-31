@@ -42,6 +42,7 @@ export async function POST(request: NextRequest) {
     buyerPhone: String(body.buyerPhone ?? ""),
     overrideHours: body.overrideHours === true,
     notes: typeof body.notes === "string" ? body.notes : null,
+    sendConfirmation: body.sendConfirmation !== false,
   });
 
   if (!result.ok) {

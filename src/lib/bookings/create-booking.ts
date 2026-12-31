@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { generateBookingRef } from "@/lib/bookings/booking-ref";
+import { sendBookingConfirmation } from "@/lib/bookings/messages";
 import { createBookingCheckoutSession } from "@/lib/bookings/checkout";
 import { ensureDefaultProvider } from "@/lib/bookings/default-provider";
 import { expireStaleHolds } from "@/lib/bookings/holds";
@@ -318,6 +319,7 @@ export async function createBuyerBooking(
           booking_ref: bookingRef,
           hold_expires_at: holdExpiresAt?.toISOString() ?? null,
           notes: note || null,
+          buyer_lang: input.lang === "fr" ? "fr" : "en",
         })
         .select("id, booking_ref")
         .single();
@@ -348,6 +350,14 @@ export async function createBuyerBooking(
   }
 
   if (free) {
+    try {
+      await sendBookingConfirmation(bookingId);
+    } catch (caught) {
+      console.error("[booking] confirmation send failed", {
+        bookingId,
+        error: caught instanceof Error ? caught.message : String(caught),
+      });
+    }
     return {
       ok: true,
       checkoutUrl: null,
