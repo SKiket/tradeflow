@@ -616,6 +616,18 @@ async function main() {
         en: "Reminder: {{1}} on {{2}} at {{3}}. To view or cancel the booking, use this link: {{4}} See you soon.",
         fr: "Rappel : {{1}} le {{2}} chez {{3}}. Pour consulter ou annuler la réservation, utilisez ce lien : {{4}} À bientôt.",
       },
+      booking_cancelled: {
+        en: "Hello, your {{1}} booking on {{2}} has been cancelled. {{3}}. If you have any questions, please reply to this message and the shop will get back to you. Thank you.",
+        fr: "Bonjour, votre réservation {{1}} le {{2}} a été annulée. {{3}}. Pour toute question, répondez à ce message et le commerce reviendra vers vous. Merci.",
+      },
+      seller_new_booking: {
+        en: "Good news, you have a new booking. Service: {{1}}. When: {{2}}. Customer: {{3}}. Payment: {{4}}. You can see the full details in your Jelillow diary.",
+        fr: "Bonne nouvelle, vous avez une nouvelle réservation. Service : {{1}}. Date : {{2}}. Client : {{3}}. Paiement : {{4}}. Retrouvez tous les détails dans votre agenda Jelillow.",
+      },
+      seller_booking_cancelled: {
+        en: "A booking has been cancelled by the customer. Service: {{1}}. When: {{2}}. Customer: {{3}}. Outcome: {{4}}. The time is free again in your Jelillow diary.",
+        fr: "Une réservation a été annulée par le client. Service : {{1}}. Date : {{2}}. Client : {{3}}. Résultat : {{4}}. Le créneau est de nouveau libre dans votre agenda Jelillow.",
+      },
     };
     const startsOrEndsWithVar = (body: string) =>
       /^\{\{\d+\}\}/.test(body.trim()) || /\{\{\d+\}\}$/.test(body.trim());
