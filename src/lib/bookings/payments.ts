@@ -308,6 +308,9 @@ async function handleLatePaid(
     })
     .eq("id", booking.id);
 
+  const { syncQuoteAfterBookingCancel } = await import("@/lib/quotes/booking-hooks");
+  await syncQuoteAfterBookingCancel(booking.id, supabase);
+
   try {
     await sendBookingCancelledMessages(booking.id, {
       supabase,
@@ -326,6 +329,8 @@ async function handleLatePaid(
 
 async function notifyConfirmed(bookingId: string): Promise<void> {
   try {
+    const { markQuoteBookedFromBooking } = await import("@/lib/quotes/booking-hooks");
+    await markQuoteBookedFromBooking(bookingId);
     await sendBookingConfirmation(bookingId);
   } catch (caught) {
     console.error("[booking-payment] confirmation send failed", {

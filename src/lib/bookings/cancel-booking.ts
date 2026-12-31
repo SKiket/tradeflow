@@ -229,6 +229,9 @@ export async function cancelBooking(input: {
     };
   }
 
+  const { syncQuoteAfterBookingCancel } = await import("@/lib/quotes/booking-hooks");
+  await syncQuoteAfterBookingCancel(booking.id, supabase);
+
   if (refundDue) {
     const stripe = input.stripe ?? getStripe();
     const refunded = await runRefund({

@@ -24,7 +24,8 @@ export type SellerAttentionKind =
   | "knowledge_gaps"
   | "booking_auto_refund"
   | "booking_transfer_reversal_failed"
-  | "booking_cancel_refund_failed";
+  | "booking_cancel_refund_failed"
+  | "quote_declined";
 
 export type SellerAttentionItem = {
   kind: SellerAttentionKind;
@@ -58,6 +59,7 @@ export const SELLER_ATTENTION_ORDER: SellerAttentionKind[] = [
   "booking_transfer_reversal_failed",
   "booking_cancel_refund_failed",
   "booking_auto_refund",
+  "quote_declined",
 ];
 
 const DELIVERY_FAIL_STATUSES = ["failed", "expired", "failed_processing"] as const;
@@ -99,6 +101,7 @@ export async function fetchSellerAttention(
     bookingAutoRefundCount,
     bookingReversalFailedCount,
     bookingCancelRefundFailedCount,
+    quoteDeclinedCount,
   ] = await Promise.all([
     countHead(
       supabase
@@ -214,6 +217,14 @@ export async function fetchSellerAttention(
         .eq("business_id", businessId)
         .eq("refund_status", "failed"),
       "booking_cancel_refund_failed",
+    ),
+    countHead(
+      supabase
+        .from("quotes")
+        .select("id", { count: "exact", head: true })
+        .eq("business_id", businessId)
+        .eq("status", "declined"),
+      "quote_declined",
     ),
   ]);
 
@@ -372,6 +383,15 @@ export async function fetchSellerAttention(
       kind: "booking_auto_refund",
       count: bookingAutoRefundCount,
       href: "/dashboard/bookings",
+      oldestAt: null,
+      detail: null,
+    });
+  }
+  if (quoteDeclinedCount > 0) {
+    items.push({
+      kind: "quote_declined",
+      count: quoteDeclinedCount,
+      href: "/dashboard/quotes?status=declined",
       oldestAt: null,
       detail: null,
     });

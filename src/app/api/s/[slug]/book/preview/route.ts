@@ -11,7 +11,7 @@ export async function POST(
   if (limited) return limited;
 
   const { slug } = await context.params;
-  let body: { serviceId?: unknown; phone?: unknown };
+  let body: { serviceId?: unknown; phone?: unknown; quoteRef?: unknown; quoteToken?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -25,6 +25,8 @@ export async function POST(
     slug,
     serviceId: typeof body.serviceId === "string" ? body.serviceId : "",
     phone: typeof body.phone === "string" ? body.phone : "",
+    quoteRef: typeof body.quoteRef === "string" ? body.quoteRef : "",
+    quoteToken: typeof body.quoteToken === "string" ? body.quoteToken : "",
   });
   if (!result.ok) {
     return NextResponse.json(

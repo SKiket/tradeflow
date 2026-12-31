@@ -24,7 +24,7 @@ function clampDeposit(pricePence: number, depositPence: number): number {
   return Math.min(pricePence, Math.max(1, rounded));
 }
 
-function depositFromSettings(
+export function depositFromSettings(
   pricePence: number,
   depositType: DepositType,
   depositValue: number,

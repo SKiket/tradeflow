@@ -75,13 +75,13 @@ export async function createManualBooking(
   const { data: service, error: serviceError } = await seller
     .from("services")
     .select(
-      "id, business_id, duration_minutes, buffer_minutes, price_pence, payment_mode, deposit_type, deposit_value, active, deleted_at",
+      "id, business_id, duration_minutes, buffer_minutes, price_pence, payment_mode, deposit_type, deposit_value, active, deleted_at, quote_id",
     )
     .eq("id", input.serviceId)
     .eq("business_id", input.businessId)
     .maybeSingle();
   if (serviceError) return { ok: false, error: serviceError.message, status: 500 };
-  if (!service || service.deleted_at || service.active === false) {
+  if (!service || service.deleted_at || service.active === false || service.quote_id) {
     return { ok: false, error: "Choose an active service.", status: 400 };
   }
 

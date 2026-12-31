@@ -17,6 +17,8 @@ export async function GET(
     serviceId: url.searchParams.get("serviceId") ?? "",
     fromDate: url.searchParams.get("from") ?? undefined,
     toDate: url.searchParams.get("to") ?? undefined,
+    quoteRef: url.searchParams.get("quoteRef"),
+    quoteToken: url.searchParams.get("quoteToken"),
   });
   if (!result.ok) {
     return NextResponse.json(

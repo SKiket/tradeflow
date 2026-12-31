@@ -29,6 +29,7 @@ const NAV: NavItem[] = [
   { href: "/dashboard/inbox", label: "Inbox", icon: Inbox, live: true },
   { href: "/dashboard/orders", label: "Orders", icon: ClipboardList, live: true },
   { href: "/dashboard/bookings", label: "Bookings", icon: CalendarDays, live: true },
+  { href: "/dashboard/quotes", label: "Quotes", icon: ClipboardList, live: true },
   { href: "/dashboard/returns", label: "Returns", icon: RotateCcw, live: true },
   { href: "/dashboard/disputes", label: "Disputes", icon: Scale, live: true },
   { href: "/dashboard/customers", label: "Customers", icon: Users, live: true },
@@ -49,6 +50,7 @@ export function DashboardNav({
   shareLabel,
   stockLabel,
   bookingsLabel,
+  quotesLabel,
   showBookings,
 }: {
   orientation: "side" | "top";
@@ -57,6 +59,7 @@ export function DashboardNav({
   /** Optional seller-language override for Stock. */
   stockLabel?: string;
   bookingsLabel?: string;
+  quotesLabel?: string;
   showBookings?: boolean;
 }) {
   const pathname = usePathname();
@@ -69,7 +72,7 @@ export function DashboardNav({
       )}
       aria-label="Dashboard"
     >
-      {NAV.filter((item) => item.href !== "/dashboard/bookings" || showBookings).map((item) => {
+      {NAV.filter((item) => (item.href !== "/dashboard/bookings" && item.href !== "/dashboard/quotes") || showBookings).map((item) => {
         const Icon = item.icon;
         const active = item.live && pathname.startsWith(item.href);
 
@@ -94,7 +97,9 @@ export function DashboardNav({
                 ? stockLabel
                 : item.href === "/dashboard/bookings" && bookingsLabel
                   ? bookingsLabel
-                  : item.label}
+                  : item.href === "/dashboard/quotes" && quotesLabel
+                    ? quotesLabel
+                    : item.label}
             {!item.live && (
               <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                 Soon

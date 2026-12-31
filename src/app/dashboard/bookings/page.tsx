@@ -32,7 +32,7 @@ export default async function BookingsDiaryPage({
   const [services, hours, timeOff, bookings, customers, autoRefunds, reversalFails, refundFails] = await Promise.all([
     seller.supabase
       .from("services")
-      .select("id, name, duration_minutes, buffer_minutes, price_pence, active, deleted_at")
+      .select("id, name, duration_minutes, buffer_minutes, price_pence, active, deleted_at, quote_id")
       .eq("business_id", seller.businessId)
       .is("deleted_at", null)
       .eq("active", true)
@@ -82,9 +82,9 @@ export default async function BookingsDiaryPage({
       .eq("refund_status", "failed"),
   ]);
 
-  const serviceMap = new Map(
-    ((services.data ?? []) as DiaryService[]).map((row) => [row.id, row.name]),
-  );
+  const allServices = (services.data ?? []) as (DiaryService & { quote_id?: string | null })[];
+  const serviceMap = new Map(allServices.map((row) => [row.id, row.name]));
+  const publicServices = allServices.filter((row) => !row.quote_id);
 
   return (
     <DiaryClient
@@ -94,7 +94,7 @@ export default async function BookingsDiaryPage({
       date={date}
       today={today}
       week={weekDates(monday)}
-      services={(services.data ?? []) as DiaryService[]}
+      services={publicServices}
       hours={(hours.data ?? []) as { weekday: number; opens: string; closes: string }[]}
       timeOff={
         (timeOff.data ?? []) as {

@@ -11,7 +11,10 @@ import {
   loadAvailabilityInput,
 } from "@/lib/bookings/load-availability";
 import { amountDueNowPence } from "@/lib/bookings/payment-due";
-import { loadPublicBookingShop } from "@/lib/bookings/public-shop";
+import {
+  loadPublicBookingShop,
+  loadQuoteBookingShop,
+} from "@/lib/bookings/public-shop";
 import { shopYmd } from "@/lib/bookings/seller-time";
 import type { BookingPaymentOverride, DaySlots, DepositType, PaymentMode } from "@/lib/bookings/types";
 import { findOrCreateCustomer } from "@/lib/channels/normaliser";
@@ -19,6 +22,11 @@ import {
   applicationFeeForCheckout,
   getActivePricing,
 } from "@/lib/pricing/config";
+import { quoteAmountDueNowPence, type QuoteDepositType } from "@/lib/quotes/amount-due";
+import { requireQuoteAccess } from "@/lib/quotes/access";
+import { markQuoteBookedFromBooking } from "@/lib/quotes/booking-hooks";
+import { quoteAccessPath } from "@/lib/quotes/quote-token";
+import { publicAppOrigin } from "@/lib/storefront/url";
 import { parseBuyerPhone } from "@/lib/storefront/phone";
 import { getOpenCheckoutUrl } from "@/lib/stripe/checkout";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -41,6 +49,8 @@ export type CreateBuyerBookingInput = {
   note?: string | null;
   lang?: string | null;
   now?: Date;
+  quoteRef?: string | null;
+  quoteToken?: string | null;
 };
 
 export type CreateBuyerBookingResult =
@@ -83,12 +93,65 @@ async function lookupOverride(
   return value === "full" || value === "deposit" ? value : null;
 }
 
+async function resolveQuoteBooking(input: {
+  slug: string;
+  quoteRef?: string | null;
+  quoteToken?: string | null;
+  serviceId?: string | null;
+}): Promise<
+  | {
+      ok: true;
+      quoteId: string;
+      serviceId: string;
+      totalPence: number;
+      depositType: QuoteDepositType;
+      depositValue: number;
+      buyerLang: "en" | "fr";
+    }
+  | { ok: false; status: number; error: string }
+  | null
+> {
+  const quoteRef = input.quoteRef?.trim() ?? "";
+  const quoteToken = input.quoteToken?.trim() ?? "";
+  if (!quoteRef && !quoteToken) return null;
+  const access = await requireQuoteAccess({
+    slug: input.slug,
+    quoteRef,
+    token: quoteToken,
+  });
+  if (!access.ok) return access;
+  if (access.quote.status !== "sent") {
+    return { ok: false, status: 409, error: "This quote cannot be booked." };
+  }
+  if (!access.quote.service_id) {
+    return { ok: false, status: 409, error: "Accept the quote before choosing a time." };
+  }
+  if (input.serviceId && input.serviceId !== access.quote.service_id) {
+    return { ok: false, status: 403, error: "This quote cannot book that service." };
+  }
+  return {
+    ok: true,
+    quoteId: access.quote.id,
+    serviceId: access.quote.service_id,
+    totalPence: Number(access.quote.total_pence),
+    depositType: access.quote.deposit_type as QuoteDepositType,
+    depositValue: Number(access.quote.deposit_value),
+    buyerLang: access.quote.buyer_lang === "fr" ? "fr" : "en",
+  };
+}
+
 export async function previewBookingAmount(input: {
   slug: string;
   serviceId: string;
   phone: string;
+  quoteRef?: string | null;
+  quoteToken?: string | null;
 }): Promise<PreviewAmountResult> {
-  const shop = await loadPublicBookingShop(input.slug);
+  const quote = await resolveQuoteBooking(input);
+  if (quote && !quote.ok) return quote;
+  const shop = quote
+    ? await loadQuoteBookingShop(input.slug)
+    : await loadPublicBookingShop(input.slug);
   if (!shop) return { ok: false, status: 404, error: "Shop not found." };
   if (!shop.available) {
     return { ok: false, status: 409, error: "Booking is not available right now." };
@@ -97,26 +160,34 @@ export async function previewBookingAmount(input: {
   if (!parsed.ok) return { ok: false, status: 400, error: parsed.error };
 
   const admin = createAdminClient();
+  const serviceId = quote?.ok ? quote.serviceId : input.serviceId;
   const { data: service } = await admin
     .from("services")
-    .select("id, price_pence, payment_mode, deposit_type, deposit_value, active, deleted_at")
-    .eq("id", input.serviceId)
+    .select("id, price_pence, payment_mode, deposit_type, deposit_value, active, deleted_at, quote_id")
+    .eq("id", serviceId)
     .eq("business_id", shop.businessId)
     .maybeSingle();
   if (!service || service.deleted_at || service.active === false) {
     return { ok: false, status: 400, error: "Choose a service that is still available." };
   }
+  if (!quote && service.quote_id) {
+    return { ok: false, status: 400, error: "Choose a service that is still available." };
+  }
 
-  const override = await lookupOverride(admin, shop.businessId, parsed.e164);
-  // Integer pence. Deposit uses round-half-up in amountDueNowPence.
-  const pricePence = Number(service.price_pence);
-  const dueNowPence = amountDueNowPence({
-    pricePence,
-    paymentMode: service.payment_mode as PaymentMode,
-    depositType: service.deposit_type as DepositType,
-    depositValue: Number(service.deposit_value),
-    customerOverride: override,
-  });
+  const pricePence = quote?.ok ? quote.totalPence : Number(service.price_pence);
+  const dueNowPence = quote?.ok
+    ? quoteAmountDueNowPence({
+        totalPence: quote.totalPence,
+        depositType: quote.depositType,
+        depositValue: quote.depositValue,
+      })
+    : amountDueNowPence({
+        pricePence,
+        paymentMode: service.payment_mode as PaymentMode,
+        depositType: service.deposit_type as DepositType,
+        depositValue: Number(service.deposit_value),
+        customerOverride: await lookupOverride(admin, shop.businessId, parsed.e164),
+      });
   return {
     ok: true,
     pricePence,
@@ -156,7 +227,16 @@ export async function createBuyerBooking(
   input: CreateBuyerBookingInput,
 ): Promise<CreateBuyerBookingResult> {
   const now = input.now ?? new Date();
-  const shop = await loadPublicBookingShop(input.slug);
+  const quote = await resolveQuoteBooking({
+    slug: input.slug,
+    quoteRef: input.quoteRef,
+    quoteToken: input.quoteToken,
+    serviceId: input.serviceId,
+  });
+  if (quote && !quote.ok) return quote;
+  const shop = quote
+    ? await loadQuoteBookingShop(input.slug)
+    : await loadPublicBookingShop(input.slug);
   if (!shop) return { ok: false, status: 404, error: "Shop not found." };
   if (!shop.available) {
     return { ok: false, status: 409, error: "Booking is not available right now." };
@@ -181,16 +261,49 @@ export async function createBuyerBooking(
   const startsAt = start.toISOString();
 
   const admin = createAdminClient();
+  const serviceId = quote?.ok ? quote.serviceId : input.serviceId;
   const { data: service } = await admin
     .from("services")
     .select(
-      "id, name, duration_minutes, buffer_minutes, price_pence, payment_mode, deposit_type, deposit_value, active, deleted_at",
+      "id, name, duration_minutes, buffer_minutes, price_pence, payment_mode, deposit_type, deposit_value, active, deleted_at, quote_id",
     )
-    .eq("id", input.serviceId)
+    .eq("id", serviceId)
     .eq("business_id", shop.businessId)
     .maybeSingle();
   if (!service || service.deleted_at || service.active === false) {
     return { ok: false, status: 400, error: "Choose a service that is still available." };
+  }
+  if (!quote && service.quote_id) {
+    return { ok: false, status: 400, error: "Choose a service that is still available." };
+  }
+
+  if (quote?.ok) {
+    const { data: openQuoteBooking } = await admin
+      .from("bookings")
+      .select("id, booking_ref, stripe_checkout_session_id, status, deposit_pence_snapshot, price_pence_snapshot")
+      .eq("quote_id", quote.quoteId)
+      .in("status", ["pending_payment", "confirmed"])
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (openQuoteBooking?.status === "confirmed") {
+      return { ok: false, status: 409, error: "This quote is already booked." };
+    }
+    if (openQuoteBooking?.stripe_checkout_session_id) {
+      const url = await getOpenCheckoutUrl(openQuoteBooking.stripe_checkout_session_id as string);
+      if (url) {
+        const due = Number(openQuoteBooking.deposit_pence_snapshot);
+        const price = Number(openQuoteBooking.price_pence_snapshot);
+        return {
+          ok: true,
+          checkoutUrl: url,
+          confirmed: false,
+          bookingRef: openQuoteBooking.booking_ref as string,
+          dueNowPence: due,
+          balancePence: Math.max(0, price - due),
+        };
+      }
+    }
   }
 
   const provider = await ensureDefaultProvider(admin, shop.businessId);
@@ -280,17 +393,31 @@ export async function createBuyerBooking(
     return { ok: false, status: 500, error: "Could not save your details. Please try again." };
   }
 
-  const override = await lookupOverride(admin, shop.businessId, parsed.e164);
-  const pricePence = Number(service.price_pence);
-  const paymentMode = service.payment_mode as PaymentMode;
+  const override = quote?.ok
+    ? null
+    : await lookupOverride(admin, shop.businessId, parsed.e164);
+  const pricePence = quote?.ok ? quote.totalPence : Number(service.price_pence);
+  const paymentMode = (
+    quote?.ok
+      ? quote.depositType === "none"
+        ? "full"
+        : "deposit"
+      : service.payment_mode
+  ) as PaymentMode;
   // Integer pence. amountDueNowPence rounds deposits half-up.
-  const dueNowPence = amountDueNowPence({
-    pricePence,
-    paymentMode,
-    depositType: service.deposit_type as DepositType,
-    depositValue: Number(service.deposit_value),
-    customerOverride: override,
-  });
+  const dueNowPence = quote?.ok
+    ? quoteAmountDueNowPence({
+        totalPence: quote.totalPence,
+        depositType: quote.depositType,
+        depositValue: quote.depositValue,
+      })
+    : amountDueNowPence({
+        pricePence,
+        paymentMode,
+        depositType: service.deposit_type as DepositType,
+        depositValue: Number(service.deposit_value),
+        customerOverride: override,
+      });
   const balancePence = Math.max(0, pricePence - dueNowPence);
   const free = dueNowPence <= 0;
   const holdExpiresAt = free ? null : holdExpiry(now);
@@ -319,7 +446,8 @@ export async function createBuyerBooking(
           booking_ref: bookingRef,
           hold_expires_at: holdExpiresAt?.toISOString() ?? null,
           notes: note || null,
-          buyer_lang: input.lang === "fr" ? "fr" : "en",
+          buyer_lang: quote?.ok ? quote.buyerLang : input.lang === "fr" ? "fr" : "en",
+          quote_id: quote?.ok ? quote.quoteId : null,
         })
         .select("id, booking_ref")
         .single();
@@ -349,8 +477,43 @@ export async function createBuyerBooking(
     return { ok: false, status: 500, error: "Could not create a booking reference." };
   }
 
+  if (quote?.ok) {
+    const { data: openRows } = await admin
+      .from("bookings")
+      .select("id, booking_ref, stripe_checkout_session_id, created_at, status")
+      .eq("quote_id", quote.quoteId)
+      .in("status", ["pending_payment", "confirmed"])
+      .order("created_at", { ascending: true });
+    const winner = (openRows ?? [])[0];
+    if (winner && winner.id !== bookingId) {
+      await admin
+        .from("bookings")
+        .update({ status: "expired", hold_expires_at: null })
+        .eq("id", bookingId)
+        .eq("status", "pending_payment");
+      if (winner.status === "confirmed") {
+        return { ok: false, status: 409, error: "This quote is already booked." };
+      }
+      if (winner.stripe_checkout_session_id) {
+        const url = await getOpenCheckoutUrl(winner.stripe_checkout_session_id as string);
+        if (url) {
+          return {
+            ok: true,
+            checkoutUrl: url,
+            confirmed: false,
+            bookingRef: winner.booking_ref as string,
+            dueNowPence,
+            balancePence,
+          };
+        }
+      }
+      return { ok: false, status: 409, error: "This quote already has a booking in progress." };
+    }
+  }
+
   if (free) {
     try {
+      await markQuoteBookedFromBooking(bookingId, admin);
       await sendBookingConfirmation(bookingId);
     } catch (caught) {
       console.error("[booking] confirmation send failed", {
@@ -398,7 +561,10 @@ export async function createBuyerBooking(
     amountPence: dueNowPence,
     sellerTransferPence,
     expiresAtUnix: Math.floor(holdExpiresAt.getTime() / 1000),
-    lang: input.lang,
+    lang: quote?.ok ? quote.buyerLang : input.lang,
+    cancelUrl: quote?.ok
+      ? `${publicAppOrigin()}${quoteAccessPath(shop.slug, input.quoteRef ?? "")}`
+      : null,
   });
 
   await admin

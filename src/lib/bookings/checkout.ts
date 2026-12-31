@@ -28,6 +28,7 @@ export async function createBookingCheckoutSession(params: {
   sellerTransferPence: number;
   expiresAtUnix: number;
   lang?: string | null;
+  cancelUrl?: string | null;
 }): Promise<Stripe.Checkout.Session> {
   const base = getAppBaseUrl();
   const stripe = getStripe();
@@ -64,7 +65,8 @@ export async function createBookingCheckoutSession(params: {
       booking_ref: params.bookingRef,
     },
     success_url: `${base}/s/${params.slug}/book/confirmed?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${base}/s/${params.slug}/book?cancelled=1`,
+    cancel_url:
+      params.cancelUrl?.trim() || `${base}/s/${params.slug}/book?cancelled=1`,
     expires_at: params.expiresAtUnix,
   });
 }

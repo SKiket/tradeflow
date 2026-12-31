@@ -49,6 +49,8 @@ const COPY = {
         n === 1
           ? "1 booking cancellation refund failed"
           : `${n} booking cancellation refunds failed`,
+      quote_declined: (n: number) =>
+        n === 1 ? "1 quote declined" : `${n} quotes declined`,
     } satisfies Record<SellerAttentionKind, (n: number) => string>,
     reasons: {
       disputes: (detail: string | null) =>
@@ -68,6 +70,7 @@ const COPY = {
       booking_transfer_reversal_failed: () =>
         "The buyer was refunded, but the seller transfer was not reversed",
       booking_cancel_refund_failed: () => "Retry the refund from the booking diary",
+      quote_declined: () => "Open Quotes to see the declined job",
     } satisfies Record<SellerAttentionKind, (detail: string | null) => string>,
   },
   fr: {
@@ -118,6 +121,8 @@ const COPY = {
         n === 1
           ? "1 remboursement d'annulation de réservation a échoué"
           : `${n} remboursements d'annulation de réservation ont échoué`,
+      quote_declined: (n: number) =>
+        n === 1 ? "1 devis refusé" : `${n} devis refusés`,
     } satisfies Record<SellerAttentionKind, (n: number) => string>,
     reasons: {
       disputes: (detail: string | null) =>
@@ -141,6 +146,7 @@ const COPY = {
         "L’acheteur a été remboursé, mais le virement vendeur n’a pas été repris",
       booking_cancel_refund_failed: () =>
         "Réessayez le remboursement depuis l’agenda",
+      quote_declined: () => "Ouvrez Devis pour voir le travail refusé",
     } satisfies Record<SellerAttentionKind, (detail: string | null) => string>,
   },
 } as const;

@@ -14,6 +14,7 @@ export default async function BookingServicesPage() {
       "id, name, description, duration_minutes, buffer_minutes, price_pence, payment_mode, deposit_type, deposit_value, active, deleted_at, sort_order",
     )
     .eq("business_id", businessId)
+    .is("quote_id", null)
     .order("active", { ascending: false })
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true });

@@ -190,6 +190,18 @@ export async function limitBookingManage(
   return failures.allowed ? null : tooManyRequests(failures.retryAfter, request.headers, format);
 }
 
+/** IP limit, then the per-reference failed-token cap. Runs before any quote lookup. */
+export async function limitQuoteAccess(
+  request: { headers: Headers },
+  quoteRef: string,
+  format: "page" | "api",
+): Promise<Response | null> {
+  const limited = await limitRequest(request, "bookingManage", format);
+  if (limited) return limited;
+  const failures = await tokenFailuresBlocked(quoteRef || "quote");
+  return failures.allowed ? null : tooManyRequests(failures.retryAfter, request.headers, format);
+}
+
 /** IP limit, then the per-reference failed-token cap. Runs before any order lookup. */
 export async function limitTracking(
   request: { headers: Headers },

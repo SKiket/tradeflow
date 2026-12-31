@@ -1,3 +1,5 @@
+import { formatGbpPence } from "@/lib/money/gbp";
+
 export function cancellationPolicyLine(
   freeCancelHours: number,
   lang: "en" | "fr" = "en",
@@ -43,8 +45,5 @@ export function buyerCancelWarning(input: {
 }
 
 function formatGbp(pence: number, lang: "en" | "fr"): string {
-  return new Intl.NumberFormat(lang === "fr" ? "fr-GB" : "en-GB", {
-    style: "currency",
-    currency: "GBP",
-  }).format(Math.max(0, pence) / 100);
+  return formatGbpPence(pence, lang);
 }

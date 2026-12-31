@@ -32,7 +32,7 @@ export async function loadConfirmedBooking(input: {
   let query = admin
     .from("bookings")
     .select(
-      "status, starts_at, booking_ref, paid_pence, price_pence_snapshot, deposit_pence_snapshot, service_id, stripe_checkout_session_id",
+      "id, status, starts_at, booking_ref, paid_pence, price_pence_snapshot, deposit_pence_snapshot, service_id, stripe_checkout_session_id, quote_id",
     )
     .eq("business_id", shop.businessId);
 
@@ -59,6 +59,10 @@ export async function loadConfirmedBooking(input: {
   const pricePence = Number(data.price_pence_snapshot ?? 0);
   const paidPence = Number(data.paid_pence ?? 0);
   const confirmed = data.status === "confirmed" || data.status === "completed";
+  if (confirmed && data.quote_id && data.id) {
+    const { markQuoteBookedFromBooking } = await import("@/lib/quotes/booking-hooks");
+    await markQuoteBookedFromBooking(data.id as string, admin);
+  }
 
   return {
     status: confirmed ? "confirmed" : data.status === "pending_payment" ? "processing" : "unavailable",

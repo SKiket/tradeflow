@@ -252,7 +252,8 @@ export const fetchPublicStorefront = cache(
       .select("id", { count: "exact", head: true })
       .eq("business_id", business.id)
       .eq("active", true)
-      .is("deleted_at", null);
+      .is("deleted_at", null)
+      .is("quote_id", null);
     const bookingsOffered =
       isBookingsEnabled(business.feature_flags) && (serviceCount ?? 0) > 0;
     const takingOrders = canAcceptOrders({

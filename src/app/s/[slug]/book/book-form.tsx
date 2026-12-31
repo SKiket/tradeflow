@@ -6,6 +6,7 @@ import { buyerBookingCopy } from "@/lib/bookings/buyer-copy";
 import { cancellationPolicyLine } from "@/lib/bookings/policy-copy";
 import type { PublicBookingService } from "@/lib/bookings/public-shop";
 import type { DaySlots } from "@/lib/bookings/types";
+import { formatGbpPence } from "@/lib/money/gbp";
 import { formatPence } from "@/lib/orders/display";
 import { formatShopDateTime, formatShopTime } from "@/lib/bookings/seller-time";
 
@@ -16,6 +17,10 @@ export function BookForm({
   services,
   freeCancelHours,
   policyNote,
+  quoteRef,
+  quoteToken,
+  initialName,
+  initialPhone,
 }: {
   slug: string;
   lang: "en" | "fr";
@@ -23,14 +28,23 @@ export function BookForm({
   services: PublicBookingService[];
   freeCancelHours: number;
   policyNote: string | null;
+  quoteRef?: string;
+  quoteToken?: string;
+  initialName?: string;
+  initialPhone?: string;
 }) {
   const copy = buyerBookingCopy(lang);
   const [serviceId, setServiceId] = useState(services[0]?.id ?? "");
   const [days, setDays] = useState<DaySlots[]>([]);
   const [date, setDate] = useState("");
   const [startsAt, setStartsAt] = useState("");
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [name, setName] = useState(initialName ?? "");
+  const [phone, setPhone] = useState(initialPhone ?? "");
+  const money = (pence: number) => (quoteRef ? formatGbpPence(pence, lang) : formatPence(pence));
+  const quoteQuery =
+    quoteRef && quoteToken
+      ? `&quoteRef=${encodeURIComponent(quoteRef)}&quoteToken=${encodeURIComponent(quoteToken)}`
+      : "";
   const [note, setNote] = useState("");
   const [dueNowPence, setDueNowPence] = useState<number | null>(null);
   const [balancePence, setBalancePence] = useState(0);
@@ -51,7 +65,7 @@ export function BookForm({
     let cancelled = false;
     setLoadingSlots(true);
     setError(null);
-    fetch(`/api/s/${encodeURIComponent(slug)}/book/slots?serviceId=${encodeURIComponent(serviceId)}`)
+    fetch(`/api/s/${encodeURIComponent(slug)}/book/slots?serviceId=${encodeURIComponent(quoteRef ? "" : serviceId)}${quoteQuery}`)
       .then(async (response) => {
         const body = (await response.json()) as {
           ok?: boolean;
@@ -100,7 +114,12 @@ export function BookForm({
       void fetch(`/api/s/${encodeURIComponent(slug)}/book/preview`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ serviceId, phone }),
+        body: JSON.stringify({
+          serviceId: quoteRef ? "" : serviceId,
+          phone,
+          quoteRef,
+          quoteToken,
+        }),
       })
         .then(async (response) => {
           const body = (await response.json()) as {
@@ -136,12 +155,14 @@ export function BookForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          serviceId,
+          serviceId: quoteRef ? "" : serviceId,
           startsAt,
           name,
           phone,
           note,
           lang,
+          quoteRef,
+          quoteToken,
         }),
       });
       const body = (await response.json()) as {
@@ -178,6 +199,7 @@ export function BookForm({
 
   return (
     <form className="space-y-6" onSubmit={(event) => void onSubmit(event)}>
+      {quoteRef ? null : (
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">{copy.pickService}</legend>
         {services.map((row) => (
@@ -207,6 +229,7 @@ export function BookForm({
           </label>
         ))}
       </fieldset>
+      )}
 
       <div className="space-y-2">
         <p className="text-sm font-medium">{copy.pickDate}</p>
@@ -306,13 +329,13 @@ export function BookForm({
           <p className="font-sans text-sm tabular-nums">
             {formatShopDateTime(startsAt, timezone, lang)}
           </p>
-          <p className="font-sans tabular-nums">{formatPence(pricePence)}</p>
+          <p className="font-sans tabular-nums">{money(pricePence)}</p>
           <p className="font-sans tabular-nums">
-            {copy.dueNow} {formatPence(due)}
+            {copy.dueNow} {money(due)}
           </p>
           {balancePence > 0 ? (
             <p className="font-sans text-sm tabular-nums">
-              {copy.balanceAtAppointment(formatPence(balancePence))}
+              {copy.balanceAtAppointment(money(balancePence))}
             </p>
           ) : null}
           <p className="text-sm text-[var(--tf-text-secondary)]">
@@ -339,7 +362,7 @@ export function BookForm({
           ? copy.working
           : due <= 0
             ? copy.confirmBooking
-            : copy.payToConfirm(formatPence(due))}
+            : copy.payToConfirm(money(due))}
       </button>
     </form>
   );

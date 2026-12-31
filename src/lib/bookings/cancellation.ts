@@ -1,3 +1,5 @@
+import { formatGbpPence } from "@/lib/money/gbp";
+
 export type CancelledBy = "buyer" | "seller" | "system";
 
 export type RefundDecisionInput = {
@@ -64,9 +66,6 @@ export function refundDecision(input: RefundDecisionInput): RefundDecision {
 
 export function refundLine(refundPence: number, lang: "en" | "fr" = "en"): string {
   if (refundPence <= 0) return lang === "fr" ? "Aucun remboursement dû" : "No refund due";
-  const amount = new Intl.NumberFormat(lang === "fr" ? "fr-GB" : "en-GB", {
-    style: "currency",
-    currency: "GBP",
-  }).format(refundPence / 100);
+  const amount = formatGbpPence(refundPence, lang);
   return lang === "fr" ? `Remboursement : ${amount}` : `Refund: ${amount}`;
 }

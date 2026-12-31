@@ -6,6 +6,7 @@ import { countPendingReplays } from "@/lib/channels/pending-replay";
 import { shareCopy } from "@/lib/dashboard/share-copy";
 import { stockReportCopy } from "@/lib/inventory/stock-report-copy";
 import { bookingsCopy } from "@/lib/bookings/copy";
+import { quotesCopy } from "@/lib/quotes/copy";
 import { isBookingsEnabled } from "@/lib/bookings/feature-flag";
 import { fetchSetupProgress } from "@/lib/dashboard/setup-progress";
 import {
@@ -34,6 +35,7 @@ export default async function DashboardLayout({
   const shareNavLabel = shareCopy(sellerLang).navLabel;
   const stockNavLabel = stockReportCopy(sellerLang).navLabel;
   const bookingsNavLabel = bookingsCopy(sellerLang).navLabel;
+  const quotesNavLabel = quotesCopy(sellerLang).navLabel;
   const { data: flagRow } = await supabase
     .from("businesses")
     .select("feature_flags")
@@ -92,6 +94,7 @@ export default async function DashboardLayout({
             shareLabel={shareNavLabel}
             stockLabel={stockNavLabel}
             bookingsLabel={bookingsNavLabel}
+            quotesLabel={quotesNavLabel}
             showBookings={showBookings}
           />
         </div>
@@ -121,6 +124,7 @@ export default async function DashboardLayout({
             shareLabel={shareNavLabel}
             stockLabel={stockNavLabel}
             bookingsLabel={bookingsNavLabel}
+            quotesLabel={quotesNavLabel}
             showBookings={showBookings}
           />
         </div>

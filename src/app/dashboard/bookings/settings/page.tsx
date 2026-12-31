@@ -16,6 +16,7 @@ export default async function BookingSettingsPage() {
       slotStepMinutes={seller.slotStepMinutes}
       freeCancelHours={seller.freeCancelHours}
       policyNote={seller.policyNote}
+      quoteValidDays={seller.quoteValidDays}
     />
   );
 }

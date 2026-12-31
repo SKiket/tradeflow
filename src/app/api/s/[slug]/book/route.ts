@@ -22,6 +22,8 @@ export async function POST(
     phone?: unknown;
     note?: unknown;
     lang?: unknown;
+    quoteRef?: unknown;
+    quoteToken?: unknown;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -45,6 +47,8 @@ export async function POST(
     phone: typeof body.phone === "string" ? body.phone : "",
     note: typeof body.note === "string" ? body.note : "",
     lang,
+    quoteRef: typeof body.quoteRef === "string" ? body.quoteRef : "",
+    quoteToken: typeof body.quoteToken === "string" ? body.quoteToken : "",
   });
 
   if (!result.ok) {

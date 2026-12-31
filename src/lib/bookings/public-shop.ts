@@ -43,6 +43,22 @@ export async function loadPublicBookingShop(
   slug: string,
   supabase: SupabaseClient = createAdminClient(),
 ): Promise<PublicBookingShop | null> {
+  return loadPublicBookingShopInternal(slug, supabase, false);
+}
+
+/** Quote booking can run even when the shop has no public services. */
+export async function loadQuoteBookingShop(
+  slug: string,
+  supabase: SupabaseClient = createAdminClient(),
+): Promise<PublicBookingShop | null> {
+  return loadPublicBookingShopInternal(slug, supabase, true);
+}
+
+async function loadPublicBookingShopInternal(
+  slug: string,
+  supabase: SupabaseClient,
+  quoteFlow: boolean,
+): Promise<PublicBookingShop | null> {
   const trimmed = slug.trim();
   if (!SLUG_RE.test(trimmed)) return null;
 
@@ -64,6 +80,7 @@ export async function loadPublicBookingShop(
     .eq("business_id", business.id)
     .eq("active", true)
     .is("deleted_at", null)
+    .is("quote_id", null)
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true });
 
@@ -84,7 +101,9 @@ export async function loadPublicBookingShop(
   });
 
   const flagged = isBookingsEnabled(business.feature_flags);
-  const offered = flagged && publicServices.length > 0 && !business.closed_at;
+  const offered = quoteFlow
+    ? flagged && !business.closed_at
+    : flagged && publicServices.length > 0 && !business.closed_at;
   const canPay = canTakeCardPayments({
     stripe_connected_account_id:
       (business.stripe_connected_account_id as string | null) ?? null,

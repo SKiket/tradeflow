@@ -44,7 +44,8 @@ export type TemplateKey =
   | "booking_reminder"
   | "booking_cancelled"
   | "seller_new_booking"
-  | "seller_booking_cancelled";
+  | "seller_booking_cancelled"
+  | "quote_sent";
 
 export interface TemplateVariableDef {
   /** Logical name used by callers (mapped to {{n}} by position). */
@@ -562,6 +563,24 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "A booking has been cancelled by the customer. Service: {{1}}. When: {{2}}. Customer: {{3}}. Outcome: {{4}}. The time is free again in your Jelillow diary.",
       fr: "Une réservation a été annulée par le client. Service : {{1}}. Date : {{2}}. Client : {{3}}. Résultat : {{4}}. Le créneau est de nouveau libre dans votre agenda Jelillow.",
+    },
+  },
+  {
+    key: "quote_sent",
+    category: "utility",
+    variables: [
+      { name: "shopName", sample: "Ada's Salon" },
+      { name: "title", sample: "Kitchen tap replacement" },
+      { name: "total", sample: "£120.00" },
+      {
+        name: "link",
+        sample:
+          "https://jelillow.com/s/adas-salon/quote?ref=QT-ABCDEF12&t=0123456789abcdef",
+      },
+    ],
+    bodies: {
+      en: "Hello, {{1}} has sent you a quote for {{2}}. The total is {{3}}. You can view the details, accept the quote and choose a time using this link: {{4}} Thank you.",
+      fr: "Bonjour, {{1}} vous a envoyé un devis pour {{2}}. Le total est de {{3}}. Vous pouvez consulter les détails, accepter le devis et choisir un horaire avec ce lien : {{4}} Merci.",
     },
   },
 ] as const;

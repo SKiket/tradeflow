@@ -2,7 +2,8 @@ import { availableSlots } from "@/lib/bookings/availability";
 import { ensureDefaultProvider } from "@/lib/bookings/default-provider";
 import { expireStaleHolds } from "@/lib/bookings/holds";
 import { loadAvailabilityInput } from "@/lib/bookings/load-availability";
-import { loadPublicBookingShop } from "@/lib/bookings/public-shop";
+import { loadPublicBookingShop, loadQuoteBookingShop } from "@/lib/bookings/public-shop";
+import { requireQuoteAccess } from "@/lib/quotes/access";
 import { shopYmd } from "@/lib/bookings/seller-time";
 import type { DaySlots } from "@/lib/bookings/types";
 import { addCalendarDays } from "@/lib/orders/delivery-estimate";
@@ -14,11 +15,34 @@ export async function listPublicSlots(input: {
   fromDate?: string;
   toDate?: string;
   now?: Date;
+  quoteRef?: string | null;
+  quoteToken?: string | null;
 }): Promise<
   | { ok: true; timezone: string; days: DaySlots[] }
   | { ok: false; status: number; error: string }
 > {
-  const shop = await loadPublicBookingShop(input.slug);
+  const quoteRef = input.quoteRef?.trim() ?? "";
+  const quoteToken = input.quoteToken?.trim() ?? "";
+  let serviceId = input.serviceId;
+  let shop;
+  if (quoteRef || quoteToken) {
+    const access = await requireQuoteAccess({
+      slug: input.slug,
+      quoteRef,
+      token: quoteToken,
+    });
+    if (!access.ok) return access;
+    if (access.quote.status !== "sent" || !access.quote.service_id) {
+      return { ok: false, status: 409, error: "Accept the quote before choosing a time." };
+    }
+    if (input.serviceId && input.serviceId !== access.quote.service_id) {
+      return { ok: false, status: 403, error: "This quote cannot book that service." };
+    }
+    serviceId = access.quote.service_id;
+    shop = await loadQuoteBookingShop(input.slug);
+  } else {
+    shop = await loadPublicBookingShop(input.slug);
+  }
   if (!shop) return { ok: false, status: 404, error: "Shop not found." };
   if (!shop.available) {
     return { ok: false, status: 409, error: "Booking is not available right now." };
@@ -27,11 +51,14 @@ export async function listPublicSlots(input: {
   const admin = createAdminClient();
   const { data: service } = await admin
     .from("services")
-    .select("id, duration_minutes, buffer_minutes, active, deleted_at")
-    .eq("id", input.serviceId)
+    .select("id, duration_minutes, buffer_minutes, active, deleted_at, quote_id")
+    .eq("id", serviceId)
     .eq("business_id", shop.businessId)
     .maybeSingle();
   if (!service || service.deleted_at || service.active === false) {
+    return { ok: false, status: 400, error: "Choose a service that is still available." };
+  }
+  if (!quoteRef && service.quote_id) {
     return { ok: false, status: 400, error: "Choose a service that is still available." };
   }
 
