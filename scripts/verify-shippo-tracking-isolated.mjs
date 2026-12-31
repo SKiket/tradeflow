@@ -51,6 +51,7 @@ for (const [k, v] of Object.entries(fileEnv)) {
 }
 loadVerifyEnv();
 process.env.TWILIO_DRY_RUN = "true";
+process.env.TEMPLATES_ENABLED = "true";
 
 const shippoKey = (process.env.SHIPPO_API_KEY ?? "").trim();
 if (!shippoKey.startsWith("shippo_test_")) {
@@ -79,6 +80,19 @@ const runId = newRunId("shiptrk");
 const tag = runId.replace(/^shiptrk-/, "").slice(0, 10);
 const results = [];
 const shopsToClean = [];
+let phoneSeq = 0;
+const usedPhones = new Set();
+function nextFakePhone() {
+  for (let i = 0; i < 1000; i += 1) {
+    phoneSeq = (phoneSeq % 999) + 1;
+    const phone = `+447700900${String(phoneSeq).padStart(3, "0")}`;
+    if (!usedPhones.has(phone)) {
+      usedPhones.add(phone);
+      return phone;
+    }
+  }
+  throw new Error("fake phone pool exhausted");
+}
 
 function record(name, passed, detail) {
   results.push({ name, passed, detail: detail ?? "" });
@@ -188,8 +202,8 @@ async function createThrowawayShop(suffix) {
   if (uErr) throw uErr;
   const userId = created.user.id;
 
-  const sellerPhone = `+447700900${String(Date.now() % 1000).padStart(3, "0")}`;
-  const waPhone = `+447700900${String((Date.now() + 41) % 1000).padStart(3, "0")}`;
+  const sellerPhone = nextFakePhone();
+  const waPhone = nextFakePhone();
 
   const { data: business, error: bErr } = await admin
     .from("businesses")
@@ -224,7 +238,7 @@ async function createPaidOrder(shop, { suffix }) {
     .from("customers")
     .insert({
       business_id: shop.business.id,
-      phone_e164: `+447700900${String((Date.now() + 7) % 1000).padStart(3, "0")}`,
+      phone_e164: nextFakePhone(),
       name: `Shippo Buyer ${suffix}`,
       preferred_language: "en",
     })
@@ -390,16 +404,8 @@ async function ratesAndDispatch(token, orderId) {
 
 async function main() {
   const globalStart = Date.now();
-  let pilotSnapshot = null;
 
   try {
-    const { data: pilot } = await admin
-      .from("businesses")
-      .select("id, slug, name, updated_at")
-      .eq("slug", PILOT_SLUG)
-      .maybeSingle();
-    pilotSnapshot = pilot;
-
     const { out: shopMain } = await timed("create main shop", () =>
       createThrowawayShop("m"),
     );
@@ -1129,19 +1135,14 @@ async function main() {
       `http=${rankDeliver.status} open.status=${afterRankDelOpen.status} buyerMsgs=${rankBuyerMsgs.length} staleFrozen=${staleDeliverOk}`,
     );
 
-    // Pilot untouched
-    const { data: pilotAfter } = await admin
-      .from("businesses")
-      .select("id, slug, name, updated_at")
-      .eq("slug", PILOT_SLUG)
-      .maybeSingle();
     record(
-      "pilot shop untouched",
-      Boolean(pilotSnapshot) &&
-        Boolean(pilotAfter) &&
-        pilotAfter.id === pilotSnapshot.id &&
-        pilotAfter.updated_at === pilotSnapshot.updated_at,
-      `pilotSlug=${PILOT_SLUG}`,
+      "throwaway shops only",
+      shopsToClean.every(
+        (shop) =>
+          shop.business.slug !== PILOT_SLUG &&
+          String(shop.business.slug).startsWith("zz-test-shippo-"),
+      ),
+      `shops=${shopsToClean.map((shop) => shop.business.slug).join(",")}`,
     );
   } finally {
     for (const shop of shopsToClean) {

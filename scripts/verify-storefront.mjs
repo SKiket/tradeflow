@@ -19,15 +19,26 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
-import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  liveVariants,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const BUYER = "+447700900092";
-const EK_EMAIL = "sgkiket@gmail.com";
+const runId = newRunId("storefront");
+const tag = runId.replace(/^storefront-/, "").slice(0, 16);
+const BUYER = phoneFromRunId(runId, 0);
+let receivingNumber = "";
+let shopEmail = "";
 const SENSITIVE_FIELD_NAMES = [
   "stripe_connected_account_id",
   "stripe_customer_id",
@@ -68,13 +79,11 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const admin = createAdmin();
 const anonClient = createClient(url, anon, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
@@ -104,7 +113,7 @@ async function sendWhatsApp(bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Storefront Verifier",
     Body: bodyText,
     NumMedia: "0",
@@ -209,7 +218,7 @@ async function mintEkCookies() {
   });
   const { data: linkData, error: linkError } = await admin.auth.admin.generateLink({
     type: "magiclink",
-    email: EK_EMAIL,
+    email: shopEmail,
   });
   if (linkError) throw linkError;
   const { error: otpError } = await supabase.auth.verifyOtp({
@@ -257,18 +266,27 @@ function decodeWaMeText(href) {
 }
 
 async function main() {
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-storefront",
+    tag,
+  });
+  receivingNumber = shop.receiving;
+  shopEmail = shop.email;
   const { data: business, error } = await admin
     .from("businesses")
     .select(
       "id, slug, name, owner_user_id, stripe_connected_account_id, dispatch_address_line1, whatsapp_phone_e164",
     )
-    .eq("slug", PILOT_SLUG)
+    .eq("id", shop.business.id)
     .is("deleted_at", null)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
-  if (!business.slug) throw new Error(`${PILOT_SLUG} has no slug`);
+  if (!business) throw new Error("throwaway shop not found");
+  if (!business.slug) throw new Error("throwaway shop has no slug");
 
+  await ensureSeedCatalog(admin, business.id);
   const { data: catalog } = await admin
     .from("products")
     .select("id, name, active, product_variants(id, label, deleted_at)")
@@ -278,7 +296,7 @@ async function main() {
 
   const activeProducts = catalog ?? [];
   const mug = activeProducts.find((p) => /blue mug/i.test(p.name));
-  const mugVariant = (mug?.product_variants ?? []).find((v) => !v.deleted_at);
+  const mugVariant = liveVariants(mug)[0];
   const expectedMessage = mugVariant?.label
     ? `Hi! I'd like to order the ${mug.name} (${mugVariant.label})`
     : `Hi! I'd like to order the ${mug?.name ?? "Classic Blue Mug"}`;
@@ -441,7 +459,10 @@ async function main() {
   const allPassed = results.every((r) => r.passed);
   console.log(allPassed ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
   console.log("========================================");
-  process.exit(allPassed ? 0 : 1);
+  process.exitCode = allPassed ? 0 : 1;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((err) => {

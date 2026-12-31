@@ -198,19 +198,7 @@ const cleanup = spawnSync(
 );
 console.log((cleanup.stdout || "").trim().split(/\n/).slice(-8).join("\n"));
 
-console.log("\n--- seed: seed-ek-pousser-catalog.mjs ---");
-const seed = spawnSync(process.execPath, ["scripts/seed-ek-pousser-catalog.mjs"], {
-  cwd: root,
-  env: process.env,
-  encoding: "utf8",
-  timeout: 120_000,
-});
-if (seed.status !== 0) {
-  console.error("SEED FAILED");
-  console.error((seed.stdout || "") + (seed.stderr || ""));
-  process.exit(1);
-}
-console.log("SEED OK");
+console.log("\n--- seed: skipped (pilot catalog is never written) ---");
 
 let scripts = only ?? [...FIXED_ORDER];
 if (!only) {

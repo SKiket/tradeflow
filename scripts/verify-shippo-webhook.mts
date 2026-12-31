@@ -9,6 +9,12 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  newRunId,
+} from "./lib/verify-harness.mjs";
 
 import {
   clearLastTwilioRequest,
@@ -50,12 +56,19 @@ for (const [k, v] of Object.entries(fileEnv)) {
 const TEST_SECRET = `shippo_test_${randomBytes(16).toString("hex")}`;
 process.env.SHIPPO_WEBHOOK_SECRET = TEST_SECRET;
 process.env.TWILIO_DRY_RUN = "true";
+process.env.TEMPLATES_ENABLED = "true";
 
-const admin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } },
-);
+const admin = createAdmin();
+const runId = newRunId("shipwh");
+const tag = runId.replace(/^shipwh-/, "").slice(0, 16);
+let shop: {
+  userId: string;
+  business: { id: string };
+} | null = null;
+let otherShop: {
+  userId: string;
+  business: { id: string };
+} | null = null;
 
 const results: Array<{ ok: boolean; name: string; detail: string }> = [];
 function pass(name: string, detail = "") {
@@ -123,20 +136,21 @@ async function ensureBusiness(): Promise<{
   id: string;
   priorSellerPhone: string | null;
 }> {
-  const { data } = await admin
-    .from("businesses")
-    .select("id, seller_whatsapp_phone_e164")
-    .is("deleted_at", null)
-    .not("whatsapp_phone_e164", "is", null)
-    .limit(1)
-    .maybeSingle();
-  if (!data?.id) throw new Error("No business with whatsapp_phone_e164");
-  const prior = (data.seller_whatsapp_phone_e164 as string | null) ?? null;
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-shipwh",
+    tag,
+    borrowConnect: false,
+  });
+  otherShop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-shipwhb",
+    tag,
+    borrowConnect: false,
+  });
   await admin
     .from("businesses")
     .update({ seller_whatsapp_phone_e164: SELLER })
-    .eq("id", data.id);
-  return { id: data.id as string, priorSellerPhone: prior };
+    .eq("id", shop.business.id);
+  return { id: shop.business.id as string, priorSellerPhone: null };
 }
 
 async function ensureCustomer(businessId: string, phone: string, lastMessageAt: string | null) {
@@ -373,13 +387,7 @@ async function main() {
   );
 
   // Cross-tenant business (second shop) — event must not touch it
-  const { data: otherBiz } = await admin
-    .from("businesses")
-    .select("id")
-    .is("deleted_at", null)
-    .neq("id", businessId)
-    .limit(1)
-    .maybeSingle();
+  const otherBiz = otherShop ? { id: otherShop.business.id } : null;
 
   const order = await createDispatchedOrder({ businessId, customerId });
   let otherOrderId: string | null = null;
@@ -821,10 +829,7 @@ async function main() {
   // Cleanup templates + seller phone
   await clearApproved("order_delivered", "en");
   await clearApproved("seller_delivery_issue", "en");
-  await admin
-    .from("businesses")
-    .update({ seller_whatsapp_phone_e164: priorSellerPhone })
-    .eq("id", businessId);
+  void priorSellerPhone;
 
   // Cleanup test orders (best-effort)
   await admin
@@ -841,6 +846,16 @@ async function main() {
     ]);
 
   setTwilioPosterForTests(null);
+  if (otherShop) {
+    await deleteTestBusiness(admin, otherShop.business.id, {
+      ownerUserId: otherShop.userId,
+    });
+  }
+  if (shop) {
+    await deleteTestBusiness(admin, shop.business.id, {
+      ownerUserId: shop.userId,
+    });
+  }
 
   console.log("\n========================================");
   const allPassed = results.every((r) => r.ok);
@@ -849,7 +864,21 @@ async function main() {
   process.exit(allPassed ? 0 : 1);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main()
+  .catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    if (otherShop) {
+      await deleteTestBusiness(admin, otherShop.business.id, {
+        ownerUserId: otherShop.userId,
+      });
+    }
+    if (shop) {
+      await deleteTestBusiness(admin, shop.business.id, {
+        ownerUserId: shop.userId,
+      });
+    }
+    process.exit(process.exitCode ?? 0);
+  });

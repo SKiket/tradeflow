@@ -12,9 +12,10 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import {
-  PILOT_SLUG,
   cleanBuyerOrders,
   createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
   ensureSeedCatalog,
   liveVariants,
   loadVerifyEnv,
@@ -25,8 +26,8 @@ import {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const WEBHOOK = `${BASE}/api/webhooks/ingress`;
-const EK_EMAIL = "sgkiket@gmail.com";
 const runId = newRunId("cust");
+const tag = runId.replace(/^cust-/, "").slice(0, 16);
 const NEW_PHONE = phoneFromRunId(runId, 1);
 const REPEAT_PHONE = phoneFromRunId(runId, 2);
 const BAKER_ST = {
@@ -38,7 +39,7 @@ const BAKER_ST = {
 };
 
 const env = loadVerifyEnv();
-const admin = createAdmin({ allowPilotWrites: true });
+const admin = createAdmin();
 const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
@@ -256,16 +257,60 @@ async function cleanupOtherUser(email) {
 
 async function main() {
   console.log(`runId=${runId} phones=${NEW_PHONE},${REPEAT_PHONE}`);
-  const { data: business, error } = await admin
-    .from("businesses")
-    .select("id, slug, name")
-    .eq("slug", PILOT_SLUG)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (error || !business) throw new Error(`${PILOT_SLUG} not found`);
-
+  let shop = null;
   let exitCode = 1;
   try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-cust",
+    tag,
+  });
+  const business = shop.business;
+  const cookies = await mintCookies(shop.email);
+
+  const productsEarly = await ensureSeedCatalog(admin, business.id, {
+    select: "id, name, price_pence, product_variants(id, deleted_at, stock_quantity)",
+  });
+  const mugEarly = productsEarly.find((p) => /blue mug/i.test(p.name)) ?? productsEarly[0];
+  const variantEarly = liveVariants(mugEarly)[0];
+  if (!mugEarly || !variantEarly) throw new Error("Classic Blue Mug variant missing");
+  const histPhone = phoneFromRunId(runId, 3);
+  const { data: histCustomer, error: histCustErr } = await admin
+    .from("customers")
+    .insert({
+      business_id: business.id,
+      phone_e164: histPhone,
+      name: "Historical Verify Buyer",
+      order_count: 0,
+      lifetime_value_pence: 0,
+    })
+    .select("id")
+    .single();
+  if (histCustErr || !histCustomer) {
+    throw new Error(histCustErr?.message ?? "historical customer insert failed");
+  }
+  const histRef = `CH${tag}`.toUpperCase().slice(0, 24);
+  const { data: histOrder, error: histOrderErr } = await admin
+    .from("orders")
+    .insert({
+      business_id: business.id,
+      customer_id: histCustomer.id,
+      channel: "whatsapp",
+      status: "PAID",
+      total_pence: mugEarly.price_pence ?? 1200,
+      order_ref: histRef,
+    })
+    .select("id")
+    .single();
+  if (histOrderErr || !histOrder) {
+    throw new Error(histOrderErr?.message ?? "historical order insert failed");
+  }
+  await admin.from("order_items").insert({
+    order_id: histOrder.id,
+    business_id: business.id,
+    product_variant_id: variantEarly.id,
+    quantity: 1,
+    unit_price_pence: mugEarly.price_pence ?? 1200,
+  });
 
   const { data: allCustomers } = await admin
     .from("customers")
@@ -296,7 +341,6 @@ async function main() {
     }
   }
 
-  const cookies = await mintCookies(EK_EMAIL);
   if (historical) {
     const histPage = await fetchAuthed(
       `/dashboard/customers/${historical.customer.id}`,
@@ -496,8 +540,11 @@ async function main() {
   console.log(allPassed ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
   exitCode = allPassed ? 0 : 1;
   } finally {
-    await cleanBuyerOrders(admin, business.id, NEW_PHONE);
-    await cleanBuyerOrders(admin, business.id, REPEAT_PHONE);
+    if (shop) {
+      await cleanBuyerOrders(admin, shop.business.id, NEW_PHONE);
+      await cleanBuyerOrders(admin, shop.business.id, REPEAT_PHONE);
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+    }
   }
   return exitCode;
 }

@@ -14,15 +14,26 @@ import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  liveVariants,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
 const CRON_PATH = "/api/cron/payment-chase";
-const SANDBOX_NUMBER = "+14155238886";
-const BUYER = "+447733308706";
+const runId = newRunId("reswin");
+const tag = runId.replace(/^reswin-/, "").slice(0, 16);
+const BUYER = phoneFromRunId(runId, 0);
+let receivingNumber = "";
 const HOUR = 60 * 60;
 const TWELVE_HOURS = 12 * HOUR;
 const TWENTY_FOUR_HOURS = 24 * HOUR;
@@ -39,14 +50,12 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET;
-const CRON_SECRET = env.CRON_SHARED_SECRET;
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
-const stripe = new Stripe(env.STRIPE_SECRET_KEY);
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
+const CRON_SECRET = env.CRON_SHARED_SECRET || process.env.CRON_SHARED_SECRET;
+const admin = createAdmin();
+const stripe = new Stripe(env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY);
 
 const results = [];
 function record(name, passed, detail) {
@@ -80,7 +89,7 @@ async function sendWhatsApp(bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Reservation Window Tester",
     Body: bodyText,
     NumMedia: "0",
@@ -271,36 +280,36 @@ async function createSyntheticOrder(ctx, { hoursAgo }) {
 async function main() {
   if (!CRON_SECRET) throw new Error("CRON_SHARED_SECRET missing");
 
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, name, stripe_connected_account_id, stripe_charges_enabled")
-    .eq("whatsapp_phone_e164", SANDBOX_NUMBER)
-    .is("deleted_at", null)
-    .maybeSingle();
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-reswin",
+    tag,
+  });
+  receivingNumber = shop.receiving;
+  const business = shop.business;
   if (!business?.stripe_connected_account_id) {
-    throw new Error("Sandbox business / Stripe not ready");
+    throw new Error("Throwaway business / Stripe not ready");
   }
 
-  const { data: customer } = await admin
+  const { data: insertedCustomer, error: custErr } = await admin
     .from("customers")
+    .insert({
+      business_id: business.id,
+      phone_e164: BUYER,
+      name: "Reservation Window Buyer",
+    })
     .select("id")
-    .eq("business_id", business.id)
-    .eq("phone_e164", BUYER)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (!customer) throw new Error("Buyer customer not found");
+    .single();
+  if (custErr || !insertedCustomer) throw new Error(custErr?.message ?? "Buyer customer not found");
+  const customer = insertedCustomer;
 
-  let { data: products } = await admin
-    .from("products")
-    .select(
+  const products = await ensureSeedCatalog(admin, business.id, {
+    select:
       "id, name, price_pence, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)",
-    )
-    .eq("business_id", business.id)
-    .eq("active", true)
-    .is("deleted_at", null)
-    .ilike("description", "%[order_parse_seed]%");
+  });
   const blueMug = (products ?? []).find((p) => /blue mug/i.test(p.name));
-  const mugVariant = (blueMug?.product_variants ?? []).find((v) => !v.deleted_at);
+  const mugVariant = liveVariants(blueMug)[0];
   if (!mugVariant) throw new Error("Blue mug variant not found");
 
   const { data: latestMsg } = await admin
@@ -474,7 +483,13 @@ async function main() {
 
   const failed = results.filter((r) => !r.passed);
   console.log("\n" + (failed.length ? `${failed.length} FAILED` : "ALL PASSED"));
-  process.exit(failed.length ? 1 : 0);
+  process.exitCode = failed.length ? 1 : 0;
+  } finally {
+    if (shop) {
+      await cleanBuyerState(shop.business.id);
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+    }
+  }
 }
 
 main().catch((err) => {

@@ -17,12 +17,10 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
-import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
-const EK_EMAIL = "sgkiket@gmail.com";
 
 function loadEnv() {
   const env = {};
@@ -384,22 +382,14 @@ async function main() {
       `present=${checklistPresent(afterOrder.html)}`,
     );
 
-    const { data: ek } = await admin
-      .from("businesses")
-      .select("id, name")
-      .eq("slug", PILOT_SLUG)
-      .is("deleted_at", null)
-      .maybeSingle();
-    if (!ek) throw new Error(`${PILOT_SLUG} not found`);
-    const ekSession = await mintCookies(EK_EMAIL);
-    await setActive(ekSession.cookies, ek.id);
-    const ekDash = await fetchDashboard(ekSession.cookies);
+    await setActive(cookies, doneShop.id);
+    const doneLiveDash = await fetchDashboard(cookies);
     record(
-      `5. ${PILOT_SLUG} does not show the setup checklist`,
-      ekDash.status === 200 &&
-        ekDash.html.includes(PILOT_NAME) &&
-        !checklistPresent(ekDash.html),
-      `status=${ekDash.status} present=${checklistPresent(ekDash.html)}`,
+      "5. Completed throwaway shop does not show the setup checklist",
+      doneLiveDash.status === 200 &&
+        doneLiveDash.html.includes(`Setup Done ${stamp}`) &&
+        !checklistPresent(doneLiveDash.html),
+      `status=${doneLiveDash.status} present=${checklistPresent(doneLiveDash.html)}`,
     );
   } finally {
     await deleteBusinesses(createdIds);

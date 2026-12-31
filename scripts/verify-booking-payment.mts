@@ -40,6 +40,7 @@ for (const [k, v] of Object.entries(loadEnv())) {
   if (!process.env[k]) process.env[k] = v;
 }
 process.env.TWILIO_DRY_RUN = "true";
+process.env.TEMPLATES_ENABLED = "true";
 
 const stripeKey = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
 if (!stripeKey.startsWith("sk_test_")) {
@@ -295,11 +296,16 @@ async function addService(
 }
 
 async function firstSlot(shop: Shop, serviceId: string) {
+  const slots = await freeSlots(shop, serviceId, 1);
+  return slots[0]!;
+}
+
+async function freeSlots(shop: Shop, serviceId: string, count: number) {
   const listed = await listPublicSlots({ slug: shop.slug, serviceId });
   assert(listed.ok, listed.ok ? "" : listed.error);
-  const slot = listed.days[0]?.slots[0];
-  assert(slot, "no free slot");
-  return slot;
+  const slots = listed.days.flatMap((day) => day.slots);
+  assert(slots.length >= count, `need ${count} free slots, got ${slots.length}`);
+  return slots.slice(0, count);
 }
 
 function paidEvent(session: {
@@ -984,7 +990,7 @@ async function main() {
         await sleep(1000);
       }
       assert(up, "rate-limit server did not start");
-      const slot = await firstSlot(shop!, deposit.id as string);
+      const slots = await freeSlots(shop!, deposit.id as string, 6);
       let lastStatus = 0;
       for (let i = 0; i < 6; i += 1) {
         const response = await fetch(`${RATE_BASE}/api/s/${shop!.slug}/book`, {
@@ -995,7 +1001,7 @@ async function main() {
           },
           body: JSON.stringify({
             serviceId: deposit.id,
-            startsAt: slot,
+            startsAt: slots[i],
             name: "Rate",
             phone: fakePhone(),
           }),

@@ -14,7 +14,16 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  liveVariants,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -45,12 +54,12 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const admin = createAdmin();
+const runId = newRunId("shippo");
+const tag = runId.replace(/^shippo-/, "").slice(0, 16);
 
 const results = [];
 
@@ -157,34 +166,57 @@ async function main() {
     throw new Error("SHIPPO_API_KEY missing from .env.local");
   }
 
-  const { data: business } = await admin
-    .from("businesses")
-    .select(
-      "id, name, owner_user_id, dispatch_address_line1, dispatch_city, dispatch_postcode",
-    )
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-shippo",
+    tag,
+    extra: {
+      dispatch_address_line1: "10 Downing Street",
+      dispatch_city: "London",
+      dispatch_postcode: "SW1A 2AA",
+    },
+  });
+  const business = shop.business;
+  const ownerEmail = shop.email;
 
-  if (
-    !business.dispatch_address_line1?.trim() ||
-    !business.dispatch_city?.trim() ||
-    !business.dispatch_postcode?.trim()
-  ) {
-    await admin
-      .from("businesses")
-      .update({
-        dispatch_address_line1: "10 Downing Street",
-        dispatch_city: "London",
-        dispatch_postcode: "SW1A 2AA",
-      })
-      .eq("id", business.id);
-    console.log(`Set missing dispatch address on ${PILOT_SLUG} for this run.`);
-  }
-
-  const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);
-  const ownerEmail = owner?.user?.email;
-  if (!ownerEmail) throw new Error("Owner email not found");
+  const products = await ensureSeedCatalog(admin, business.id, {
+    select: "id, name, price_pence, product_variants(id, deleted_at)",
+  });
+  const mug = products.find((p) => /blue mug/i.test(p.name)) ?? products[0];
+  const variant = liveVariants(mug)[0];
+  if (!variant) throw new Error("No catalog variant");
+  const buyerPhone = phoneFromRunId(runId, 0);
+  const { data: customer } = await admin
+    .from("customers")
+    .insert({
+      business_id: business.id,
+      phone_e164: buyerPhone,
+      name: "Shippo Verify Buyer",
+    })
+    .select("id")
+    .single();
+  const { data: createdOrder, error: orderErr } = await admin
+    .from("orders")
+    .insert({
+      business_id: business.id,
+      customer_id: customer.id,
+      channel: "whatsapp",
+      status: "PAID",
+      total_pence: mug.price_pence ?? 1200,
+      order_ref: `SP${tag}`.toUpperCase().slice(0, 24),
+      shipping_address: BAKER_ST,
+    })
+    .select("id, order_ref, customer_id, shipping_address, status")
+    .single();
+  if (orderErr || !createdOrder) throw new Error(orderErr?.message ?? "order create failed");
+  await admin.from("order_items").insert({
+    order_id: createdOrder.id,
+    business_id: business.id,
+    product_variant_id: variant.id,
+    quantity: 1,
+    unit_price_pence: mug.price_pence ?? 1200,
+  });
 
   const order = await findPaidOrder(business.id);
   if (!order) throw new Error("No PAID (or resettable) order with line items");
@@ -353,7 +385,10 @@ async function main() {
 
   const allPassed = results.every((r) => r.passed);
   console.log(allPassed ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
-  process.exit(allPassed ? 0 : 1);
+  process.exitCode = allPassed ? 0 : 1;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((err) => {

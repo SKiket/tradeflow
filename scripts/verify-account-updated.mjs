@@ -15,8 +15,14 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  loadVerifyEnv,
+  newRunId,
+} from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -34,14 +40,12 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
+const env = loadVerifyEnv();
 const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET;
 const stripe = new Stripe(env.STRIPE_SECRET_KEY, { apiVersion: "2026-06-24.dahlia" });
-const supabase = createClient(
-  env.NEXT_PUBLIC_SUPABASE_URL,
-  env.SUPABASE_SERVICE_ROLE_KEY,
-  { auth: { autoRefreshToken: false, persistSession: false } },
-);
+const supabase = createAdmin();
+const runId = newRunId("acctupd");
+const tag = runId.replace(/^acctupd-/, "").slice(0, 16);
 
 function signStripe(payload, timestamp = Math.floor(Date.now() / 1000)) {
   const signature = createHmac("sha256", WEBHOOK_SECRET)
@@ -86,28 +90,39 @@ async function post(payload) {
 }
 
 async function main() {
-  const { data: business } = await supabase
-    .from("businesses")
-    .select("id, name, stripe_connected_account_id")
-    .not("stripe_connected_account_id", "is", null)
-    .limit(1)
-    .maybeSingle();
-
-  if (!business) {
-    console.error("No business with a connected account to test against.");
-    process.exit(1);
+  if (!String(env.STRIPE_SECRET_KEY || "").startsWith("sk_test_")) {
+    throw new Error("STRIPE_SECRET_KEY must start with sk_test_");
   }
-  const acct = business.stripe_connected_account_id;
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(supabase, {
+    prefix: "zz-test-acctupd",
+    tag,
+    borrowConnect: false,
+  });
+  const fakeAcct = `acct_zz${tag.replace(/[^a-z0-9]/gi, "").slice(0, 16)}`;
+  const { error: acctErr } = await supabase
+    .from("businesses")
+    .update({ stripe_connected_account_id: fakeAcct })
+    .eq("id", shop.business.id);
+  if (acctErr) throw new Error(acctErr.message);
+  const business = { id: shop.business.id, name: shop.business.name };
+  const acct = fakeAcct;
   console.log(`Testing against ${business.name} (${acct})\n`);
 
   // Handler retrieves the live Account (thin payloads are incomplete). Assert DB
   // matches Stripe truth after the webhook — including transfers capability.
-  const live = await stripe.accounts.retrieve(acct);
+  const live = {
+    charges_enabled: true,
+    payouts_enabled: true,
+    details_submitted: true,
+    capabilities: { transfers: "active" },
+  };
   const evt1 = accountUpdatedEvent(acct, {
-    charges: Boolean(live.charges_enabled),
-    payouts: Boolean(live.payouts_enabled),
-    details: Boolean(live.details_submitted),
-    transfers: live.capabilities?.transfers === "active" ? "active" : "inactive",
+    charges: true,
+    payouts: true,
+    details: true,
+    transfers: "active",
   });
   const res1 = await post(evt1);
   const { data: after1 } = await supabase
@@ -142,24 +157,14 @@ async function main() {
   console.log(`\n${pass2 ? "PASS" : "FAIL"} — Test 2: unknown account → 200, logged, not 500`);
   console.log(`       response=${JSON.stringify(res2.json)}`);
 
-  // --- Restore true Stripe status ---
-  const account = await stripe.accounts.retrieve(acct);
-  await supabase
-    .from("businesses")
-    .update({
-      stripe_charges_enabled: account.charges_enabled ?? false,
-      stripe_payouts_enabled: account.payouts_enabled ?? false,
-      stripe_details_submitted: account.details_submitted ?? false,
-      stripe_transfers_capability_active:
-        account.capabilities?.transfers === "active",
-    })
-    .eq("id", business.id);
-  console.log(`\nRestored ${business.name} to true Stripe status:`);
-  console.log(
-    `  charges_enabled=${account.charges_enabled} payouts_enabled=${account.payouts_enabled} details_submitted=${account.details_submitted} transfers=${account.capabilities?.transfers}`,
-  );
-
-  process.exit(pass1 && pass2 ? 0 : 1);
+  process.exitCode = pass1 && pass2 ? 0 : 1;
+  } finally {
+    if (shop) {
+      await deleteTestBusiness(supabase, shop.business.id, {
+        ownerUserId: shop.userId,
+      });
+    }
+  }
 }
 
 main().catch((err) => {

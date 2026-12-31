@@ -20,14 +20,24 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const BUYER = process.env.TO_PHONE ?? "+447733308706";
+const runId = newRunId("inboxr");
+const tag = runId.replace(/^inboxr-/, "").slice(0, 16);
+const BUYER = phoneFromRunId(runId, 0);
+let receivingNumber = "";
 const OUTSIDE_WINDOW_MESSAGE =
   "This may not deliver: the customer hasn't messaged in the last 24 hours and free-form replies can fail outside that window";
 
@@ -50,13 +60,11 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const admin = createAdmin();
 
 const results = [];
 
@@ -84,7 +92,7 @@ async function sendWhatsApp(bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Inbox Reply Tester",
     Body: bodyText,
     NumMedia: "0",
@@ -160,16 +168,17 @@ function isPausedSkip(parse) {
 }
 
 async function main() {
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, name, owner_user_id")
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-inboxr",
+    tag,
+  });
+  receivingNumber = shop.receiving;
+  const business = shop.business;
+  await ensureSeedCatalog(admin, business.id);
 
-  const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);
-  const ownerEmail = owner?.user?.email;
-  if (!ownerEmail) throw new Error("Owner email not found");
+  const ownerEmail = shop.email;
   const ownerToken = await signIn(ownerEmail);
   const ownerRls = rlsClient(ownerToken);
 
@@ -432,7 +441,7 @@ async function main() {
       otherReply.status === 404 &&
       otherResume.status === 404;
     record(
-      `6. Other tenant cannot see or reply in ${PILOT_SLUG} threads`,
+      "6. Other tenant cannot see or reply in throwaway shop threads",
       test6Pass,
       `leaked=${(leaked ?? []).length} reply=${otherReply.status} resume=${otherResume.status}`,
     );
@@ -451,11 +460,23 @@ async function main() {
         .eq("id", createdDraftId)
         .eq("status", "PENDING_CONFIRMATION");
     }
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
   }
 
   const allPassed = results.every((r) => r.passed);
   console.log(allPassed ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
-  process.exit(allPassed ? 0 : 1);
+  process.exitCode = allPassed ? 0 : 1;
+  } catch (err) {
+    if (shop) {
+      try {
+        await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+        shop = null;
+      } catch {
+        // inner finally already deleted
+      }
+    }
+    throw err;
+  }
 }
 
 main().catch((err) => {

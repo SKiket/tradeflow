@@ -7,6 +7,14 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -24,9 +32,13 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const STRIPE_WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET;
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const STRIPE_WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
+const admin = createAdmin();
+const runId = newRunId("whin");
+const tag = runId.replace(/^whin-/, "").slice(0, 16);
+let receivingNumber = "";
 
 if (!TWILIO_TOKEN) {
   console.error("TWILIO_AUTH_TOKEN missing from .env.local");
@@ -80,6 +92,15 @@ function record(name, passed, detail) {
 
 async function main() {
   console.log(`Endpoint: ${ENDPOINT}\n`);
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-whin",
+    tag,
+    borrowConnect: false,
+  });
+  receivingNumber = shop.receiving;
+
 
   // Test 6: no auth middleware redirect
   const noAuth = await fetch(ENDPOINT, {
@@ -148,9 +169,9 @@ async function main() {
     MessageSid: "SM_VERIFY_WA_HEADERLESS",
     AccountSid: "ACtest",
     Body: "hello from sandbox",
-    From: "whatsapp:+447700900001",
-    To: "whatsapp:+14155238886",
-    WaId: "447700900001",
+    From: `whatsapp:${phoneFromRunId(runId, 0)}`,
+    To: `whatsapp:${receivingNumber}`,
+    WaId: phoneFromRunId(runId, 0).replace("+", ""),
     NumMedia: "0",
   };
   const waBody = new URLSearchParams(waParams).toString();
@@ -260,7 +281,10 @@ async function main() {
   console.log("  REAL:  stripe (STRIPE_WEBHOOK_SECRET)");
   console.log("  REAL:  shippo URL token (SHIPPO_WEBHOOK_SECRET, fail closed)");
 
-  process.exit(allPassed ? 0 : 1);
+  process.exitCode = allPassed ? 0 : 1;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((err) => {

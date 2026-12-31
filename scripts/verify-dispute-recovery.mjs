@@ -10,7 +10,13 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
-import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  loadVerifyEnv,
+  newRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,20 +36,17 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-for (const [k, v] of Object.entries(env)) {
-  if (!process.env[k]) process.env[k] = v;
-}
-
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
-const stripe = new Stripe(env.STRIPE_SECRET_KEY, {
+const env = loadVerifyEnv();
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
+const admin = createAdmin();
+const stripe = new Stripe(env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY, {
   apiVersion: "2026-06-24.dahlia",
 });
+const runId = newRunId("disprec");
+const tag = runId.replace(/^disprec-/, "").slice(0, 16);
+let shop = null;
 
 const RECEIVED = Number.parseInt(
   process.env.DISPUTE_RECEIVED_FEE_PENCE ||
@@ -128,6 +131,10 @@ async function cleanupTestArtifacts() {
       `hold=${biz?.dispute_balance_hold} owed=${biz?.dispute_balance_owed_pence}`,
     );
   }
+  if (shop) {
+    await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+    shop = null;
+  }
 }
 
 function signStripe(payload, timestamp = Math.floor(Date.now() / 1000)) {
@@ -162,16 +169,20 @@ async function sleep(ms) {
 }
 
 async function loadEkBusiness() {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-disprec",
+    tag,
+  });
   const { data } = await admin
     .from("businesses")
     .select(
       "id, name, owner_user_id, stripe_connected_account_id, stripe_customer_id, stripe_charges_enabled",
     )
-    .eq("slug", PILOT_SLUG)
+    .eq("id", shop.business.id)
     .is("deleted_at", null)
     .maybeSingle();
   if (!data?.stripe_connected_account_id) {
-    throw new Error(`${PILOT_SLUG} business with Connect account required`);
+    throw new Error("throwaway business with Connect account required");
   }
   return data;
 }
@@ -920,13 +931,15 @@ async function runCases(business, customerId) {
 
   // ---------- 9. RLS isolation ----------
   {
-    const { data: otherBiz } = await admin
-      .from("businesses")
-      .select("id, owner_user_id")
-      .neq("id", business.id)
-      .is("deleted_at", null)
-      .limit(1)
-      .maybeSingle();
+    const otherShop = await createMappedThrowawayShop(admin, {
+      prefix: "zz-test-disprec-b",
+      tag: `${tag}b`.slice(0, 16),
+      borrowConnect: false,
+    });
+    const otherBiz = {
+      id: otherShop.business.id,
+      owner_user_id: otherShop.userId,
+    };
 
     if (!otherBiz?.owner_user_id) {
       record("9. RLS seller isolation", true, "skipped — no second business");
@@ -977,6 +990,9 @@ async function runCases(business, customerId) {
         `fwSeen=${(seenFw ?? []).length} disputesSeen=${(seenDisputes ?? []).length}`,
       );
     }
+    await deleteTestBusiness(admin, otherShop.business.id, {
+      ownerUserId: otherShop.userId,
+    });
   }
 
   // ---------- 10. Templates ----------

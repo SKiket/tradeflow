@@ -19,8 +19,11 @@ import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import {
-  PILOT_SLUG,
   cleanBuyerOrders,
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
   loadVerifyEnv,
   newRunId,
   phoneFromRunId,
@@ -30,10 +33,11 @@ loadVerifyEnv();
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
 const runId = newRunId("ship");
+const tag = runId.replace(/^ship-/, "").slice(0, 16);
 const BUYER = phoneFromRunId(runId, 0);
-const EK_EMAIL = "sgkiket@gmail.com";
+let receivingNumber = "";
+let shopEmail = "";
 console.log(`runId=${runId} buyer=${BUYER}`);
 const TEST_ADDRESS = {
   line1: "221B Baker Street",
@@ -62,12 +66,10 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET;
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
+const admin = createAdmin();
 const stripe = new Stripe(env.STRIPE_SECRET_KEY, { apiVersion: "2026-06-24.dahlia" });
 const url = env.NEXT_PUBLIC_SUPABASE_URL;
 const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -103,7 +105,7 @@ async function sendWhatsApp(bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Shipping Address Tester",
     Body: bodyText,
     NumMedia: "0",
@@ -167,18 +169,19 @@ function cookieHeader(cookies) {
 
 async function main() {
   let businessId = null;
+  let shop = null;
   try {
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, name, whatsapp_phone_e164, stripe_charges_enabled")
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-ship",
+    tag,
+  });
+  receivingNumber = shop.receiving;
+  shopEmail = shop.email;
+  const business = shop.business;
   if (!business?.stripe_charges_enabled) {
-    throw new Error(`${PILOT_SLUG} Stripe not charge-ready`);
+    throw new Error("throwaway Stripe not charge-ready");
   }
-  if (business.whatsapp_phone_e164 !== SANDBOX_NUMBER) {
-    throw new Error(`Sandbox number not mapped to ${PILOT_SLUG}`);
-  }
+  await ensureSeedCatalog(admin, business.id);
   businessId = business.id;
 
   await cleanBuyerState(business.id);
@@ -284,7 +287,7 @@ async function main() {
     `orderId=${awaiting.id} status=${paid?.status} err=${paidErr?.message || ""} fulfil=${webhookJson.fulfil?.action} shipping_address=${JSON.stringify(stored)} webhook=${JSON.stringify(webhookJson).slice(0, 200)}`,
   );
 
-  const cookies = await mintCookies(EK_EMAIL);
+  const cookies = await mintCookies(shopEmail);
   const page = await fetch(`${BASE}/dashboard/orders/${awaiting.id}`, {
     headers: { Cookie: cookieHeader(cookies), "Cache-Control": "no-cache" },
     cache: "no-store",
@@ -320,6 +323,7 @@ async function main() {
   process.exitCode = failed === 0 ? 0 : 1;
   } finally {
     if (businessId) await cleanBuyerState(businessId).catch(() => {});
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
   }
 }
 

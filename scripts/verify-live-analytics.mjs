@@ -8,12 +8,23 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  liveVariants,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
-const EK_EMAIL = "sgkiket@gmail.com";
+const runId = newRunId("livean");
+const tag = runId.replace(/^livean-/, "").slice(0, 16);
+let shopEmail = "";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LAPSED_AFTER_DAYS = 60;
 const LIFETIME_STATUSES = [
@@ -44,12 +55,10 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const env = loadVerifyEnv();
+const admin = createAdmin();
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 const results = [];
 function record(name, passed, detail) {
@@ -226,14 +235,103 @@ async function loadFacts(businessId) {
   });
 }
 
+async function seedPaidHistory(businessId) {
+  const products = await ensureSeedCatalog(admin, businessId, {
+    select: "id, name, price_pence, product_variants(id, deleted_at)",
+  });
+  const mug = products.find((p) => /blue mug/i.test(p.name)) ?? products[0];
+  const variant = liveVariants(mug)[0];
+  if (!variant) throw new Error("No catalog variant");
+
+  const repeatPhone = phoneFromRunId(runId, 0);
+  const draftPhone = phoneFromRunId(runId, 1);
+  const { data: repeatCustomer, error: repeatErr } = await admin
+    .from("customers")
+    .insert({
+      business_id: businessId,
+      phone_e164: repeatPhone,
+      name: "Customer Repeat Verify",
+    })
+    .select("id")
+    .single();
+  if (repeatErr) throw new Error(repeatErr.message);
+  const { data: draftCustomer, error: draftErr } = await admin
+    .from("customers")
+    .insert({
+      business_id: businessId,
+      phone_e164: draftPhone,
+      name: "Draft Order Tester",
+    })
+    .select("id")
+    .single();
+  if (draftErr) throw new Error(draftErr.message);
+
+  const now = Date.now();
+  const paidPlans = [
+    { customerId: repeatCustomer.id, paidAt: new Date(now - 2 * DAY_MS).toISOString(), ref: `LA${tag}A` },
+    { customerId: repeatCustomer.id, paidAt: new Date(now - 1 * DAY_MS).toISOString(), ref: `LA${tag}B` },
+    { customerId: draftCustomer.id, paidAt: new Date(now - 40 * DAY_MS).toISOString(), ref: `LA${tag}C` },
+  ];
+  for (const plan of paidPlans) {
+    const { data: order, error: orderErr } = await admin
+      .from("orders")
+      .insert({
+        business_id: businessId,
+        customer_id: plan.customerId,
+        channel: "whatsapp",
+        status: "PAID",
+        total_pence: mug.price_pence ?? 1200,
+        order_ref: plan.ref.toUpperCase().slice(0, 24),
+        created_at: plan.paidAt,
+      })
+      .select("id")
+      .single();
+    if (orderErr || !order) throw new Error(orderErr?.message ?? "paid order insert failed");
+    await admin.from("order_items").insert({
+      order_id: order.id,
+      business_id: businessId,
+      product_variant_id: variant.id,
+      quantity: 1,
+      unit_price_pence: mug.price_pence ?? 1200,
+    });
+    await admin.from("order_status_history").insert({
+      order_id: order.id,
+      business_id: businessId,
+      from_status: "AWAITING_PAYMENT",
+      to_status: "PAID",
+      changed_at: plan.paidAt,
+    });
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  await admin.from("analytics_cache").upsert(
+    {
+      business_id: businessId,
+      period: today,
+      revenue_pence: (mug.price_pence ?? 1200) * 2,
+      order_count: 2,
+    },
+    { onConflict: "business_id,period" },
+  );
+}
+
 async function main() {
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-livean",
+    tag,
+    borrowConnect: false,
+  });
+  shopEmail = shop.email;
+  await seedPaidHistory(shop.business.id);
   const { data: business, error } = await admin
     .from("businesses")
     .select("id, name")
-    .eq("slug", PILOT_SLUG)
+    .eq("id", shop.business.id)
     .is("deleted_at", null)
     .maybeSingle();
-  if (error || !business) throw new Error(`${PILOT_SLUG} not found`);
+  if (error || !business) throw new Error("throwaway shop not found");
 
   const facts = await loadFacts(business.id);
   const { data: cache } = await admin
@@ -266,7 +364,7 @@ async function main() {
     `paidOrders=${facts.length} earliestPaid=${earliest} cacheRows=${cachePeriods.length} cacheMin=${cachePeriods[0]} cacheMax=${cachePeriods[cachePeriods.length - 1]} expectedDaysSinceFirstPaid=${expectedDays} missingSinceFirstPaid=${missing.length} (EK first paid is recent so calendar gaps may be 0; cron still only rewrites last 3 UTC days)`,
   );
 
-  const cookies = await mintCookies(EK_EMAIL);
+  const cookies = await mintCookies(shopEmail);
   const rangeChecks = [];
   for (const range of ["day", "week", "month", "year"]) {
     const current = currentWindow(range);
@@ -506,7 +604,10 @@ async function main() {
   const allPassed = results.every((row) => row.passed);
   console.log(allPassed ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
   console.log("rangeChecks", JSON.stringify(rangeChecks));
-  process.exit(allPassed ? 0 : 1);
+  process.exitCode = allPassed ? 0 : 1;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((err) => {

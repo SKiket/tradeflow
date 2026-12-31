@@ -34,14 +34,21 @@ const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_RO
 });
 
 async function main() {
+  const slug = process.argv[2];
+  if (!slug) {
+    throw new Error("Usage: node scripts/seed-ek-pousser-catalog.mjs <throwaway-slug>");
+  }
+  if (slug === PILOT_SLUG || slug.startsWith("herbal")) {
+    throw new Error(`Refusing to seed ${PILOT_SLUG}`);
+  }
   const { data: business, error } = await admin
     .from("businesses")
-    .select("id, name")
-    .eq("slug", PILOT_SLUG)
+    .select("id, name, slug")
+    .eq("slug", slug)
     .is("deleted_at", null)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  if (!business) throw new Error(`Business "${BUSINESS_NAME}" not found`);
+  if (!business) throw new Error(`Business "${slug}" not found`);
 
   const catalog = [
     {

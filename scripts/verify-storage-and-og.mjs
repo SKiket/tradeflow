@@ -19,15 +19,23 @@ import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import {
   ISOLATION_TENANT_A,
-  PILOT_SLUG,
+  createAdmin,
+  createMappedThrowawayShop,
   deleteIsolationTenantA,
+  deleteTestBusiness,
   ensureIsolationTenantA,
+  ensureSeedCatalog,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
   trackingPath,
 } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
-const EK_EMAIL = "sgkiket@gmail.com";
+const runId = newRunId("storage");
+const tag = runId.replace(/^storage-/, "").slice(0, 16);
+let shopEmail = "";
 const TENANT_A = ISOLATION_TENANT_A;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME = new Set([
@@ -141,12 +149,10 @@ function metaContent(html, attr, key) {
   return raw ? decodeEntities(raw) : null;
 }
 
-const env = loadEnv();
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const admin = createAdmin();
 
 const results = [];
 function record(name, passed, detail) {
@@ -190,7 +196,7 @@ async function mintEkCookies() {
   });
   const { data: linkData, error: linkError } = await admin.auth.admin.generateLink({
     type: "magiclink",
-    email: EK_EMAIL,
+    email: shopEmail,
   });
   if (linkError) throw linkError;
   const { error: otpError } = await supabase.auth.verifyOtp({
@@ -212,16 +218,24 @@ async function uploadPng(client, bucket, path, png) {
 async function main() {
   const ensured = await ensureIsolationTenantA(admin);
   const tenantA = ensured.business;
+  let shop = null;
   try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-storage",
+    tag,
+    extra: { bio: "Handmade herbal teas" },
+  });
+  shopEmail = shop.email;
   const { data: ek, error: ekError } = await admin
     .from("businesses")
     .select("id, slug, name, logo_url, banner_url, bio")
-    .eq("slug", PILOT_SLUG)
+    .eq("id", shop.business.id)
     .is("deleted_at", null)
     .maybeSingle();
   if (ekError) throw new Error(ekError.message);
-  if (!ek) throw new Error(`${PILOT_SLUG} not found`);
+  if (!ek) throw new Error("throwaway shop not found");
 
+  await ensureSeedCatalog(admin, ek.id);
   const { data: mug, error: mugError } = await admin
     .from("products")
     .select("id, name, photo_url")
@@ -232,21 +246,35 @@ async function main() {
   if (mugError) throw new Error(mugError.message);
   if (!mug) throw new Error("Classic Blue Mug not found");
 
+  const buyerPhone = phoneFromRunId(runId, 0);
+  const { data: customer } = await admin
+    .from("customers")
+    .insert({
+      business_id: ek.id,
+      phone_e164: buyerPhone,
+      name: "Storage Verify Buyer",
+    })
+    .select("id")
+    .single();
   const { data: trackingOrder } = await admin
     .from("orders")
+    .insert({
+      business_id: ek.id,
+      customer_id: customer.id,
+      channel: "whatsapp",
+      status: "PAID",
+      total_pence: 1200,
+      order_ref: `ST${tag}`.toUpperCase().slice(0, 24),
+    })
     .select("order_ref")
-    .eq("business_id", ek.id)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .single();
 
   console.log(`BASE ${BASE}`);
   console.log(`EK ${ek.name} slug=${ek.slug} id=${ek.id}`);
   console.log(`Mug ${mug.id} previous photo=${mug.photo_url ?? "none"}`);
   console.log(`Tenant A ${tenantA.id}\n`);
 
-  const seller = await mintSeller(EK_EMAIL);
+  const seller = await mintSeller(shopEmail);
   const stamp = Date.now().toString(16);
   const productPath = `${ek.id}/product-${stamp}.png`;
   const logoPath = `${ek.id}/logo-${stamp}.png`;
@@ -496,6 +524,9 @@ async function main() {
   console.log("========================================");
   return allPassed ? 0 : 1;
   } finally {
+    if (shop) {
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+    }
     try {
       await deleteIsolationTenantA(admin);
     } catch (cleanupErr) {

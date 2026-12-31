@@ -6,29 +6,32 @@ import { createHmac } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import {
-  PILOT_SLUG,
   createAdmin,
+  createMappedThrowawayShop,
   deleteOrdersByIds,
+  deleteTestBusiness,
   ensureSeedCatalog,
   hashTag,
   liveVariants,
   loadVerifyEnv,
   newRunId,
+  phoneFromRunId,
 } from "./lib/verify-harness.mjs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const FR_PHONE = "+447700900301";
+const runId = newRunId("i18nrf");
+const tag = runId.replace(/^i18nrf-/, "").slice(0, 16);
+const FR_PHONE = phoneFromRunId(runId, 1);
 
 const env = loadVerifyEnv();
-const admin = createAdmin({ allowPilotWrites: true });
+const admin = createAdmin();
 const stripe = new Stripe(env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY, {
   apiVersion: "2026-06-24.dahlia",
 });
 const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
 const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const runId = newRunId("i18nrf");
 
 function signStripe(payload, timestamp = Math.floor(Date.now() / 1000)) {
   return `t=${timestamp},v1=${createHmac("sha256", WEBHOOK_SECRET)
@@ -74,22 +77,16 @@ async function main() {
   console.log(`runId=${runId}`);
   const createdOrderIds = [];
   let exitCode = 1;
+  let shop = null;
 
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, owner_user_id, stripe_connected_account_id")
-    .eq("slug", PILOT_SLUG)
-    .single();
-  const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);
-  const token = await signIn(owner.user.email);
+  try {
+    shop = await createMappedThrowawayShop(admin, {
+      prefix: "zz-test-i18nrf",
+      tag,
+    });
+    const business = shop.business;
+    const token = await signIn(shop.email);
 
-  let { data: customer } = await admin
-    .from("customers")
-    .select("id")
-    .eq("business_id", business.id)
-    .eq("phone_e164", FR_PHONE)
-    .maybeSingle();
-  if (!customer) {
     const inserted = await admin
       .from("customers")
       .insert({
@@ -100,12 +97,9 @@ async function main() {
       })
       .select("id")
       .single();
-    customer = inserted.data;
-  } else {
-    await admin.from("customers").update({ preferred_language: "fr" }).eq("id", customer.id);
-  }
+    const customer = inserted.data;
+    if (!customer) throw new Error(inserted.error?.message ?? "customer insert failed");
 
-  try {
     const products = await ensureSeedCatalog(admin, business.id, {
       select: "id, name, price_pence, product_variants(id, deleted_at)",
     });
@@ -262,6 +256,7 @@ async function main() {
     exitCode = passed ? 0 : 1;
   } finally {
     await deleteOrdersByIds(admin, createdOrderIds);
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
   }
   return exitCode;
 }

@@ -17,7 +17,8 @@ const { data: businesses, error } = await admin
     "id, name, stripe_connected_account_id, stripe_charges_enabled, stripe_transfers_capability_active",
   )
   .not("stripe_connected_account_id", "is", null)
-  .is("deleted_at", null);
+  .is("deleted_at", null)
+  .neq("slug", "herbal-tisane-shop");
 
 if (error) throw error;
 

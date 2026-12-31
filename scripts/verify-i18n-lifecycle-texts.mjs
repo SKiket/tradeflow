@@ -10,13 +10,22 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  loadVerifyEnv,
+  newRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX = "+14155238886";
+const runId = newRunId("i18nlife");
+const tag = runId.replace(/^i18nlife-/, "").slice(0, 16);
+let receivingNumber = "";
 const FR_PHONE = "+447700900301";
 const DE_PHONE = "+447700900302";
 const POLICY =
@@ -41,16 +50,14 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET;
-const CRON_SECRET = env.CRON_SHARED_SECRET;
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
-const stripe = new Stripe(env.STRIPE_SECRET_KEY, { apiVersion: "2026-06-24.dahlia" });
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
+const CRON_SECRET = env.CRON_SHARED_SECRET || process.env.CRON_SHARED_SECRET;
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const admin = createAdmin();
+const stripe = new Stripe(env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY, { apiVersion: "2026-06-24.dahlia" });
 
 const texts = {};
 
@@ -82,7 +89,7 @@ async function sendWa(fromPhone, bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${fromPhone}`,
-    To: `whatsapp:${SANDBOX}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "I18n Lifecycle",
     Body: bodyText,
     NumMedia: "0",
@@ -222,6 +229,7 @@ async function latestOutbound(customerId, contains) {
 }
 
 async function getVariant(businessId) {
+  await ensureSeedCatalog(admin, businessId);
   const { data: products } = await admin
     .from("products")
     .select("id, name, price_pence, product_variants(id, deleted_at, stock_quantity, reserved_quantity, track_inventory, label)")
@@ -289,26 +297,22 @@ const BAKER = {
 };
 
 async function main() {
-  const { data: business } = await admin
-    .from("businesses")
-    .select(
-      "id, name, owner_user_id, stripe_connected_account_id, stripe_charges_enabled, returns_policy_text, whatsapp_phone_e164",
-    )
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
-  if (business.whatsapp_phone_e164 !== SANDBOX) {
-    throw new Error(`Sandbox not mapped to ${PILOT_SLUG}`);
-  }
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-i18nlife",
+    tag,
+    extra: {
+      returns_policy_text: POLICY,
+      dispatch_address_line1: "221B Baker Street",
+      dispatch_city: "London",
+      dispatch_postcode: "NW1 6XE",
+    },
+  });
+  receivingNumber = shop.receiving;
+  const business = shop.business;
 
-  const priorPolicy = business.returns_policy_text;
-  await admin
-    .from("businesses")
-    .update({ returns_policy_text: POLICY })
-    .eq("id", business.id);
-
-  const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);
-  const ownerToken = await signIn(owner.user.email);
+  const ownerToken = await signIn(shop.email);
 
   const { product, variant } = await getVariant(business.id);
   const unitPrice = product.price_pence;
@@ -837,19 +841,14 @@ async function main() {
     console.log(texts.fr_policy_reply);
   }
 
-  // restore policy if we overwrote a different one
-  if (priorPolicy !== POLICY) {
-    await admin
-      .from("businesses")
-      .update({ returns_policy_text: priorPolicy })
-      .eq("id", business.id);
-  }
-
   console.log("\n\n========== EXACT TEXTS SUMMARY ==========\n");
   for (const [k, v] of Object.entries(texts)) {
     console.log(`### ${k}`);
     console.log(v ?? "(null)");
     console.log("");
+  }
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
   }
 }
 

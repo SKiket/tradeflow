@@ -21,15 +21,26 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
-import { PILOT_SLUG, trackingPath } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  liveVariants,
+  loadVerifyEnv,
+  newRunId,
+  trackingPath,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const SELLER = process.env.SELLER_PHONE ?? "+447733308706";
+const runId = newRunId("returns");
+const tag = runId.replace(/^returns-/, "").slice(0, 16);
 const RETURNS_TEXT = "Returns accepted within 14 days, unworn, with tags";
+let receivingNumber = "";
+let SELLER = "";
 
 const WA_ONE = "+447700900221";
 const WA_MULTI = "+447700900222";
@@ -58,14 +69,12 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
+const admin = createAdmin();
 const stripe = new Stripe(env.STRIPE_SECRET_KEY, { apiVersion: "2026-06-24.dahlia" });
 
 const results = [];
@@ -105,7 +114,7 @@ async function sendWhatsApp(fromPhone, bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${fromPhone}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Returns Tester",
     Body: bodyText,
     NumMedia: "0",
@@ -357,51 +366,29 @@ async function cleanupOtherUser(email) {
 }
 
 async function main() {
-  const { data: business } = await admin
-    .from("businesses")
-    .select(
-      "id, name, owner_user_id, whatsapp_phone_e164, returns_policy_text, seller_whatsapp_phone_e164, stripe_connected_account_id, stripe_charges_enabled, dispatch_address_line1, dispatch_city, dispatch_postcode",
-    )
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
-  if (business.whatsapp_phone_e164 !== SANDBOX_NUMBER) {
-    throw new Error(`Sandbox number not mapped to ${PILOT_SLUG}`);
-  }
-
-  const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);
-  const ownerEmail = owner?.user?.email;
-  if (!ownerEmail) throw new Error("Owner email not found");
-
-  const { data: products } = await admin
-    .from("products")
-    .select("id, name, price_pence, product_variants(id, label, deleted_at)")
-    .eq("business_id", business.id)
-    .eq("active", true)
-    .is("deleted_at", null)
-    .ilike("name", "%blue mug%");
-  let mug = products?.[0];
-  let mugVariant = (mug?.product_variants ?? []).find((v) => !v.deleted_at);
-  if (!mug || !mugVariant) {
-    const { ensureSeedCatalog, liveVariants } = await import("./lib/verify-harness.mjs");
-    const seeded = await ensureSeedCatalog(admin, business.id);
-    mug = seeded.find((p) => /blue mug/i.test(p.name));
-    mugVariant = liveVariants(mug)[0];
-  }
-  if (!mug || !mugVariant) throw new Error("Classic Blue Mug variant not found");
-
-  const previous = {
-    returns_policy_text: business.returns_policy_text,
-    seller_whatsapp_phone_e164: business.seller_whatsapp_phone_e164,
-  };
-
-  await admin
-    .from("businesses")
-    .update({
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-returns",
+    tag,
+    extra: {
       returns_policy_text: RETURNS_TEXT,
-      seller_whatsapp_phone_e164: SELLER,
-    })
-    .eq("id", business.id);
+      dispatch_address_line1: "221B Baker Street",
+      dispatch_city: "London",
+      dispatch_postcode: "NW1 6XE",
+    },
+  });
+  receivingNumber = shop.receiving;
+  SELLER = shop.sellerPhone;
+  const business = shop.business;
+  const ownerEmail = shop.email;
+
+  const products = await ensureSeedCatalog(admin, business.id, {
+    select: "id, name, price_pence, product_variants(id, label, deleted_at)",
+  });
+  let mug = products.find((p) => /blue mug/i.test(p.name)) ?? products[0];
+  let mugVariant = liveVariants(mug)[0];
+  if (!mug || !mugVariant) throw new Error("Classic Blue Mug variant not found");
 
   const ownerToken = await signIn(ownerEmail);
   const phones = [WA_ONE, WA_MULTI, TRACK, DECLINE, NOT_DELIVERED, REFUND_PHONE, DELIVER_PHONE];
@@ -409,7 +396,6 @@ async function main() {
   console.log(`Business: ${business.name} (${business.id})`);
   console.log(`Mug variant: ${mugVariant.id} @ ${mug.price_pence}p\n`);
 
-  try {
     for (const phone of phones) {
       await cleanPhone(business.id, phone);
     }
@@ -782,15 +768,11 @@ async function main() {
     );
     await cleanupOtherUser(OTHER_EMAIL);
   } finally {
-    await admin
-      .from("businesses")
-      .update({
-        returns_policy_text: previous.returns_policy_text,
-        seller_whatsapp_phone_e164: previous.seller_whatsapp_phone_e164,
-      })
-      .eq("id", business.id);
-    for (const phone of phones) {
-      await cleanPhone(business.id, phone);
+    if (shop) {
+      for (const phone of [WA_ONE, WA_MULTI, TRACK, DECLINE, NOT_DELIVERED, REFUND_PHONE, DELIVER_PHONE]) {
+        await cleanPhone(shop.business.id, phone);
+      }
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
     }
   }
 

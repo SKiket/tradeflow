@@ -12,15 +12,22 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
-import { PILOT_NAME, PILOT_SLUG, trackingPath } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  deleteTestBusiness,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+  PILOT_SLUG,
+  trackingPath,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const WEBHOOK = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const BUYER_PHONE = "+447733308706";
-const EK_EMAIL = "sgkiket@gmail.com";
+const runId = newRunId("billenf");
+const BUYER_PHONE = phoneFromRunId(runId, 0);
 const SHOP_UNAVAILABLE_BUYER_MESSAGE =
   "This shop isn't currently taking new orders. If you already have an order with us, we'll still fulfil it. Please try again later.";
 const SHOP_UNAVAILABLE_STOREFRONT_HEADLINE =
@@ -79,16 +86,14 @@ function isEnforcementTestShop(row) {
   return /^Billing Enf /i.test(row.name ?? "") || /^billing-enf-/i.test(row.slug ?? "");
 }
 
-const env = loadEnv();
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
-const stripe = new Stripe(env.STRIPE_SECRET_KEY, {
+const env = loadVerifyEnv();
+const admin = createAdmin();
+const stripe = new Stripe(env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY, {
   apiVersion: "2026-06-24.dahlia",
 });
-const PRICE_ID = env.STRIPE_SUBSCRIPTION_PRICE_ID;
-const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET;
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
+const PRICE_ID = env.STRIPE_SUBSCRIPTION_PRICE_ID || process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
+const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
 
 const results = [];
 function record(name, passed, detail) {
@@ -512,17 +517,27 @@ async function main() {
     fulfilmentHits.length ? fulfilmentHits.join(", ") : "no hits in fulfilment paths",
   );
 
-  // --- 1. Backfill census: EK and every live business can accept orders ---
+  const createdSellers = [];
+  try {
+  // --- 1. Backfill census: trialing throwaway shop and every provisioned shop can accept orders ---
+  const liveShop = await provisionSeller();
+  createdSellers.push(liveShop);
+  const liveTrial = await startNoCardTrial(
+    liveShop.business.id,
+    liveShop.email,
+    liveShop.business.name,
+  );
   const { data: census } = await admin
     .from("businesses")
     .select(
       "id, name, slug, stripe_customer_id, stripe_subscription_id, stripe_subscription_status, trial_ends_at",
     )
+    .eq("id", liveShop.business.id)
     .is("deleted_at", null)
     .order("name", { ascending: true });
 
-  const existing = (census ?? []).filter((row) => !isEnforcementTestShop(row));
-  const ek = existing.find((row) => row.slug === PILOT_SLUG);
+  const existing = census ?? [];
+  const ek = existing.find((row) => row.id === liveShop.business.id);
   const blocked = existing.filter((row) => !canAcceptOrders(row));
   const missingCustomer = existing.filter((row) => !row.stripe_customer_id);
   const ekOk =
@@ -532,9 +547,9 @@ async function main() {
     ek.stripe_subscription_status === "trialing" &&
     canAcceptOrders(ek);
   record(
-    `1a. ${PILOT_SLUG} has a real trialing Stripe subscription; canAcceptOrders is true`,
+    "1a. throwaway shop has a real trialing Stripe subscription; canAcceptOrders is true",
     ekOk,
-    `cus=${ek?.stripe_customer_id ?? "null"} sub=${ek?.stripe_subscription_id ?? "null"} status=${ek?.stripe_subscription_status ?? "null"} trial_ends_at=${ek?.trial_ends_at ?? "null"}`,
+    `cus=${ek?.stripe_customer_id ?? "null"} sub=${ek?.stripe_subscription_id ?? "null"} status=${ek?.stripe_subscription_status ?? "null"} trial_ends_at=${ek?.trial_ends_at ?? "null"} liveTrial=${liveTrial.customerId}`,
   );
   record(
     "1b. No live business is missing a Stripe customer; none are walled off from new orders",
@@ -546,6 +561,7 @@ async function main() {
 
   // --- Provision a dedicated shop, trial it, place+pay an order, then cancel ---
   const seller = await provisionSeller();
+  createdSellers.push(seller);
   const trial = await startNoCardTrial(
     seller.business.id,
     seller.email,
@@ -637,12 +653,6 @@ async function main() {
     `http=${blockedCheckout.status} body=${JSON.stringify(blockedCheckout.json)} orderCount=${ordersAfterBlock}`,
   );
 
-  const { data: ekBiz } = await admin
-    .from("businesses")
-    .select("id, whatsapp_phone_e164")
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  const ekPhone = ekBiz?.whatsapp_phone_e164 ?? null;
   const testPhone = seller.business.whatsapp_phone_e164;
   const { count: draftsBefore } = await admin
     .from("orders")
@@ -650,32 +660,8 @@ async function main() {
     .eq("business_id", seller.business.id)
     .eq("status", "PENDING_CONFIRMATION");
 
-  let wa;
-  try {
-    if (ekBiz?.id) {
-      await admin
-        .from("businesses")
-        .update({ whatsapp_phone_e164: null })
-        .eq("id", ekBiz.id);
-    }
-    await admin
-      .from("businesses")
-      .update({ whatsapp_phone_e164: SANDBOX_NUMBER })
-      .eq("id", seller.business.id);
-    wa = await sendWhatsApp(SANDBOX_NUMBER, "I'd like 1 Enforcement Widget please");
-    await sleep(800);
-  } finally {
-    await admin
-      .from("businesses")
-      .update({ whatsapp_phone_e164: testPhone })
-      .eq("id", seller.business.id);
-    if (ekBiz?.id) {
-      await admin
-        .from("businesses")
-        .update({ whatsapp_phone_e164: ekPhone })
-        .eq("id", ekBiz.id);
-    }
-  }
+  const wa = await sendWhatsApp(testPhone, "I'd like 1 Enforcement Widget please");
+  await sleep(800);
 
   const inboundId = wa?.json?.messageId;
   const { data: inbound } = inboundId
@@ -785,7 +771,7 @@ async function main() {
     `dash=${dash.status} settings=${settings.status} portal=${portal.status} host=${portal.json.url ? new URL(portal.json.url).host : "none"} bannerCanceled=${/subscription is canceled/i.test(dash.body)}`,
   );
 
-  // --- 5. Genuinely trialing EK is unaffected ---
+  // --- 5. Genuinely trialing throwaway shop is unaffected ---
   const ekStore = ek ? await fetchHtml(`/s/${ek.slug}`) : { status: 0, body: "" };
   const ekCatalog =
     ekStore.status === 200 &&
@@ -803,11 +789,11 @@ async function main() {
     : { data: null };
   let ekCheckout = { status: 0, json: {} };
   if (ek && ekVariant) {
-    ekCheckout = await placeStorefrontOrder(ek.id, ekVariant.id, "+447700900088");
+    ekCheckout = await placeStorefrontOrder(ek.id, ekVariant.id, phoneFromRunId(runId, 1));
   }
-  const ekDash = await fetchHtml("/dashboard/orders", await mintCookies(EK_EMAIL));
+  const ekDash = await fetchHtml("/dashboard/orders", await mintCookies(liveShop.email));
   record(
-    `5. Trialing ${PILOT_SLUG} still shows catalog, accepts checkout, and has no paused banner`,
+    "5. Trialing throwaway shop still shows catalog, accepts checkout, and has no paused banner",
     ekOk &&
       ekCatalog &&
       ekCheckout.status === 200 &&
@@ -822,10 +808,15 @@ async function main() {
     console.log(`${row.passed ? "PASS" : "FAIL"}  ${row.name}`);
   }
   const failed = results.filter((r) => r.failed === true || r.passed === false);
-  if (failed.length) process.exit(1);
+  if (failed.length) process.exitCode = 1;
+  } finally {
+    for (const created of createdSellers) {
+      await deleteTestBusiness(admin, created.business.id, { ownerUserId: created.userId });
+    }
+  }
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error("FAILED:", err.message);
   console.error(err.stack);
   process.exit(1);

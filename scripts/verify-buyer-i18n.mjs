@@ -7,15 +7,24 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const BUYER = "+447733308706";
+const runId = newRunId("buyeri18n");
+const tag = runId.replace(/^buyeri18n-/, "").slice(0, 16);
+const BUYER = phoneFromRunId(runId, 0);
+let receivingNumber = "";
 
 function loadEnv() {
   const env = {};
@@ -29,11 +38,9 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const admin = createAdmin();
 
 const results = [];
 function record(name, passed, detail) {
@@ -60,7 +67,7 @@ async function sendWhatsApp(bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "I18n Tester",
     Body: bodyText,
     NumMedia: "0",
@@ -177,26 +184,19 @@ function checkEnglishUnchanged() {
 }
 
 async function main() {
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, name, whatsapp_phone_e164, returns_policy_text")
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
-  if (business.whatsapp_phone_e164 !== SANDBOX_NUMBER) {
-    throw new Error(`Sandbox number not mapped to ${PILOT_SLUG}`);
-  }
-
-  // Ensure returns policy for French support Q
-  if (!(business.returns_policy_text ?? "").trim()) {
-    await admin
-      .from("businesses")
-      .update({
-        returns_policy_text:
-          "Returns accepted within 14 days of delivery. Buyer pays return postage.",
-      })
-      .eq("id", business.id);
-  }
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-buyeri18n",
+    tag,
+    extra: {
+      returns_policy_text:
+        "Returns accepted within 14 days of delivery. Buyer pays return postage.",
+    },
+  });
+  receivingNumber = shop.receiving;
+  const business = shop.business;
+  await ensureSeedCatalog(admin, business.id);
 
   console.log(`Business: ${business.name} (${business.id})\n`);
 
@@ -495,7 +495,7 @@ async function main() {
   record(
     "8. French voice note (real phone) — pending user",
     false,
-    "Not marked passed: please record a French voice note to the sandbox from +447733308706 after production deploy.",
+    `Not marked passed: please record a French voice note to the throwaway shop receiving number from ${BUYER} after production deploy.`,
   );
 
   const failed = results.filter((r) => !r.passed && !r.name.startsWith("8.")).length;
@@ -503,7 +503,13 @@ async function main() {
   console.log(
     `\n${results.length - failed - pending}/${results.length - pending} automated checks passed (${pending} pending real phone)`,
   );
-  process.exit(failed ? 1 : 0);
+  process.exitCode = failed ? 1 : 0;
+  } finally {
+    if (shop) {
+      await cleanBuyerState(shop.business.id);
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+    }
+  }
 }
 
 main().catch((err) => {

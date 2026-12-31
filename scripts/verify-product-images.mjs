@@ -20,14 +20,19 @@ import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import {
   ISOLATION_TENANT_A,
-  PILOT_SLUG,
+  createAdmin,
+  createMappedThrowawayShop,
   deleteIsolationTenantA,
+  deleteTestBusiness,
   ensureIsolationTenantA,
+  loadVerifyEnv,
+  newRunId,
 } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
-const EK_EMAIL = "sgkiket@gmail.com";
+const runId = newRunId("img");
+const tag = runId.replace(/^img-/, "").slice(0, 16);
 const TENANT_A = ISOLATION_TENANT_A;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME = new Set([
@@ -141,12 +146,10 @@ function metaContent(html, attr, key) {
   return raw ? decodeEntities(raw) : null;
 }
 
-const env = loadEnv();
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const admin = createAdmin();
 
 const stamp = Date.now();
 const QUAD = `Gallery Quad ${stamp}`;
@@ -325,20 +328,26 @@ async function deleteProducts(ids) {
 async function main() {
   const ensured = await ensureIsolationTenantA(admin);
   const tenantA = ensured.business;
+  let shop = null;
   try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-img",
+    tag,
+    borrowConnect: false,
+  });
   const { data: ek, error: ekError } = await admin
     .from("businesses")
     .select("id, slug, name, logo_url, banner_url")
-    .eq("slug", PILOT_SLUG)
+    .eq("id", shop.business.id)
     .is("deleted_at", null)
     .maybeSingle();
   if (ekError) throw new Error(ekError.message);
-  if (!ek) throw new Error(`${PILOT_SLUG} not found`);
+  if (!ek) throw new Error("throwaway shop not found");
 
   console.log(`BASE ${BASE}`);
   console.log(`EK ${ek.name} slug=${ek.slug} id=${ek.id}\n`);
 
-  const seller = await mintSeller(EK_EMAIL);
+  const seller = await mintSeller(shop.email);
   const createdIds = [];
 
   try {
@@ -377,7 +386,7 @@ async function main() {
     const emptyId = await createProduct(seller, ek.id, EMPTY, null);
     createdIds.push(emptyId);
 
-    const cookies = await mintCookies(EK_EMAIL);
+    const cookies = await mintCookies(shop.email);
     const switchRes = await fetch(`${BASE}/api/dashboard/active-business`, {
       method: "POST",
       headers: {
@@ -572,6 +581,13 @@ async function main() {
   console.log("========================================");
   return allPassed ? 0 : 1;
   } finally {
+    if (shop) {
+      try {
+        await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+      } catch (cleanupErr) {
+        console.warn("throwaway cleanup:", cleanupErr.message);
+      }
+    }
     try {
       await deleteIsolationTenantA(admin);
     } catch (cleanupErr) {

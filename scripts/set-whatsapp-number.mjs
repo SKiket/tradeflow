@@ -12,7 +12,15 @@ import { PILOT_SLUG } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SANDBOX_NUMBER = "+14155238886";
-const TARGET_SLUG = process.argv[2] ?? PILOT_SLUG;
+const TARGET_SLUG = process.argv[2];
+if (!TARGET_SLUG) {
+  console.error("Usage: node scripts/set-whatsapp-number.mjs <throwaway-slug>");
+  process.exit(1);
+}
+if (TARGET_SLUG === PILOT_SLUG || TARGET_SLUG.startsWith("herbal")) {
+  console.error(`Refusing to map WhatsApp onto ${PILOT_SLUG}`);
+  process.exit(1);
+}
 
 function loadEnv() {
   const env = {};
@@ -41,12 +49,24 @@ async function main() {
   if (error) throw new Error(error.message);
   if (!target) throw new Error(`No business with slug "${TARGET_SLUG}"`);
 
-  // Clear the number from any business currently holding it.
+  // Clear the number from other throwaway holders only. Never write the pilot.
+  const { data: holdersNow } = await admin
+    .from("businesses")
+    .select("id, name, slug")
+    .eq("whatsapp_phone_e164", SANDBOX_NUMBER)
+    .neq("id", target.id);
+  for (const b of holdersNow ?? []) {
+    if (b.slug === PILOT_SLUG || String(b.slug || "").startsWith("herbal")) {
+      console.error(`Refusing to clear sandbox number from ${b.slug}`);
+      process.exit(1);
+    }
+  }
   const { data: cleared } = await admin
     .from("businesses")
     .update({ whatsapp_phone_e164: null })
     .eq("whatsapp_phone_e164", SANDBOX_NUMBER)
     .neq("id", target.id)
+    .neq("slug", PILOT_SLUG)
     .select("id, name");
   for (const b of cleared ?? []) {
     console.log(`Cleared sandbox number from: ${b.name} (${b.id})`);

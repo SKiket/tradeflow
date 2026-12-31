@@ -13,13 +13,23 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886"; // Twilio WhatsApp sandbox
-const SENDER_A = "+447700900001";
-const SENDER_B = "+447700900002";
+const runId = newRunId("wanorm");
+const tag = runId.replace(/^wanorm-/, "").slice(0, 16);
+const SENDER_A = phoneFromRunId(runId, 0);
+const SENDER_B = phoneFromRunId(runId, 1);
+let receivingNumber = "";
 
 function loadEnv() {
   const env = {};
@@ -33,11 +43,9 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const admin = createAdmin();
 
 const results = [];
 function record(name, passed, detail) {
@@ -100,26 +108,19 @@ function authedClient(accessToken) {
 }
 
 async function main() {
-  // --- Setup: target business + sandbox number ---
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, name, owner_user_id")
-    .is("deleted_at", null)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (!business) throw new Error("No business found to test against.");
-
-  await admin
-    .from("businesses")
-    .update({ whatsapp_phone_e164: SANDBOX_NUMBER })
-    .eq("id", business.id);
-
-  const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);
-  const ownerEmail = owner.user?.email;
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-wanorm",
+    tag,
+    borrowConnect: false,
+  });
+  receivingNumber = shop.receiving;
+  const business = shop.business;
+  const ownerEmail = shop.email;
   console.log(`Target business: ${business.name} (${business.id})`);
   console.log(`Owner: ${ownerEmail}`);
-  console.log(`WhatsApp number: ${SANDBOX_NUMBER}\n`);
+  console.log(`WhatsApp number: ${receivingNumber}\n`);
 
   // --- Clean prior test data for a repeatable run ---
   const { data: oldCustomers } = await admin
@@ -136,7 +137,7 @@ async function main() {
   // --- Test 1: text from a new number ---
   const r1 = await sendWhatsApp({
     From: `whatsapp:${SENDER_A}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Alice Test",
     Body: "Hi, do you have size 10 in stock?",
     NumMedia: "0",
@@ -150,7 +151,7 @@ async function main() {
   // --- Test 2: second message, same sender ---
   const r2 = await sendWhatsApp({
     From: `whatsapp:${SENDER_A}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Alice Test",
     Body: "Actually, make it size 11.",
     NumMedia: "0",
@@ -167,7 +168,7 @@ async function main() {
   // --- Test 3: message from a different number ---
   const r3 = await sendWhatsApp({
     From: `whatsapp:${SENDER_B}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Bob Test",
     Body: "What's the price?",
     NumMedia: "0",
@@ -185,7 +186,7 @@ async function main() {
   const mediaUrl = "https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages/MMtest/Media/MEtest";
   const r4 = await sendWhatsApp({
     From: `whatsapp:${SENDER_A}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Alice Test",
     Body: "Here's the photo",
     NumMedia: "1",
@@ -288,7 +289,10 @@ async function main() {
   const allPassed = results.every((r) => r.passed);
   console.log(allPassed ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
   console.log("========================================");
-  process.exit(allPassed ? 0 : 1);
+  process.exitCode = allPassed ? 0 : 1;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((err) => {

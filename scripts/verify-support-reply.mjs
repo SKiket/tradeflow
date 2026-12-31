@@ -14,42 +14,36 @@
  *   node scripts/verify-support-reply.mjs
  */
 import { createHmac } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  liveVariants,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const BUYER = "+447733308706";
-const SELLER = process.env.SELLER_PHONE ?? "+447733308706";
+const runId = newRunId("suprep");
+const tag = runId.replace(/^suprep-/, "").slice(0, 16);
+const BUYER = phoneFromRunId(runId, 0);
+let SELLER = "";
+let receivingNumber = "";
 const RETURNS_TEXT =
   "Returns accepted within 14 days, unworn, with tags";
 const OTHER_FALLBACK =
   "Sorry, I didn't quite catch that — did you want to place an order, or is there something else I can help with?";
 
-function loadEnv() {
-  const env = {};
-  for (const line of readFileSync(resolve(root, ".env.local"), "utf8").split("\n")) {
-    const t = line.trim();
-    if (!t || t.startsWith("#")) continue;
-    const eq = t.indexOf("=");
-    if (eq === -1) continue;
-    env[t.slice(0, eq)] = t.slice(eq + 1);
-  }
-  return env;
-}
-
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const admin = createAdmin();
 
 const results = [];
 const transcripts = [];
@@ -78,7 +72,7 @@ async function sendWhatsApp(bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Support Reply Tester",
     Body: bodyText,
     NumMedia: "0",
@@ -135,31 +129,9 @@ async function cleanBuyerState(businessId) {
 }
 
 async function ensureCatalog(businessId) {
-  const { data: products } = await admin
-    .from("products")
-    .select("id, name, price_pence, product_variants(id, label, deleted_at)")
-    .eq("business_id", businessId)
-    .eq("active", true)
-    .is("deleted_at", null)
-    .ilike("description", "%[order_parse_seed]%");
-  if (products?.length) return products;
-
-  console.log("No seed catalog — seeding…");
-  const seeded = spawnSync("node", ["scripts/seed-ek-pousser-catalog.mjs"], {
-    cwd: root,
-    encoding: "utf8",
+  return ensureSeedCatalog(admin, businessId, {
+    select: "id, name, price_pence, product_variants(id, label, deleted_at)",
   });
-  if (seeded.status !== 0) {
-    throw new Error(seeded.stderr || seeded.stdout || "seed failed");
-  }
-  const refreshed = await admin
-    .from("products")
-    .select("id, name, price_pence, product_variants(id, label, deleted_at)")
-    .eq("business_id", businessId)
-    .eq("active", true)
-    .is("deleted_at", null)
-    .ilike("description", "%[order_parse_seed]%");
-  return refreshed.data ?? [];
 }
 
 async function seedSupportReplyConfig() {
@@ -181,42 +153,30 @@ async function seedSupportReplyConfig() {
 async function main() {
   await seedSupportReplyConfig();
 
-  const { data: business } = await admin
-    .from("businesses")
-    .select(
-      "id, name, whatsapp_phone_e164, returns_policy_text, dispatch_days, seller_whatsapp_phone_e164, ai_tone",
-    )
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
-  if (business.whatsapp_phone_e164 !== SANDBOX_NUMBER) {
-    throw new Error(`Sandbox number not mapped to ${PILOT_SLUG}`);
-  }
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-suprep",
+    tag,
+    extra: {
+      returns_policy_text: RETURNS_TEXT,
+      dispatch_days: [1, 3, 5],
+    },
+  });
+  receivingNumber = shop.receiving;
+  SELLER = shop.sellerPhone;
+  const business = shop.business;
 
   const products = await ensureCatalog(business.id);
   const blueMug = products.find((p) => /blue mug/i.test(p.name));
-
-  const previous = {
-    returns_policy_text: business.returns_policy_text,
-    dispatch_days: business.dispatch_days,
-    seller_whatsapp_phone_e164: business.seller_whatsapp_phone_e164,
-  };
-
-  await admin
-    .from("businesses")
-    .update({
-      returns_policy_text: RETURNS_TEXT,
-      dispatch_days: [1, 3, 5],
-      seller_whatsapp_phone_e164: SELLER,
-    })
-    .eq("id", business.id);
+  void blueMug;
+  void liveVariants;
 
   console.log(`Business: ${business.name} (${business.id})`);
   console.log(`Returns policy set to: ${RETURNS_TEXT}`);
   console.log(`Seller notify phone: ${SELLER}`);
   console.log(`Buyer: ${BUYER}\n`);
 
-  try {
     // ========== Case 1: answerable question ==========
     await cleanBuyerState(business.id);
     const q1Text = "what's your return policy?";
@@ -368,14 +328,7 @@ async function main() {
 
     await cleanBuyerState(business.id);
   } finally {
-    await admin
-      .from("businesses")
-      .update({
-        returns_policy_text: previous.returns_policy_text,
-        dispatch_days: previous.dispatch_days,
-        seller_whatsapp_phone_e164: previous.seller_whatsapp_phone_e164,
-      })
-      .eq("id", business.id);
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
   }
 
   console.log("\n========================================");

@@ -11,8 +11,13 @@
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  loadVerifyEnv,
+  newRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,10 +36,10 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const admin = createAdmin();
+const runId = newRunId("wasend");
+const tag = runId.replace(/^wasend-/, "").slice(0, 16);
 
 const results = [];
 function record(name, passed, detail) {
@@ -44,27 +49,20 @@ function record(name, passed, detail) {
 }
 
 async function main() {
-  const { data: ownerBiz } = await admin
-    .from("businesses")
-    .select("owner_user_id")
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!ownerBiz) throw new Error(`${PILOT_SLUG} not found`);
-
-  const slug = `wa-send-err-${Date.now()}`;
-  const { data: tempBiz, error: tempErr } = await admin
-    .from("businesses")
-    .insert({
-      owner_user_id: ownerBiz.owner_user_id,
-      name: "WA Send Error Test",
-      slug,
-      whatsapp_phone_e164: null,
-    })
-    .select("id")
-    .single();
-  if (tempErr) throw new Error(tempErr.message);
-
+  let shop = null;
   try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-wasend",
+    tag,
+    borrowConnect: false,
+  });
+  const { error: clearPhoneErr } = await admin
+    .from("businesses")
+    .update({ whatsapp_phone_e164: null })
+    .eq("id", shop.business.id);
+  if (clearPhoneErr) throw new Error(clearPhoneErr.message);
+  const tempBiz = shop.business;
+
     const errRes = await fetch(`${BASE}/api/internal/test-whatsapp-send`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -84,9 +82,11 @@ async function main() {
         errJson.error.includes("whatsapp_phone_e164"),
       JSON.stringify(errJson),
     );
-  } finally {
-    await admin.from("businesses").delete().eq("id", tempBiz.id);
-  }
+
+  await admin
+    .from("businesses")
+    .update({ whatsapp_phone_e164: shop.receiving })
+    .eq("id", shop.business.id);
 
   if (!TO_PHONE) {
     console.log(
@@ -97,7 +97,7 @@ async function main() {
     const sendRes = await fetch(`${BASE}/api/internal/test-whatsapp-send`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ toPhoneE164: TO_PHONE, text }),
+      body: JSON.stringify({ businessId: shop.business.id, toPhoneE164: TO_PHONE, text }),
     });
     const sendJson = await sendRes.json();
     record(
@@ -140,7 +140,10 @@ async function main() {
   const allPassed = results.every((r) => r.passed);
   console.log(allPassed ? "ALL RUN TESTS PASSED" : "SOME TESTS FAILED");
   console.log("========================================");
-  process.exit(allPassed ? 0 : 1);
+  process.exitCode = allPassed ? 0 : 1;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((err) => {

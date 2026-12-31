@@ -13,13 +13,24 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  liveVariants,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
-const SANDBOX_NUMBER = "+14155238886";
-const BUYER = "+447733308706";
+const runId = newRunId("paychase");
+const tag = runId.replace(/^paychase-/, "").slice(0, 16);
+const BUYER = phoneFromRunId(runId, 0);
+let shop = null;
 const CRON_PATH = "/api/cron/payment-chase";
 
 function loadEnv() {
@@ -34,12 +45,10 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
-const stripe = new Stripe(env.STRIPE_SECRET_KEY);
-const CRON_SECRET = env.CRON_SHARED_SECRET;
+const env = loadVerifyEnv();
+const admin = createAdmin();
+const stripe = new Stripe(env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY);
+const CRON_SECRET = env.CRON_SHARED_SECRET || process.env.CRON_SHARED_SECRET;
 
 const results = [];
 function record(name, passed, detail) {
@@ -85,39 +94,36 @@ async function countOutbound(threadId, needle) {
   return (data ?? []).length;
 }
 
-async function loadSandboxContext() {
-  const { data: business, error: bizError } = await admin
-    .from("businesses")
-    .select("id, stripe_connected_account_id")
-    .eq("whatsapp_phone_e164", SANDBOX_NUMBER)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (bizError || !business) {
-    throw new Error(`Sandbox business not found: ${bizError?.message ?? "none"}`);
-  }
+async function loadThrowawayContext() {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-paychase",
+    tag,
+  });
+  const business = shop.business;
 
   const { data: customer, error: custError } = await admin
     .from("customers")
+    .insert({
+      business_id: business.id,
+      phone_e164: BUYER,
+      name: "Payment Chase Buyer",
+    })
     .select("id")
-    .eq("business_id", business.id)
-    .eq("phone_e164", BUYER)
-    .is("deleted_at", null)
-    .maybeSingle();
+    .single();
   if (custError || !customer) {
     throw new Error(`Buyer customer not found: ${custError?.message ?? "none"}`);
   }
 
-  const { data: variant, error: varError } = await admin
-    .from("product_variants")
-    .select("id, stock_quantity, reserved_quantity, track_inventory, products(price_pence, name)")
-    .eq("business_id", business.id)
-    .eq("track_inventory", true)
-    .is("deleted_at", null)
-    .limit(1)
-    .maybeSingle();
-  if (varError || !variant) {
-    throw new Error(`No tracked variant: ${varError?.message ?? "none"}`);
-  }
+  const products = await ensureSeedCatalog(admin, business.id, {
+    select: "id, name, price_pence, product_variants(id, stock_quantity, reserved_quantity, track_inventory, deleted_at)",
+  });
+  const mug = products.find((p) => /blue mug/i.test(p.name)) ?? products[0];
+  const live = liveVariants(mug)[0];
+  if (!live) throw new Error("No tracked variant");
+  const variant = {
+    ...live,
+    products: { price_pence: mug.price_pence, name: mug.name },
+  };
 
   const { data: latestMsg } = await admin
     .from("messages")
@@ -230,7 +236,8 @@ async function main() {
     throw new Error("CRON_SHARED_SECRET missing from .env.local");
   }
 
-  const ctx = await loadSandboxContext();
+  try {
+  const ctx = await loadThrowawayContext();
   console.log("business", ctx.business.id);
   console.log("thread", ctx.threadId);
 
@@ -377,7 +384,10 @@ async function main() {
 
   const failed = results.filter((r) => !r.passed);
   console.log("\n" + (failed.length ? `${failed.length} FAILED` : "ALL PASSED"));
-  process.exit(failed.length ? 1 : 0);
+  process.exitCode = failed.length ? 1 : 0;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((err) => {

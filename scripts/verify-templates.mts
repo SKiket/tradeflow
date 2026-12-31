@@ -7,7 +7,13 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  loadVerifyEnv,
+  newRunId,
+} from "./lib/verify-harness.mjs";
 
 import {
   clearLastTwilioRequest,
@@ -39,16 +45,12 @@ function loadEnv() {
   return env;
 }
 
-const fileEnv = loadEnv();
-for (const [k, v] of Object.entries(fileEnv)) {
-  if (!process.env[k]) process.env[k] = v;
-}
-
-const admin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } },
-);
+loadVerifyEnv();
+const admin = createAdmin();
+const runId = newRunId("tmpl");
+const tag = runId.replace(/^tmpl-/, "").slice(0, 16);
+let shop: Awaited<ReturnType<typeof createMappedThrowawayShop>> | null = null;
+let receivingNumber = "";
 
 const results: Array<{ ok: boolean; name: string; detail: string }> = [];
 function pass(name: string, detail = "") {
@@ -66,15 +68,13 @@ const TEST_PHONE = "+447700900111";
 const DRY_PHONE = "+447911111111"; // not reserved — dry-run / mock poster
 
 async function ensureBusiness(): Promise<string> {
-  const { data } = await admin
-    .from("businesses")
-    .select("id, whatsapp_phone_e164")
-    .is("deleted_at", null)
-    .not("whatsapp_phone_e164", "is", null)
-    .limit(1)
-    .maybeSingle();
-  if (!data?.id) throw new Error("No business with whatsapp_phone_e164");
-  return data.id as string;
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-tmpl",
+    tag,
+    borrowConnect: false,
+  });
+  receivingNumber = shop.receiving;
+  return shop.business.id as string;
 }
 
 async function ensureCustomer(params: {
@@ -166,6 +166,7 @@ async function clearApproved(key: string, language: string) {
 async function main() {
   console.log("=== Step 16/16b template verify (mocked Twilio) ===\n");
 
+  try {
   const businessId = await ensureBusiness();
   const captured: Array<ReturnType<typeof getLastTwilioRequest>> = [];
 
@@ -399,7 +400,7 @@ async function main() {
       raw_payload: {
         provider: "twilio",
         to: DRY_PHONE,
-        from: "+14155238886",
+        from: receivingNumber,
         queued_at: new Date().toISOString(),
         template: {
           key: "order_delivered",
@@ -693,7 +694,10 @@ async function main() {
       : `TEMPLATE VERIFY: FAILED (${failed.length})`,
   );
   console.log("========================================");
-  process.exit(failed.length === 0 ? 0 : 1);
+  process.exitCode = failed.length === 0 ? 0 : 1;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((err) => {

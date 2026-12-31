@@ -18,14 +18,24 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  liveVariants,
+  loadVerifyEnv,
+  newRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const SELLER = process.env.SELLER_PHONE ?? "+447733308706";
+const runId = newRunId("supstat");
+const tag = runId.replace(/^supstat-/, "").slice(0, 16);
+let SELLER = "";
+let receivingNumber = "";
 const RETURNS_TEXT = "Returns accepted within 14 days, unworn, with tags";
 const DISPATCHED_BUYER = "+447700900201";
 const PAID_BUYER = "+447700900202";
@@ -52,11 +62,9 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const admin = createAdmin();
 
 const results = [];
 const transcripts = [];
@@ -85,7 +93,7 @@ async function sendWhatsApp(fromPhone, bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${fromPhone}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Order Status Tester",
     Body: bodyText,
     NumMedia: "0",
@@ -198,19 +206,20 @@ async function createOrder(params) {
 }
 
 async function main() {
-  const { data: business } = await admin
-    .from("businesses")
-    .select(
-      "id, name, whatsapp_phone_e164, returns_policy_text, dispatch_days, seller_whatsapp_phone_e164",
-    )
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
-  if (business.whatsapp_phone_e164 !== SANDBOX_NUMBER) {
-    throw new Error(`Sandbox number not mapped to ${PILOT_SLUG}`);
-  }
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-supstat",
+    tag,
+    extra: {
+      returns_policy_text: RETURNS_TEXT,
+      dispatch_days: [1, 3, 5],
+    },
+  });
+  receivingNumber = shop.receiving;
+  SELLER = shop.sellerPhone;
+  const business = shop.business;
 
-  const { ensureSeedCatalog, liveVariants } = await import("./lib/verify-harness.mjs");
   const products = await ensureSeedCatalog(admin, business.id, {
     select: "id, name, price_pence, product_variants(id, label, deleted_at)",
   });
@@ -218,25 +227,9 @@ async function main() {
   const mugVariant = liveVariants(mug)[0];
   if (!mug || !mugVariant) throw new Error("Classic Blue Mug variant not found");
 
-  const previous = {
-    returns_policy_text: business.returns_policy_text,
-    dispatch_days: business.dispatch_days,
-    seller_whatsapp_phone_e164: business.seller_whatsapp_phone_e164,
-  };
-
-  await admin
-    .from("businesses")
-    .update({
-      returns_policy_text: RETURNS_TEXT,
-      dispatch_days: [1, 3, 5],
-      seller_whatsapp_phone_e164: SELLER,
-    })
-    .eq("id", business.id);
-
   console.log(`Business: ${business.name} (${business.id})`);
   console.log(`Mug variant: ${mugVariant.id} @ ${mug.price_pence}p\n`);
 
-  try {
     await cleanPhone(business.id, DISPATCHED_BUYER);
     await cleanPhone(business.id, PAID_BUYER);
     await cleanPhone(business.id, NONE_BUYER);
@@ -461,17 +454,12 @@ async function main() {
       escalate: s1?.escalateToSeller,
     });
   } finally {
-    await cleanPhone(business.id, DISPATCHED_BUYER);
-    await cleanPhone(business.id, PAID_BUYER);
-    await cleanPhone(business.id, NONE_BUYER);
-    await admin
-      .from("businesses")
-      .update({
-        returns_policy_text: previous.returns_policy_text,
-        dispatch_days: previous.dispatch_days,
-        seller_whatsapp_phone_e164: previous.seller_whatsapp_phone_e164,
-      })
-      .eq("id", business.id);
+    if (shop) {
+      await cleanPhone(shop.business.id, DISPATCHED_BUYER);
+      await cleanPhone(shop.business.id, PAID_BUYER);
+      await cleanPhone(shop.business.id, NONE_BUYER);
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+    }
   }
 
   console.log("\n========================================");

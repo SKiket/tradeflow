@@ -42,8 +42,9 @@ const supabase = createClient(
 async function main() {
   const { data: businesses, error } = await supabase
     .from("businesses")
-    .select("id, name, stripe_connected_account_id")
-    .not("stripe_connected_account_id", "is", null);
+    .select("id, name, slug, stripe_connected_account_id")
+    .not("stripe_connected_account_id", "is", null)
+    .neq("slug", "herbal-tisane-shop");
 
   if (error) {
     console.error("DB query failed:", error.message);

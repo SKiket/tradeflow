@@ -124,6 +124,7 @@ async function main() {
     )
     .is("deleted_at", null)
     .is("stripe_customer_id", null)
+    .neq("slug", "herbal-tisane-shop")
     .order("name", { ascending: true });
 
   if (error) throw new Error(error.message);

@@ -18,7 +18,15 @@ import {
   maybeUpdatePreferredLanguage,
 } from "../src/lib/i18n/language.ts";
 import { createDraftOrderFromParse } from "../src/lib/orders/create-draft-order.ts";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -43,16 +51,10 @@ function loadEnv() {
   return env;
 }
 
-const fileEnv = loadEnv();
-for (const [k, v] of Object.entries(fileEnv)) {
-  if (!process.env[k]) process.env[k] = v;
-}
-
-const admin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } },
-);
+loadVerifyEnv();
+const admin = createAdmin();
+const runId = newRunId("d1");
+const tag = runId.replace(/^d1-/, "").slice(0, 16);
 
 const results: Array<{ ok: boolean; name: string; detail: string }> = [];
 function pass(name: string, detail = "") {
@@ -79,14 +81,16 @@ async function main() {
     fail("4. Language rule");
   }
 
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, whatsapp_phone_e164")
-    .eq("slug", PILOT_SLUG)
-    .single();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
+  let shop: Awaited<ReturnType<typeof createMappedThrowawayShop>> | null = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-d1",
+    tag,
+  });
+  const business = shop.business;
+  await ensureSeedCatalog(admin, business.id);
 
-  const TEST_PHONE = "+447700900301";
+  const TEST_PHONE = phoneFromRunId(runId, 1);
   let { data: customer } = await admin
     .from("customers")
     .select("id")
@@ -132,7 +136,7 @@ async function main() {
   }
 
   // Seed draft 2× for revert test
-  const REALISH = "+447733308706";
+  const REALISH = phoneFromRunId(runId, 2);
   let { data: realCustomer } = await admin
     .from("customers")
     .select("id")
@@ -437,7 +441,10 @@ async function main() {
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
-  if (failed.length) process.exit(1);
+  process.exitCode = failed.length ? 1 : 0;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((e) => {

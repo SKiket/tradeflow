@@ -12,6 +12,14 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import { createRequire } from "node:module";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  loadVerifyEnv,
+  newRunId,
+} from "./lib/verify-harness.mjs";
 
 const require = createRequire(import.meta.url);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,17 +39,18 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET;
-const CRON_SECRET = env.CRON_SHARED_SECRET;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
-const stripe = new Stripe(env.STRIPE_SECRET_KEY, {
+const env = loadVerifyEnv();
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
+const CRON_SECRET = env.CRON_SHARED_SECRET || process.env.CRON_SHARED_SECRET;
+const admin = createAdmin();
+const stripe = new Stripe(env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY, {
   apiVersion: "2026-06-24.dahlia",
 });
+const runId = newRunId("disputes");
+const tag = runId.replace(/^disputes-/, "").slice(0, 16);
+let shop = null;
 
 const results = [];
 const cleanup = {
@@ -94,6 +103,10 @@ async function cleanupTestArtifacts() {
       `hold=${biz?.dispute_balance_hold}`,
     );
   }
+  if (shop) {
+    await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+    shop = null;
+  }
 }
 
 function signStripe(payload, timestamp = Math.floor(Date.now() / 1000)) {
@@ -143,8 +156,6 @@ async function verifyUnmatchedSentryGating() {
     tmp,
     `
 import {
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
-
   reportUnmatchedDisputeOrder,
   UNMATCHED_DISPUTE_ORDER_MESSAGE,
 } from "../src/lib/disputes/unmatched-order-report.ts";
@@ -395,12 +406,17 @@ async function createDeliveredOrder(business, customer, variant, unitPrice) {
 }
 
 async function main() {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-disputes",
+    tag,
+  });
+  await ensureSeedCatalog(admin, shop.business.id);
   const { data: business } = await admin
     .from("businesses")
     .select(
       "id, name, owner_user_id, stripe_connected_account_id, stripe_charges_enabled, returns_policy_text",
     )
-    .eq("slug", PILOT_SLUG)
+    .eq("id", shop.business.id)
     .maybeSingle();
   if (!business?.stripe_charges_enabled) {
     throw new Error("Business Stripe not charge-ready");
@@ -962,33 +978,30 @@ async function runCases(business) {
   );
 
   // ---------- 8. Cross-tenant ----------
-  const { data: otherBiz } = await admin
-    .from("businesses")
-    .select("id, owner_user_id")
-    .neq("id", business.id)
-    .limit(1)
-    .maybeSingle();
-  if (otherBiz) {
-    const { data: otherOwner } = await admin.auth.admin.getUserById(
-      otherBiz.owner_user_id,
+  let otherShop = null;
+  try {
+    otherShop = await createMappedThrowawayShop(admin, {
+      prefix: "zz-test-disputes-b",
+      tag: `${tag}b`.slice(0, 16),
+      borrowConnect: false,
+    });
+    const otherToken = await signIn(otherShop.email);
+    const cross = await apiPost(
+      otherToken,
+      `/api/dashboard/disputes/${disputeRow.id}/submit`,
+      {},
     );
-    if (otherOwner?.user?.email) {
-      const otherToken = await signIn(otherOwner.user.email);
-      const cross = await apiPost(
-        otherToken,
-        `/api/dashboard/disputes/${disputeRow.id}/submit`,
-        {},
-      );
-      record(
-        "8. cross-tenant submit → 404",
-        cross.status === 404,
-        `status=${cross.status}`,
-      );
-    } else {
-      record("8. cross-tenant submit → 404", true, "skipped — no other owner email");
+    record(
+      "8. cross-tenant submit → 404",
+      cross.status === 404,
+      `status=${cross.status}`,
+    );
+  } finally {
+    if (otherShop) {
+      await deleteTestBusiness(admin, otherShop.business.id, {
+        ownerUserId: otherShop.userId,
+      });
     }
-  } else {
-    record("8. cross-tenant submit → 404", true, "skipped — no other business");
   }
 
   // ---------- 9. Real test-mode dispute ----------

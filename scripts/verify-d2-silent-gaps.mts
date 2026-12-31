@@ -16,7 +16,15 @@ import { runWhatsAppDeliveryRetry } from "../src/lib/cron/whatsapp-delivery-retr
 import { countRecentDeliveryFailures } from "../src/lib/dashboard/delivery-failures.ts";
 import { createDraftOrderFromParse } from "../src/lib/orders/create-draft-order.ts";
 import { t } from "../src/lib/i18n/index.ts";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,16 +46,10 @@ function loadEnv() {
   }
   return env;
 }
-const fileEnv = loadEnv();
-for (const [k, v] of Object.entries(fileEnv)) {
-  if (!process.env[k]) process.env[k] = v;
-}
-
-const admin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } },
-);
+loadVerifyEnv();
+const admin = createAdmin();
+const runId = newRunId("d2");
+const tag = runId.replace(/^d2-/, "").slice(0, 16);
 
 type CaseReport = {
   id: string;
@@ -67,14 +69,16 @@ async function main() {
   delete process.env.TWILIO_SIMULATE_ERROR;
   process.env.FORCE_REAL_SEND = "";
 
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, whatsapp_phone_e164")
-    .eq("slug", PILOT_SLUG)
-    .single();
-  if (!business) throw new Error("business missing");
+  let shop: Awaited<ReturnType<typeof createMappedThrowawayShop>> | null = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-d2",
+    tag,
+  });
+  const business = shop.business;
+  await ensureSeedCatalog(admin, business.id);
 
-  const TEST = "+447700900301";
+  const TEST = phoneFromRunId(runId, 1);
   let { data: customer } = await admin
     .from("customers")
     .select("id, preferred_language")
@@ -181,7 +185,7 @@ async function main() {
 
   // --- (c) draft revert then scheduled retry → superseded ---
   section("(c) draft revert + scheduled retry");
-  const REALISH = "+447733308706";
+  const REALISH = phoneFromRunId(runId, 2);
   let { data: realCustomer } = await admin
     .from("customers")
     .select("id")
@@ -454,7 +458,10 @@ async function main() {
   console.log(
     `PASS gates: a=${okA} b=${okB} c=${okC} d=${okD} e=${okE}`,
   );
-  if (!(okA && okB && okC && okD && okE)) process.exit(1);
+  process.exitCode = okA && okB && okC && okD && okE ? 0 : 1;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((e) => {

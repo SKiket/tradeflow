@@ -22,16 +22,25 @@ import {
 } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
 import { tmpdir } from "node:os";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const BUYER = "+447733308706";
+const runId = newRunId("voice");
+const tag = runId.replace(/^voice-/, "").slice(0, 16);
+const BUYER = phoneFromRunId(runId, 0);
+let receivingNumber = "";
 const FIXTURES = resolve(root, "scripts/fixtures/voice");
 
 function loadEnv() {
@@ -46,11 +55,9 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const admin = createAdmin();
 
 const results = [];
 function record(name, passed, detail) {
@@ -179,7 +186,7 @@ async function sendAudioWhatsApp({ mediaUrl, contentType, body = "" }) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Voice Note Tester",
     Body: body,
     NumMedia: "1",
@@ -207,7 +214,7 @@ async function sendTextWhatsApp(text) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Voice Note Tester",
     Body: text,
     NumMedia: "0",
@@ -233,7 +240,7 @@ async function sendImageWhatsApp(mediaUrl) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Voice Note Tester",
     Body: "",
     NumMedia: "1",
@@ -307,15 +314,15 @@ async function latestOutbound(threadId) {
 }
 
 async function main() {
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, name, whatsapp_phone_e164")
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
-  if (business.whatsapp_phone_e164 !== SANDBOX_NUMBER) {
-    throw new Error(`Sandbox number not mapped to ${PILOT_SLUG}`);
-  }
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-voice",
+    tag,
+  });
+  receivingNumber = shop.receiving;
+  const business = shop.business;
+  await ensureSeedCatalog(admin, business.id);
 
   const { data: audioConfig } = await admin
     .from("ai_model_config")
@@ -625,7 +632,10 @@ async function main() {
 
   const failed = results.filter((r) => !r.passed).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
-  process.exit(failed ? 1 : 0);
+  process.exitCode = failed ? 1 : 0;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((err) => {

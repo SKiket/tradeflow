@@ -15,12 +15,24 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
-import { PILOT_SLUG, trackingPath } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  hashTag,
+  liveVariants,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+  trackingPath,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
-const EK_EMAIL = "sgkiket@gmail.com";
+const runId = newRunId("track");
+const tag = runId.replace(/^track-/, "").slice(0, 16);
 const APP_ORIGIN = "https://jelillow.com";
 
 const SENSITIVE_FIELD_NAMES = [
@@ -58,12 +70,10 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
+const env = loadVerifyEnv();
 const url = env.NEXT_PUBLIC_SUPABASE_URL;
 const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const admin = createAdmin();
 const anonClient = createClient(url, anon, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
@@ -97,7 +107,7 @@ async function fetchPublic(path) {
   return { status: response.status, body };
 }
 
-async function mintEkCookies() {
+async function mintSellerCookies(email) {
   const cookies = [];
   const supabase = createBrowserClient(url, anon, {
     cookies: {
@@ -115,7 +125,7 @@ async function mintEkCookies() {
   });
   const { data: linkData, error: linkError } = await admin.auth.admin.generateLink({
     type: "magiclink",
-    email: EK_EMAIL,
+    email,
   });
   if (linkError) throw linkError;
   const { error: otpError } = await supabase.auth.verifyOtp({
@@ -145,92 +155,84 @@ function sourceContainsTracking() {
 }
 
 async function main() {
-  const { data: ek } = await admin
-    .from("businesses")
-    .select("id, name")
-    .eq("slug", PILOT_SLUG)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (!ek) throw new Error(`${PILOT_SLUG} not found`);
+  let shop = null;
+  let otherShop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-track",
+    tag,
+    borrowConnect: false,
+  });
+  otherShop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-trackb",
+    tag,
+    borrowConnect: false,
+  });
+  const products = await ensureSeedCatalog(admin, shop.business.id);
+  const mug = products.find((p) => /blue mug/i.test(p.name)) ?? products[0];
+  const variant = liveVariants(mug)[0];
+  if (!variant) throw new Error("No catalog variant");
 
-  const { data: dispatched } = await admin
+  const buyerPhone = phoneFromRunId(runId, 1);
+  const { data: customer, error: custErr } = await admin
+    .from("customers")
+    .insert({
+      business_id: shop.business.id,
+      phone_e164: buyerPhone,
+      name: `Track Verify ${runId}`,
+    })
+    .select("id, phone_e164, name")
+    .single();
+  if (custErr || !customer) throw new Error(custErr?.message ?? "customer insert failed");
+
+  const trackingNumber = `TRK${hashTag(runId).toUpperCase()}`;
+  const orderRef = `TF-TRK-${hashTag(`${runId}:p`).toUpperCase()}`;
+  const { data: dispatched, error: orderErr } = await admin
     .from("orders")
+    .insert({
+      business_id: shop.business.id,
+      customer_id: customer.id,
+      channel: "whatsapp",
+      status: "DISPATCHED",
+      total_pence: mug.price_pence ?? 1200,
+      order_ref: orderRef,
+      dispatch_tracking_number: trackingNumber,
+      dispatch_carrier: "Royal Mail",
+    })
     .select(
       "id, order_ref, status, total_pence, refunded_amount_pence, created_at, customer_id, business_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, shippo_transaction_id, stripe_payment_intent_id, shipping_address",
     )
-    .eq("business_id", ek.id)
-    .eq("status", "DISPATCHED")
-    .not("dispatch_tracking_number", "is", null)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .single();
+  if (orderErr || !dispatched) throw new Error(orderErr?.message ?? "order insert failed");
+  await admin.from("order_items").insert({
+    order_id: dispatched.id,
+    business_id: shop.business.id,
+    product_variant_id: variant.id,
+    quantity: 1,
+    unit_price_pence: mug.price_pence ?? 1200,
+  });
 
-  const { data: anyEk } = dispatched
-    ? { data: dispatched }
-    : await admin
-        .from("orders")
-        .select(
-          "id, order_ref, status, total_pence, refunded_amount_pence, created_at, customer_id, business_id, dispatch_tracking_number, dispatch_carrier, dispatch_label_url, shippo_transaction_id, stripe_payment_intent_id, shipping_address",
-        )
-        .eq("business_id", ek.id)
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-  const primary = dispatched ?? anyEk;
-  if (!primary) throw new Error(`No ${PILOT_SLUG} orders found`);
-
-  const { data: customer } = await admin
-    .from("customers")
-    .select("id, phone_e164, name")
-    .eq("id", primary.customer_id)
-    .maybeSingle();
-
+  const primary = dispatched;
   const { data: items } = await admin
     .from("order_items")
     .select("quantity, product_variants(label, products(name))")
     .eq("order_id", primary.id);
 
-  const { data: otherBiz } = await admin
-    .from("businesses")
-    .select("id, name")
-    .neq("id", ek.id)
-    .is("deleted_at", null)
-    .limit(1)
-    .maybeSingle();
-
-  let otherOrder = null;
-  let createdIsolationOrder = false;
-  if (otherBiz) {
-    const { data } = await admin
-      .from("orders")
-      .select("id, order_ref, status, customer_id, business_id")
-      .eq("business_id", otherBiz.id)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    otherOrder = data;
-    if (!otherOrder) {
-      const isolationRef = `TF-ISO-${Date.now().toString(16).toUpperCase()}`;
-      const { data: inserted, error: insertError } = await admin
-        .from("orders")
-        .insert({
-          business_id: otherBiz.id,
-          channel: "whatsapp",
-          status: "PAID",
-          total_pence: 100,
-          order_ref: isolationRef,
-        })
-        .select("id, order_ref, status, customer_id, business_id")
-        .single();
-      if (insertError) throw new Error(insertError.message);
-      otherOrder = inserted;
-      createdIsolationOrder = true;
-    }
-  }
+  const otherBiz = { id: otherShop.business.id, name: otherShop.business.name };
+  const otherRef = `TF-ISO-${hashTag(`${runId}:o`).toUpperCase()}`;
+  const { data: otherOrder, error: otherErr } = await admin
+    .from("orders")
+    .insert({
+      business_id: otherBiz.id,
+      channel: "whatsapp",
+      status: "PAID",
+      total_pence: 100,
+      order_ref: otherRef,
+    })
+    .select("id, order_ref, status, customer_id, business_id")
+    .single();
+  if (otherErr || !otherOrder) throw new Error(otherErr?.message ?? "other order insert failed");
+  const createdIsolationOrder = false;
 
   const productNames = (items ?? [])
     .map((row) => {
@@ -297,11 +299,11 @@ async function main() {
     `status=${page.status} noToken=${noToken.status} leaks=${JSON.stringify(leaks)} products=${productNames.join("|")} len=${page.body.length}`,
   );
 
-  const trackingNumber = primary.dispatch_tracking_number;
+  const shownTracking = primary.dispatch_tracking_number;
   const carrier = primary.dispatch_carrier ?? "";
   const hasCarrierLink =
-    Boolean(trackingNumber) &&
-    page.body.includes(trackingNumber) &&
+    Boolean(shownTracking) &&
+    page.body.includes(shownTracking) &&
     (/hermes|evri/i.test(carrier) ? page.body.includes("evri.com") : true) &&
     (/usps/i.test(carrier) ? page.body.includes("tools.usps.com") : true) &&
     page.body.includes("Track with");
@@ -312,7 +314,7 @@ async function main() {
     "2. Dispatched Shippo tracking number is shown with a carrier link",
     shippoPass,
     dispatched
-      ? `carrier=${carrier} tracking=${trackingNumber} hasLink=${hasCarrierLink}`
+      ? `carrier=${carrier} tracking=${shownTracking} hasLink=${hasCarrierLink}`
       : "No DISPATCHED EK order with a tracking number found",
   );
 
@@ -380,7 +382,7 @@ async function main() {
     `${BASE}${pathSuffix}`,
     pathSuffix,
   ];
-  const cookies = await mintEkCookies();
+  const cookies = await mintSellerCookies(shop.email);
   const detail = await fetch(`${BASE}/dashboard/orders/${primary.id}`, {
     headers: { Cookie: cookies.map((c) => `${c.name}=${c.value}`).join("; ") },
     redirect: "manual",
@@ -403,7 +405,19 @@ async function main() {
   const allPassed = results.every((r) => r.passed);
   console.log(allPassed ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
   console.log("========================================");
-  process.exit(allPassed ? 0 : 1);
+  process.exitCode = allPassed ? 0 : 1;
+  } finally {
+    if (otherShop) {
+      await deleteTestBusiness(admin, otherShop.business.id, {
+        ownerUserId: otherShop.userId,
+      });
+    }
+    if (shop) {
+      await deleteTestBusiness(admin, shop.business.id, {
+        ownerUserId: shop.userId,
+      });
+    }
+  }
 }
 
 main().catch((err) => {

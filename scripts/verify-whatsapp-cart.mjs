@@ -11,9 +11,10 @@ import {
   WHATSAPP_CART_MAX_LINES,
 } from "../src/lib/storefront/whatsapp-cart.ts";
 import {
-  PILOT_SLUG,
   cleanBuyerOrders,
   createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
   ensureSeedCatalog,
   liveVariants,
   loadVerifyEnv,
@@ -23,13 +24,14 @@ import {
 import { createHmac } from "node:crypto";
 
 loadVerifyEnv();
-const admin = createAdmin({ allowPilotWrites: true });
+const admin = createAdmin();
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX = "+14155238886";
 const TWILIO_TOKEN = process.env.TWILIO_AUTH_TOKEN;
 const runId = newRunId("wacart");
+const tag = runId.replace(/^wacart-/, "").slice(0, 16);
 const phones = [0, 1, 2, 3].map((i) => phoneFromRunId(runId, i));
+let receivingNumber = "";
 process.env.TWILIO_DRY_RUN = "true";
 
 const results = [];
@@ -54,7 +56,7 @@ async function sendWhatsApp(from, bodyText) {
     MessageSid: `SM${sid.toString(16)}`,
     AccountSid: "ACtest",
     From: `whatsapp:${from}`,
-    To: `whatsapp:${SANDBOX}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "WA Cart Verify",
     Body: bodyText,
     NumMedia: "0",
@@ -166,18 +168,22 @@ function sleep(ms) {
 
 async function main() {
   console.log(`runId=${runId} phones=${phones.join(",")}`);
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, whatsapp_phone_e164, stripe_subscription_status, closed_at, dispute_balance_hold")
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} missing`);
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-wacart",
+    tag,
+  });
+  receivingNumber = shop.receiving;
+  const business = shop.business;
 
   // Button visibility (pure): no phone → hidden; cannot accept → hidden
   const hideNoPhone = !business.whatsapp_phone_e164;
-  // For the pilot, phone is set — assert helper semantics instead
   const { canAcceptOrders } = await import("../src/lib/stripe/billing-gate.ts");
-  const taking = canAcceptOrders(business);
+  const taking = canAcceptOrders({
+    ...business,
+    stripe_subscription_status: "active",
+  });
   record(
     "button gate: needs phone + canAcceptOrders",
     Boolean(business.whatsapp_phone_e164) && taking === true,
@@ -302,22 +308,13 @@ async function main() {
   const failed = results.filter((r) => !r.passed).length;
   console.log(`\n=== Summary: ${results.length - failed} passed, ${failed} failed ===`);
   console.log(`Real AI / parse-related calls (approx): ${aiCalls}`);
-  process.exit(failed ? 1 : 0);
+  process.exitCode = failed ? 1 : 0;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
-main().catch(async (e) => {
+main().catch((e) => {
   console.error("FATAL:", e);
-  for (const p of phones) {
-    try {
-      const { data: business } = await admin
-        .from("businesses")
-        .select("id")
-        .eq("slug", PILOT_SLUG)
-        .maybeSingle();
-      if (business) await cleanBuyerOrders(admin, business.id, p);
-    } catch {
-      /* ignore */
-    }
-  }
   process.exit(1);
 });

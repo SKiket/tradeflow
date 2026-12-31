@@ -17,17 +17,25 @@ import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import {
   ISOLATION_TENANT_A,
-  PILOT_NAME,
-  PILOT_SLUG,
+  createAdmin,
+  createMappedThrowawayShop,
   deleteIsolationTenantA,
+  deleteTestBusiness,
   ensureIsolationTenantA,
+  ensureSeedCatalog,
+  getPilotBusinessId,
+  liveVariants,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
 } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
-const EK_EMAIL = "sgkiket@gmail.com";
+const runId = newRunId("lowstk");
+const tag = runId.replace(/^lowstk-/, "").slice(0, 16);
 const TENANT_A = ISOLATION_TENANT_A;
-const SELLER = process.env.SELLER_PHONE ?? "+447733308706";
+let SELLER = "";
 const RECOMPUTE_DAYS = 3;
 
 function loadEnv() {
@@ -49,13 +57,11 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
-const CRON_SECRET = env.CRON_SHARED_SECRET;
+const env = loadVerifyEnv();
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const admin = createAdmin();
+const CRON_SECRET = env.CRON_SHARED_SECRET || process.env.CRON_SHARED_SECRET;
 
 const results = [];
 function record(name, passed, detail) {
@@ -235,6 +241,7 @@ async function expectedAnalytics(businessId) {
 
 async function cooldownOtherBusinesses(ekId) {
   const cutoff = new Date(Date.now() - 20 * 60 * 60 * 1000).toISOString();
+  const pilotId = await getPilotBusinessId(admin);
   const { data: variants } = await admin
     .from("product_variants")
     .select(
@@ -244,6 +251,7 @@ async function cooldownOtherBusinesses(ekId) {
     .is("deleted_at", null);
   const toHold = [];
   for (const row of variants ?? []) {
+    if (pilotId && row.business_id === pilotId) continue;
     if (!isLow(row)) continue;
     if (row.low_stock_alerted_at && row.low_stock_alerted_at >= cutoff) continue;
     toHold.push({ id: row.id, previous: row.low_stock_alerted_at });
@@ -272,21 +280,59 @@ async function restoreCooldowns(held) {
 async function main() {
   if (!CRON_SECRET) throw new Error("CRON_SHARED_SECRET missing from .env.local");
   await ensureIsolationTenantA(admin);
+  let shop = null;
   try {
-
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, name, seller_whatsapp_phone_e164")
-    .eq("slug", PILOT_SLUG)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
-
-  const previousSellerPhone = business.seller_whatsapp_phone_e164;
-  await admin
-    .from("businesses")
-    .update({ seller_whatsapp_phone_e164: SELLER })
-    .eq("id", business.id);
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-lowstk",
+    tag,
+    borrowConnect: false,
+  });
+  SELLER = shop.sellerPhone;
+  const business = shop.business;
+  const products = await ensureSeedCatalog(admin, business.id, {
+    select: "id, name, price_pence, product_variants(id, deleted_at)",
+  });
+  const mug = products.find((p) => /blue mug/i.test(p.name)) ?? products[0];
+  const variant = liveVariants(mug)[0];
+  if (!variant) throw new Error("No catalog variant");
+  const buyerPhone = phoneFromRunId(runId, 0);
+  const { data: customer } = await admin
+    .from("customers")
+    .insert({
+      business_id: business.id,
+      phone_e164: buyerPhone,
+      name: "Low Stock Verify Buyer",
+    })
+    .select("id")
+    .single();
+  const paidAt = new Date().toISOString();
+  const { data: paidOrder } = await admin
+    .from("orders")
+    .insert({
+      business_id: business.id,
+      customer_id: customer.id,
+      channel: "whatsapp",
+      status: "PARTIALLY_REFUNDED",
+      total_pence: mug.price_pence ?? 1200,
+      refunded_amount_pence: 200,
+      order_ref: `LS${tag}`.toUpperCase().slice(0, 24),
+    })
+    .select("id")
+    .single();
+  await admin.from("order_items").insert({
+    order_id: paidOrder.id,
+    business_id: business.id,
+    product_variant_id: variant.id,
+    quantity: 1,
+    unit_price_pence: mug.price_pence ?? 1200,
+  });
+  await admin.from("order_status_history").insert({
+    order_id: paidOrder.id,
+    business_id: business.id,
+    from_status: "AWAITING_PAYMENT",
+    to_status: "PAID",
+    changed_at: paidAt,
+  });
 
   const { data: variants } = await admin
     .from("product_variants")
@@ -299,7 +345,7 @@ async function main() {
     .order("updated_at", { ascending: false });
 
   const tracked = variants ?? [];
-  if (!tracked.length) throw new Error(`No tracked variants on ${PILOT_SLUG}`);
+  if (!tracked.length) throw new Error("No tracked variants on throwaway shop");
 
   const productId = tracked[0].product_id;
   let testVariants = tracked.filter((row) => row.product_id === productId);
@@ -357,7 +403,7 @@ async function main() {
       `status=${first.status} businessesAlerted=${first.json.businessesAlerted} variantsAlerted=${first.json.variantsAlerted} messages=${msgs1.length} alerted=${allAlerted} batched=${batched} body=${JSON.stringify(msgs1[0]?.normalised_text ?? "")}`,
     );
 
-    const ekAuth = await mintCookies(EK_EMAIL, null);
+    const ekAuth = await mintCookies(shop.email, null);
     const productsLow = await fetchDashboard("/dashboard/products", ekAuth.cookies);
     const badgeVisible = productHasLowStockBadge(productsLow.html, productId);
     record(
@@ -491,7 +537,7 @@ async function main() {
     });
 
     record(
-      `5b. Other business cannot read ${PILOT_SLUG} analytics (RLS)`,
+      "5b. Other business cannot read throwaway shop analytics (RLS)",
       (cross ?? []).length === 0 && tenantPage.status === 200 && !tenantSeesEkRevenue,
       `crossRows=${(cross ?? []).length} tenantStatus=${tenantPage.status} tenantSeesEkRevenue=${tenantSeesEkRevenue}`,
     );
@@ -506,10 +552,6 @@ async function main() {
         .eq("id", row.id);
     }
     await restoreCooldowns(otherHolds);
-    await admin
-      .from("businesses")
-      .update({ seller_whatsapp_phone_e164: previousSellerPhone })
-      .eq("id", business.id);
   }
 
   const failed = results.filter((row) => !row.passed).length;
@@ -522,6 +564,13 @@ async function main() {
   console.log("========================================");
   return failed === 0 ? 0 : 1;
   } finally {
+    if (shop) {
+      try {
+        await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+      } catch (cleanupErr) {
+        console.warn("throwaway cleanup:", cleanupErr.message);
+      }
+    }
     try {
       await deleteIsolationTenantA(admin);
     } catch (cleanupErr) {

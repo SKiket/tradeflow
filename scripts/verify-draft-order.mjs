@@ -7,7 +7,6 @@
  *  b. Not-in-catalog → no order, clarification WhatsApp
  *  stock. Requested qty > available → no order, stock-shortage WhatsApp
  *
- * Sends as +447733308706 so outbound WhatsApp arrives on the sandbox-joined phone.
  * Requires the Next.js dev server. Run:
  *   node scripts/verify-draft-order.mjs
  */
@@ -15,15 +14,24 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const BUYER = "+447733308706";
+const runId = newRunId("draft");
+const tag = runId.replace(/^draft-/, "").slice(0, 16);
+const BUYER = phoneFromRunId(runId, 0);
+let receivingNumber = "";
 
 function loadEnv() {
   const env = {};
@@ -37,11 +45,9 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const admin = createAdmin();
 
 const results = [];
 function record(name, passed, detail) {
@@ -68,7 +74,7 @@ async function sendWhatsApp(bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Draft Order Tester",
     Body: bodyText,
     NumMedia: "0",
@@ -132,44 +138,18 @@ async function cleanBuyerState(businessId) {
 }
 
 async function main() {
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, name, whatsapp_phone_e164")
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
-  if (business.whatsapp_phone_e164 !== SANDBOX_NUMBER) {
-    throw new Error(`Sandbox number not mapped to ${PILOT_SLUG}`);
-  }
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-draft",
+    tag,
+  });
+  receivingNumber = shop.receiving;
+  const business = shop.business;
 
-  // Ensure catalog exists
-  let { data: products } = await admin
-    .from("products")
-    .select("id, name, price_pence, product_variants(id, label, stock_quantity, track_inventory, deleted_at)")
-    .eq("business_id", business.id)
-    .eq("active", true)
-    .is("deleted_at", null)
-    .ilike("description", "%[order_parse_seed]%");
-
-  if (!products?.length) {
-    console.log("No seed catalog — seeding…");
-    const { spawnSync } = await import("node:child_process");
-    const seeded = spawnSync("node", ["scripts/seed-ek-pousser-catalog.mjs"], {
-      cwd: root,
-      encoding: "utf8",
-    });
-    if (seeded.status !== 0) {
-      throw new Error(seeded.stderr || seeded.stdout || "seed failed");
-    }
-    const refreshed = await admin
-      .from("products")
-      .select("id, name, price_pence, product_variants(id, label, stock_quantity, track_inventory, deleted_at)")
-      .eq("business_id", business.id)
-      .eq("active", true)
-      .is("deleted_at", null)
-      .ilike("description", "%[order_parse_seed]%");
-    products = refreshed.data;
-  }
+  const products = await ensureSeedCatalog(admin, business.id, {
+    select: "id, name, price_pence, product_variants(id, label, stock_quantity, track_inventory, deleted_at)",
+  });
 
   const blueMug = products.find((p) => /blue mug/i.test(p.name));
   const sneakers = products.find((p) => /sneaker/i.test(p.name));
@@ -338,7 +318,13 @@ async function main() {
   const allPassed = results.every((r) => r.passed);
   console.log(allPassed ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
   console.log("========================================");
-  process.exit(allPassed ? 0 : 1);
+  process.exitCode = allPassed ? 0 : 1;
+  } finally {
+    if (shop) {
+      await cleanBuyerState(shop.business.id);
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+    }
+  }
 }
 
 main().catch((err) => {

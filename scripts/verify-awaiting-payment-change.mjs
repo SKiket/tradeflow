@@ -16,15 +16,25 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  liveVariants,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const BUYER = "+447733308706";
+const runId = newRunId("awaitpay");
+const tag = runId.replace(/^awaitpay-/, "").slice(0, 16);
+const BUYER = phoneFromRunId(runId, 0);
+let receivingNumber = "";
 
 function loadEnv() {
   const env = {};
@@ -38,12 +48,10 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const STRIPE_SECRET = env.STRIPE_SECRET_KEY;
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const STRIPE_SECRET = env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY;
+const admin = createAdmin();
 
 const results = [];
 function record(name, passed, detail) {
@@ -70,7 +78,7 @@ async function sendWhatsApp(bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Awaiting Payment Change Tester",
     Body: bodyText,
     NumMedia: "0",
@@ -191,45 +199,28 @@ async function flowToAwaitingPayment() {
 }
 
 async function main() {
-  const { data: business } = await admin
-    .from("businesses")
-    .select(
-      "id, name, whatsapp_phone_e164, stripe_connected_account_id, stripe_charges_enabled",
-    )
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-awaitpay",
+    tag,
+  });
+  receivingNumber = shop.receiving;
+  const business = shop.business;
   if (!business.stripe_connected_account_id || !business.stripe_charges_enabled) {
     throw new Error("Business Stripe Connect not ready");
   }
 
-  let { data: products } = await admin
-    .from("products")
-    .select(
+  const products = await ensureSeedCatalog(admin, business.id, {
+    select:
       "id, name, price_pence, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)",
-    )
-    .eq("business_id", business.id)
-    .eq("active", true)
-    .is("deleted_at", null)
-    .ilike("description", "%[order_parse_seed]%");
-
-  if (
-    !products?.length ||
-    !(products ?? []).some((p) => (p.product_variants ?? []).some((v) => !v.deleted_at))
-  ) {
-    const { ensureSeedCatalog } = await import("./lib/verify-harness.mjs");
-    products = await ensureSeedCatalog(admin, business.id);
-  }
+  });
 
   const blueMug = products.find((p) => /blue mug/i.test(p.name));
-  const mugVariant = (blueMug?.product_variants ?? []).find((v) => !v.deleted_at);
+  const mugVariant = liveVariants(blueMug)[0];
   const sneakers = products.find((p) => /sneaker/i.test(p.name));
-  const size10 = (sneakers?.product_variants ?? []).find(
-    (v) => !v.deleted_at && /10/.test(v.label ?? ""),
-  );
-  const size11 = (sneakers?.product_variants ?? []).find(
-    (v) => !v.deleted_at && /11/.test(v.label ?? ""),
-  );
+  const size10 = liveVariants(sneakers).find((v) => /10/.test(v.label ?? ""));
+  const size11 = liveVariants(sneakers).find((v) => /11/.test(v.label ?? ""));
   if (!mugVariant) throw new Error("Blue mug variant not found");
   if (!size10 || !size11) throw new Error("Sneaker size 10/11 variants not found");
 
@@ -404,6 +395,12 @@ async function main() {
   }
 
   if (failed > 0) process.exitCode = 1;
+  } finally {
+    if (shop) {
+      await cleanBuyerState(shop.business.id);
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+    }
+  }
 }
 
 main().catch((err) => {

@@ -13,13 +13,21 @@ import { fileURLToPath } from "node:url";
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
-import { PILOT_NAME, PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  deleteTestBusiness,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+  PILOT_SLUG,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const WEBHOOK = `${BASE}/api/webhooks/ingress`;
-const BUYER_PHONE = "07733308706";
+const runId = newRunId("billing");
+const BUYER_PHONE = phoneFromRunId(runId, 0);
 
 function loadEnv() {
   const env = {};
@@ -40,15 +48,13 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
-const stripe = new Stripe(env.STRIPE_SECRET_KEY, {
+const env = loadVerifyEnv();
+const admin = createAdmin();
+const stripe = new Stripe(env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY, {
   apiVersion: "2026-06-24.dahlia",
 });
-const PRICE_ID = env.STRIPE_SUBSCRIPTION_PRICE_ID;
-const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET;
+const PRICE_ID = env.STRIPE_SUBSCRIPTION_PRICE_ID || process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
+const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
 
 const results = [];
 function record(name, passed, detail) {
@@ -393,8 +399,11 @@ async function main() {
     throw new Error(`Dev server not reachable at ${BASE}`);
   }
 
+  const createdSellers = [];
+  try {
   // --- 1. New business: trial Checkout + real test card + webhook sync ---
   const trial = await provisionSeller("trial");
+  createdSellers.push(trial);
   const trialToken = await signIn(trial.email);
   const checkout = await apiPost(trialToken, "/api/onboarding/billing-checkout");
   const checkoutOk =
@@ -495,6 +504,7 @@ async function main() {
 
   // --- 3. Different business flipped to active: order fee still present ---
   const active = await provisionSeller("active");
+  createdSellers.push(active);
   const activeToken = await signIn(active.email);
   const activeCheckout = await apiPost(activeToken, "/api/onboarding/billing-checkout");
   const { data: activeAfter } = await admin
@@ -584,19 +594,21 @@ async function main() {
   );
 
   // --- 6. Existing businesses without a Customer ---
+  const optional = await provisionSeller("optional");
+  createdSellers.push(optional);
   const { data: ek } = await admin
     .from("businesses")
     .select(
       "id, slug, name, stripe_customer_id, stripe_subscription_id, stripe_subscription_status, trial_ends_at",
     )
-    .eq("slug", PILOT_SLUG)
+    .eq("id", optional.business.id)
     .is("deleted_at", null)
     .maybeSingle();
-  const ekToken = ek ? await signIn("sgkiket@gmail.com") : null;
+  const ekToken = ek ? await signIn(optional.email) : null;
   const ekPortal = ekToken
     ? await apiPost(ekToken, "/api/dashboard/billing-portal")
     : { status: 0, json: {} };
-  const ekCookie = ek ? await mintCookies("sgkiket@gmail.com") : "";
+  const ekCookie = ek ? await mintCookies(optional.email) : "";
   const ekSettings = ek
     ? await fetch(`${BASE}/dashboard/settings`, {
         headers: { Accept: "text/html", Cookie: ekCookie },
@@ -613,7 +625,7 @@ async function main() {
       })
     : null;
   const ekStoreHtml = ekStorefront ? await ekStorefront.text() : "";
-  // EK may already have a Customer from trial backfill — either path must not throw.
+  // Throwaway shop may already have a Customer from trial backfill — either path must not throw.
   const ekNoCustomerOk =
     ek?.stripe_customer_id == null &&
     ekPortal.status === 400 &&
@@ -632,7 +644,7 @@ async function main() {
     ekStorefront.status === 200 &&
     !ekStoreHtml.includes("stripe_customer_id");
   record(
-    `6. ${PILOT_SLUG} settings/catalog/portal do not throw (Customer optional)`,
+    "6. throwaway shop settings/catalog/portal do not throw (Customer optional)",
     ekGraceful,
     `customer=${ek?.stripe_customer_id ?? "null"} status=${ek?.stripe_subscription_status ?? "null"} portal=${ekPortal.status} ${ekPortal.json.error ?? ""} settings=${ekSettings?.status} storefront=${ekStorefront?.status}`,
   );
@@ -644,7 +656,12 @@ async function main() {
   }
   const failed = results.filter((r) => !r.passed);
   if (failed.length) {
-    process.exit(1);
+    process.exitCode = 1;
+  }
+  } finally {
+    for (const created of createdSellers) {
+      await deleteTestBusiness(admin, created.business.id, { ownerUserId: created.userId });
+    }
   }
 }
 

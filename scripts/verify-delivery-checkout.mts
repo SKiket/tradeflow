@@ -17,6 +17,7 @@ import {
   parseShopDeliverySettings,
 } from "../src/lib/orders/delivery-options.ts";
 import { persistOrderDeliveryChoice } from "../src/lib/orders/persist-delivery-choice.ts";
+import { deliveryQuote } from "../src/lib/orders/delivery-rates.ts";
 import { applicationFeeForCheckout } from "../src/lib/pricing/config.ts";
 import { createAdminClient } from "../src/lib/supabase/admin.ts";
 
@@ -46,6 +47,7 @@ for (const [k, v] of Object.entries(fileEnv)) {
   if (!process.env[k]) process.env[k] = v;
 }
 process.env.TWILIO_DRY_RUN = "true";
+process.env.TEMPLATES_ENABLED = "true";
 
 const stripeKey = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
 if (!stripeKey.startsWith("sk_test_")) {
@@ -180,6 +182,16 @@ async function createAwaitingOrder(businessId: string, goodsPence: number) {
   return order;
 }
 
+const smallDeliveryPence =
+  deliveryQuote("small", 2000, {
+    deliveryEnabled: true,
+    freeThresholdPence: null,
+  })?.buyerFeePence ?? 0;
+if (smallDeliveryPence <= 0) {
+  console.error("Abort: deliveryQuote returned no small-parcel buyer fee");
+  process.exit(1);
+}
+
 const feePricing = {
   id: "test",
   effectiveFrom: "",
@@ -217,7 +229,7 @@ async function main() {
         settings: parseShopDeliverySettings({
           delivery_collect_enabled: true,
           delivery_standard_enabled: true,
-          delivery_standard_pence: 350,
+          delivery_standard_pence: smallDeliveryPence,
           delivery_free_threshold_pence: null,
         }),
         goodsTotalPence: 2000,
@@ -259,16 +271,16 @@ async function main() {
         pricing: feePricing,
       });
       const feeWrong = applicationFeeForCheckout({
-        amountPence: 2350,
+        amountPence: 2000 + smallDeliveryPence,
         pricing: feePricing,
       });
       if (
         names.length === 2 &&
         names.some((n) => n.name === "Collect in person" && n.amount === 0) &&
-        names.some((n) => n.name === "Delivery" && n.amount === 350) &&
+        names.some((n) => n.name === "Delivery" && n.amount === smallDeliveryPence) &&
         feeGoods < feeWrong
       ) {
-        pass("(a) Stripe session: collect + delivery £3.50 (EN)");
+        pass(`(a) Stripe session: collect + delivery ${smallDeliveryPence}p (EN)`);
       } else {
         fail("(a) Stripe session options", JSON.stringify(names));
       }
@@ -281,7 +293,7 @@ async function main() {
         settings: parseShopDeliverySettings({
           delivery_collect_enabled: false,
           delivery_standard_enabled: false,
-          delivery_standard_pence: 350,
+          delivery_standard_pence: smallDeliveryPence,
           delivery_free_threshold_pence: null,
         }),
         goodsTotalPence: 1500,
@@ -322,7 +334,7 @@ async function main() {
       const fakeSession = {
         id: `cs_test_${randomUUID()}`,
         shipping_cost: {
-          amount_total: 350,
+          amount_total: smallDeliveryPence,
           shipping_rate: {
             display_name: "Delivery",
             metadata: { delivery_method: "delivery" },
@@ -330,7 +342,7 @@ async function main() {
         },
       } as unknown as Stripe.Checkout.Session;
       const parsed = deliveryChoiceFromCheckoutSession(fakeSession);
-      if (parsed.method !== "delivery" || parsed.feePence !== 350) {
+      if (parsed.method !== "delivery" || parsed.feePence !== smallDeliveryPence) {
         fail("(f) delivery choice parser", JSON.stringify(parsed));
       } else if (!(await columnsReady())) {
         pass(
@@ -341,7 +353,7 @@ async function main() {
         const shop = await createShop({
           collect: true,
           delivery: true,
-          deliveryPence: 350,
+          deliveryPence: smallDeliveryPence,
           freeThreshold: null,
         });
         shops.push(shop);
@@ -377,9 +389,9 @@ async function main() {
         if (
           first.wrote &&
           afterFirst?.delivery_method === "delivery" &&
-          afterFirst?.delivery_fee_pence === 350 &&
+          afterFirst?.delivery_fee_pence === smallDeliveryPence &&
           !second.wrote &&
-          afterSecond?.delivery_fee_pence === 350
+          afterSecond?.delivery_fee_pence === smallDeliveryPence
         ) {
           pass("(f) stores delivery_method/fee; replay changes nothing");
         } else {

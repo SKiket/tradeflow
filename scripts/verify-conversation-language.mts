@@ -7,7 +7,14 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  newRunId,
+} from "./lib/verify-harness.mjs";
+
+process.env.TEMPLATES_ENABLED = "true";
 
 import { t } from "../src/lib/i18n/index.ts";
 import {
@@ -42,11 +49,13 @@ for (const line of readFileSync(resolve(root, ".env.local"), "utf8").split("\n")
   }
 }
 
-const admin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } },
-);
+const admin = createAdmin();
+const runId = newRunId("convo");
+const tag = runId.replace(/^convo-/, "").slice(0, 16);
+let shop: {
+  userId: string;
+  business: { id: string };
+} | null = null;
 
 const results: Array<{ ok: boolean; name: string }> = [];
 function pass(name: string) {
@@ -62,18 +71,19 @@ async function ensureCustomer(phone: string): Promise<{
   id: string;
   businessId: string;
 }> {
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id")
-    .is("deleted_at", null)
-    .limit(1)
-    .maybeSingle();
-  if (!business?.id) throw new Error("No business");
+  if (!shop) {
+    shop = await createMappedThrowawayShop(admin, {
+      prefix: "zz-test-convo",
+      tag,
+      borrowConnect: false,
+    });
+  }
+  const businessId = shop.business.id as string;
 
   const { data: existing } = await admin
     .from("customers")
     .select("id")
-    .eq("business_id", business.id)
+    .eq("business_id", businessId)
     .eq("phone_e164", phone)
     .maybeSingle();
 
@@ -82,13 +92,13 @@ async function ensureCustomer(phone: string): Promise<{
       .from("customers")
       .update({ preferred_language: null })
       .eq("id", existing.id);
-    return { id: existing.id as string, businessId: business.id as string };
+    return { id: existing.id as string, businessId };
   }
 
   const { data, error } = await admin
     .from("customers")
     .insert({
-      business_id: business.id,
+      business_id: businessId,
       phone_e164: phone,
       preferred_language: null,
       channel_identifiers: { whatsapp: phone },
@@ -96,7 +106,7 @@ async function ensureCustomer(phone: string): Promise<{
     .select("id")
     .single();
   if (error || !data) throw new Error(error?.message ?? "customer create");
-  return { id: data.id as string, businessId: business.id as string };
+  return { id: data.id as string, businessId };
 }
 
 async function main() {
@@ -432,10 +442,17 @@ async function main() {
   const all = results.every((r) => r.ok);
   console.log(all ? "ALL CONVERSATION LANGUAGE CHECKS PASSED" : "SOME CHECKS FAILED");
   console.log("========================================");
-  process.exit(all ? 0 : 1);
+  process.exitCode = all ? 0 : 1;
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    if (shop) {
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+    }
+    process.exit(process.exitCode ?? 0);
+  });

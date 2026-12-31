@@ -4,9 +4,10 @@
  */
 import { canTakeCardPayments } from "../src/lib/stripe/connect-capabilities.ts";
 import {
-  PILOT_SLUG,
   cleanBuyerOrders,
   createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
   ensureSeedCatalog,
   liveVariants,
   loadVerifyEnv,
@@ -16,13 +17,14 @@ import {
 import { createHmac } from "node:crypto";
 
 loadVerifyEnv();
-const admin = createAdmin({ allowPilotWrites: true });
+const admin = createAdmin();
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX = "+14155238886";
 const TWILIO_TOKEN = process.env.TWILIO_AUTH_TOKEN;
 const runId = newRunId("paygate");
+const tag = runId.replace(/^paygate-/, "").slice(0, 16);
 const BUYER = phoneFromRunId(runId, 0);
+let receivingNumber = "";
 process.env.TWILIO_DRY_RUN = "true";
 
 const results = [];
@@ -46,7 +48,7 @@ async function sendWhatsApp(bodyText) {
     MessageSid: `SM${sid.toString(16)}`,
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "PayGate",
     Body: bodyText,
     NumMedia: "0",
@@ -89,17 +91,24 @@ record(
 
 async function main() {
   console.log(`runId=${runId} buyer=${BUYER}`);
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-paygate",
+    tag,
+  });
+  receivingNumber = shop.receiving;
   const { data: business } = await admin
     .from("businesses")
     .select(
       "id, stripe_connected_account_id, stripe_charges_enabled, stripe_transfers_capability_active",
     )
-    .eq("slug", PILOT_SLUG)
+    .eq("id", shop.business.id)
     .maybeSingle();
-  if (!business) throw new Error("pilot missing");
+  if (!business) throw new Error("throwaway shop missing");
 
   record(
-    "pilot synced: canTakeCardPayments true",
+    "throwaway shop synced: canTakeCardPayments true",
     canTakeCardPayments(business) === true,
     JSON.stringify({
       charges: business.stripe_charges_enabled,
@@ -198,7 +207,10 @@ async function main() {
 
   const failed = results.filter((r) => !r.passed).length;
   console.log(`\n=== Summary: ${results.length - failed} passed, ${failed} failed ===`);
-  process.exit(failed ? 1 : 0);
+  process.exitCode = failed ? 1 : 0;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((e) => {

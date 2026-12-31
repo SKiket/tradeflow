@@ -16,7 +16,15 @@ import {
 import { runPendingReplay } from "../src/lib/cron/pending-replay.ts";
 import { createDraftOrderFromParse } from "../src/lib/orders/create-draft-order.ts";
 import { pauseAiUntil } from "../src/lib/inbox/ai-pause.ts";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  ensureSeedCatalog,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,16 +46,10 @@ function loadEnv() {
   }
   return env;
 }
-const fileEnv = loadEnv();
-for (const [k, v] of Object.entries(fileEnv)) {
-  if (!process.env[k]) process.env[k] = v;
-}
-
-const admin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } },
-);
+loadVerifyEnv();
+const admin = createAdmin();
+const runId = newRunId("d3");
+const tag = runId.replace(/^d3-/, "").slice(0, 16);
 
 const realTwilioSends = 0;
 const cases: Array<{ id: string; ok: boolean; detail: string }> = [];
@@ -62,14 +64,16 @@ async function main() {
   delete process.env.TWILIO_SIMULATE_ERROR;
   process.env.FORCE_REAL_SEND = "";
 
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id")
-    .eq("slug", PILOT_SLUG)
-    .single();
-  if (!business) throw new Error("business missing");
+  let shop: Awaited<ReturnType<typeof createMappedThrowawayShop>> | null = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-d3",
+    tag,
+  });
+  const business = shop.business;
+  await ensureSeedCatalog(admin, business.id);
 
-  const phone = "+447733308706";
+  const phone = phoneFromRunId(runId, 0);
   let { data: customer } = await admin
     .from("customers")
     .select("id")
@@ -594,7 +598,10 @@ async function main() {
 
   const failed = cases.filter((c) => !c.ok);
   console.log(`${cases.length - failed.length}/${cases.length} passed`);
-  if (failed.length) process.exit(1);
+  process.exitCode = failed.length ? 1 : 0;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((e) => {

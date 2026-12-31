@@ -17,30 +17,33 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import {
-  PILOT_SLUG,
   createAdmin,
+  createMappedThrowawayShop,
   deleteOrdersByIds,
+  deleteTestBusiness,
   ensureSeedCatalog,
   hashTag,
   liveVariants,
   loadVerifyEnv,
   newRunId,
+  phoneFromRunId,
 } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const BUYER = "+447733308706";
+const runId = newRunId("refund");
+const tag = runId.replace(/^refund-/, "").slice(0, 16);
+const BUYER = phoneFromRunId(runId, 0);
 
 const env = loadVerifyEnv();
 const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
-const admin = createAdmin({ allowPilotWrites: true });
+const admin = createAdmin();
 const stripe = new Stripe(env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY, {
   apiVersion: "2026-06-24.dahlia",
 });
-const runId = newRunId("refund");
 const createdOrderIds = [];
 
 const results = [];
@@ -248,33 +251,37 @@ async function createPaidOrder(business, customer, variant, unitPrice, threadId)
 async function main() {
   console.log(`runId=${runId}`);
   let exitCode = 1;
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, name, owner_user_id, stripe_connected_account_id, stripe_charges_enabled")
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
+  let shop = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-refund",
+    tag,
+    extra: {
+      dispatch_address_line1: "221B Baker Street",
+      dispatch_city: "London",
+      dispatch_postcode: "NW1 6XE",
+    },
+  });
+  const business = shop.business;
   if (!business?.stripe_charges_enabled) {
     throw new Error("Business Stripe not charge-ready");
   }
 
-  const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);
-  const ownerEmail = owner?.user?.email;
-  if (!ownerEmail) throw new Error("Owner email not found");
+  const ownerEmail = shop.email;
 
-  await admin
-    .from("businesses")
-    .update({ seller_whatsapp_phone_e164: BUYER })
-    .eq("id", business.id);
-
-  const { data: customer } = await admin
+  const { data: insertedCustomer, error: custErr } = await admin
     .from("customers")
+    .insert({
+      business_id: business.id,
+      phone_e164: BUYER,
+      name: "Refund Verify Buyer",
+      channel_identifiers: { whatsapp: BUYER },
+    })
     .select("id")
-    .eq("business_id", business.id)
-    .eq("phone_e164", BUYER)
-    .maybeSingle();
-  if (!customer) throw new Error("Buyer customer not found");
+    .single();
+  if (custErr || !insertedCustomer) throw new Error(custErr?.message ?? "Buyer customer not found");
+  const customer = insertedCustomer;
 
-  try {
   const products = await ensureSeedCatalog(admin, business.id, {
     select: "id, price_pence, product_variants(id, deleted_at)",
   });
@@ -505,6 +512,7 @@ async function main() {
   exitCode = allPassed ? 0 : 1;
   } finally {
     await deleteOrdersByIds(admin, createdOrderIds);
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
   }
   return exitCode;
 }

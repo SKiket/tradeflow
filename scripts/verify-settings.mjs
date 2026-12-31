@@ -1,5 +1,5 @@
 /**
- * Verifies /dashboard/settings for the pilot shop (PILOT_NAME / PILOT_SLUG):
+ * Verifies /dashboard/settings on a throwaway tagged shop:
  *   1. Authenticated page loads with the real businesses row
  *   2. Seller RLS update of returns_policy_text is persisted, then a signed
  *      "what's your return policy?" WhatsApp inbound is answered from the NEW text
@@ -17,18 +17,25 @@ import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import {
   ISOLATION_TENANT_A,
-  PILOT_NAME,
-  PILOT_SLUG,
+  createAdmin,
+  createMappedThrowawayShop,
   deleteIsolationTenantA,
+  deleteTestBusiness,
   ensureIsolationTenantA,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
 } from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const BUYER = "+447700900084";
-const EK_EMAIL = "sgkiket@gmail.com";
+const runId = newRunId("settings");
+const tag = runId.replace(/^settings-/, "").slice(0, 16);
+const BUYER = phoneFromRunId(runId, 0);
+let receivingNumber = "";
+let shopEmail = "";
+let shopPassword = "";
 const TENANT_A = ISOLATION_TENANT_A;
 const NEW_RETURNS =
   "Returns accepted within 21 days if unused and in original packaging. Settings token SETTINGS-D4-20260829.";
@@ -58,13 +65,11 @@ function expectedStripeHeadline({ chargesEnabled, detailsSubmitted }) {
   return "Payments: Setup incomplete";
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const admin = createAdmin();
 
 const results = [];
 
@@ -92,7 +97,7 @@ async function sendWhatsApp(bodyText) {
     MessageSid: nextSid(),
     AccountSid: "ACtest",
     From: `whatsapp:${BUYER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Settings Verifier",
     Body: bodyText,
     NumMedia: "0",
@@ -183,16 +188,32 @@ async function cleanBuyerState(businessId) {
 
 async function main() {
   await ensureIsolationTenantA(admin);
+  let shop = null;
   try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-settings",
+    tag,
+    extra: {
+      dispatch_address_line1: "221B Baker Street",
+      dispatch_city: "London",
+      dispatch_postcode: "NW1 6XE",
+      returns_policy_text: "Returns accepted within 14 days if unused.",
+      stripe_details_submitted: true,
+      stripe_payouts_enabled: true,
+    },
+  });
+  receivingNumber = shop.receiving;
+  shopEmail = shop.email;
+  shopPassword = shop.password;
   const { data: ek, error: ekError } = await admin
     .from("businesses")
     .select(
       "id, name, owner_user_id, dispatch_address_line1, dispatch_city, dispatch_postcode, returns_policy_text, ai_tone, default_low_stock_threshold, stripe_connected_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, whatsapp_phone_e164",
     )
-    .eq("slug", PILOT_SLUG)
+    .eq("id", shop.business.id)
     .maybeSingle();
   if (ekError) throw new Error(ekError.message);
-  if (!ek) throw new Error(`${PILOT_SLUG} not found`);
+  if (!ek) throw new Error("throwaway shop not found");
 
   const originalReturns = ek.returns_policy_text;
   const stripeHeadline = expectedStripeHeadline({
@@ -211,7 +232,7 @@ async function main() {
   console.log(`Expected Stripe headline: ${stripeHeadline}`);
   console.log(`WhatsApp: ${ek.whatsapp_phone_e164}\n`);
 
-  const ekSession = await mintCookies(EK_EMAIL);
+  const ekSession = await mintCookies(shopEmail, shopPassword);
   const page1 = await fetchSettingsHtml(ekSession.cookies);
   const loadPass =
     page1.status === 200 &&
@@ -231,7 +252,7 @@ async function main() {
     page1.html.includes("Save settings") &&
     !page1.html.includes(">Soon<");
   record(
-    `1. ${PILOT_SLUG} /dashboard/settings loads real current values`,
+    "1. throwaway /dashboard/settings loads real current values",
     loadPass,
     `status=${page1.status} location=${page1.location ?? ""} htmlLength=${page1.html.length}`,
   );
@@ -239,7 +260,7 @@ async function main() {
   const {
     data: { session: ekAuth },
   } = await ekSession.supabase.auth.getSession();
-  if (!ekAuth) throw new Error(`${PILOT_SLUG} session missing`);
+  if (!ekAuth) throw new Error("throwaway session missing");
   const ekClient = userClientFromSession(ekAuth);
 
   try {
@@ -345,7 +366,7 @@ async function main() {
     !tenantUpdate &&
     ekAfterLeak?.returns_policy_text === originalReturns;
   record(
-    `4. Tenant A cannot read or write ${PILOT_SLUG} settings`,
+    "4. Tenant A cannot read or write throwaway shop settings",
     isolated,
     `tenantPage=${tenantPage.status} leaked=${JSON.stringify(leaked)} own=${tenantOwn?.name} update=${JSON.stringify(tenantUpdate)} updateError=${tenantUpdateError?.message ?? ""} ekReturnsUnchanged=${ekAfterLeak?.returns_policy_text === originalReturns}`,
   );
@@ -356,6 +377,9 @@ async function main() {
   console.log("========================================");
   return allPassed ? 0 : 1;
   } finally {
+    if (shop) {
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+    }
     try {
       await deleteIsolationTenantA(admin);
     } catch (cleanupErr) {

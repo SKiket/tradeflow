@@ -16,12 +16,23 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 
 import { isInServiceWindow } from "../src/lib/channels/service-window.ts";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  loadVerifyEnv,
+  newRunId,
+  phoneFromRunId,
+} from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ENDPOINT = `${BASE}/api/webhooks/ingress`;
-const SANDBOX_NUMBER = "+14155238886";
-const SENDER = "+447700900050";
+const runId = newRunId("svcwin");
+const tag = runId.replace(/^svcwin-/, "").slice(0, 16);
+const SENDER = phoneFromRunId(runId, 0);
+const NEVER = phoneFromRunId(runId, 1);
+let receivingNumber = "";
 
 function loadEnv(): Record<string, string> {
   const env: Record<string, string> = {};
@@ -35,11 +46,10 @@ function loadEnv(): Record<string, string> {
   return env;
 }
 
-const env = loadEnv();
-const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN;
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const env = loadVerifyEnv();
+const TWILIO_TOKEN = env.TWILIO_AUTH_TOKEN || process.env.TWILIO_AUTH_TOKEN;
+const admin = createAdmin();
+void createClient;
 
 const results: { name: string; passed: boolean }[] = [];
 function record(name: string, passed: boolean, detail?: string) {
@@ -72,12 +82,15 @@ async function sendWhatsApp(params: Record<string, string>) {
 }
 
 async function main() {
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, name")
-    .eq("whatsapp_phone_e164", SANDBOX_NUMBER)
-    .maybeSingle();
-  if (!business) throw new Error("No business mapped to the sandbox number.");
+  let shop: Awaited<ReturnType<typeof createMappedThrowawayShop>> | null = null;
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-svcwin",
+    tag,
+    borrowConnect: false,
+  });
+  receivingNumber = shop.receiving;
+  const business = shop.business;
   console.log(`Target business: ${business.name} (${business.id})\n`);
 
   // Clean prior test data for a repeatable run.
@@ -85,7 +98,7 @@ async function main() {
     .from("customers")
     .select("id")
     .eq("business_id", business.id)
-    .in("phone_e164", [SENDER, "+447700900051"]);
+    .in("phone_e164", [SENDER, NEVER]);
   const priorIds = (prior ?? []).map((c) => c.id);
   if (priorIds.length) {
     await admin.from("messages").delete().in("customer_id", priorIds);
@@ -103,7 +116,7 @@ async function main() {
   const before = Date.now();
   const send = await sendWhatsApp({
     From: `whatsapp:${SENDER}`,
-    To: `whatsapp:${SANDBOX_NUMBER}`,
+    To: `whatsapp:${receivingNumber}`,
     ProfileName: "Window Test",
     Body: "Testing service window",
     NumMedia: "0",
@@ -146,7 +159,7 @@ async function main() {
   // --- Test 5: never messaged (null) → false ---
   const { data: neverMessaged } = await admin
     .from("customers")
-    .insert({ business_id: business.id, phone_e164: "+447700900051", name: "Never Messaged" })
+    .insert({ business_id: business.id, phone_e164: NEVER, name: "Never Messaged" })
     .select("id, last_customer_message_at")
     .single();
   record(
@@ -160,7 +173,10 @@ async function main() {
   const allPassed = results.every((r) => r.passed);
   console.log(allPassed ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
   console.log("========================================");
-  process.exit(allPassed ? 0 : 1);
+  process.exitCode = allPassed ? 0 : 1;
+  } finally {
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+  }
 }
 
 main().catch((err) => {

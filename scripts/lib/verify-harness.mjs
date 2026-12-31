@@ -4,7 +4,6 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { spawnSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,7 +63,6 @@ export async function assertNotPilotBusiness(
   context = "write",
 ) {
   if (!businessId) return;
-  if (admin?.__allowPilotWrites) return;
   const pilotId = await getPilotBusinessId(admin);
   if (pilotId && businessId === pilotId) {
     throw new Error(
@@ -74,24 +72,22 @@ export async function assertNotPilotBusiness(
 }
 
 /**
- * createAdmin({ allowPilotWrites: true }) opts into pilot writes (legacy WA E2E).
- * Default: inserts/upserts with business_id === pilot throw once pilot id is cached.
+ * Pilot writes are never allowed from verify scripts.
+ * allowPilotWrites is ignored so leftover callers cannot mutate the live shop.
  */
 export function createAdmin(options = {}) {
   loadVerifyEnv();
-  const allowPilotWrites = options.allowPilotWrites === true;
+  if (options.allowPilotWrites === true) {
+    console.warn(
+      `[verify-harness] allowPilotWrites is ignored — ${PILOT_SLUG} is read-only`,
+    );
+  }
   const client = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL,
     process.env.SUPABASE_SERVICE_ROLE_KEY,
     { auth: { autoRefreshToken: false, persistSession: false } },
   );
-  client.__allowPilotWrites = allowPilotWrites;
-  if (allowPilotWrites) {
-    console.warn(
-      `[verify-harness] allowPilotWrites=true — may write to ${PILOT_SLUG}`,
-    );
-    return client;
-  }
+  client.__allowPilotWrites = false;
 
   const originalFrom = client.from.bind(client);
   client.from = (table) => {
@@ -219,13 +215,77 @@ export async function cleanPendingDrafts(admin, businessId, phoneE164) {
   );
 }
 
+const THROWAWAY_CATALOG = [
+  {
+    name: "Classic Blue Mug",
+    description: "Ceramic mug, 350ml. Dishwasher-safe glaze.",
+    price_pence: 1200,
+    variants: [{ label: "Standard", stock_quantity: 25 }],
+  },
+  {
+    name: "Weekend Sneakers",
+    description: "Casual sneakers. Order by UK size.",
+    price_pence: 4500,
+    variants: [
+      { label: "Size 9", stock_quantity: 4 },
+      { label: "Size 10", stock_quantity: 6 },
+      { label: "Size 11", stock_quantity: 3 },
+    ],
+  },
+  {
+    name: "Linen Tote Bag",
+    description: "Reusable linen tote for daily errands.",
+    price_pence: 1800,
+    variants: [
+      { label: "Natural", stock_quantity: 12 },
+      { label: "Navy", stock_quantity: 8 },
+    ],
+  },
+  {
+    name: "Honey Soap Bar",
+    description: "Hand-poured honey soap, 100g bar.",
+    price_pence: 600,
+    variants: [{ label: "100g", stock_quantity: 40 }],
+  },
+];
+
+/** Insert the tagged verify catalog onto a throwaway shop. Never the pilot. */
+export async function seedThrowawayCatalog(admin, businessId) {
+  await assertNotPilotBusiness(admin, businessId, "seedThrowawayCatalog");
+  for (const item of THROWAWAY_CATALOG) {
+    const { data: product, error: productError } = await admin
+      .from("products")
+      .insert({
+        business_id: businessId,
+        name: item.name,
+        description: `${item.description} ${SEED_TAG}`,
+        price_pence: item.price_pence,
+        active: true,
+      })
+      .select("id")
+      .single();
+    if (productError) throw new Error(productError.message);
+    const { error: variantError } = await admin.from("product_variants").insert(
+      item.variants.map((variant) => ({
+        product_id: product.id,
+        business_id: businessId,
+        label: variant.label,
+        stock_quantity: variant.stock_quantity,
+        track_inventory: true,
+      })),
+    );
+    if (variantError) throw new Error(variantError.message);
+  }
+}
+
 /**
  * Load active seed catalog products (non-deleted products + prefer live variants).
- * Re-seeds via seed-ek-pousser-catalog.mjs when empty.
+ * Seeds the given throwaway shop when empty. Never writes the pilot.
  */
 export async function ensureSeedCatalog(admin, businessId, {
   select = "id, name, price_pence, product_variants(id, label, stock_quantity, reserved_quantity, track_inventory, deleted_at)",
 } = {}) {
+  await assertNotPilotBusiness(admin, businessId, "ensureSeedCatalog");
   async function load() {
     const { data } = await admin
       .from("products")
@@ -243,19 +303,83 @@ export async function ensureSeedCatalog(admin, businessId, {
   );
   if (products.length && hasLiveVariant) return products;
 
-  console.log("No live seed catalog — seeding…");
-  const seeded = spawnSync("node", ["scripts/seed-ek-pousser-catalog.mjs"], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  if (seeded.status !== 0) {
-    throw new Error(seeded.stderr || seeded.stdout || "seed-ek-pousser-catalog failed");
-  }
+  console.log("No live seed catalog — seeding throwaway shop…");
+  await seedThrowawayCatalog(admin, businessId);
   products = await load();
   if (!products.some((p) => (p.product_variants ?? []).some((v) => !v.deleted_at))) {
     throw new Error("No catalog variant after seed");
   }
   return products;
+}
+
+/**
+ * Create a tagged throwaway shop with its own WhatsApp receiving number.
+ * Optionally copies the pilot Connect account id (read-only).
+ */
+export async function createMappedThrowawayShop(admin, {
+  prefix,
+  tag,
+  borrowConnect = true,
+  extra = {},
+} = {}) {
+  const slug = `${prefix}-${tag}`.slice(0, 48);
+  if (
+    slug === PILOT_SLUG ||
+    slug.startsWith("herbal") ||
+    slug.startsWith("ek-pousser")
+  ) {
+    throw new Error("refusing pilot slug");
+  }
+  const email = `${prefix}-${tag}@example.com`;
+  const password = `Zz-${tag}!aA1`;
+  const receiving = phoneFromRunId(`${prefix}-${tag}`, 8);
+  const sellerPhone = phoneFromRunId(`${prefix}-${tag}`, 9);
+
+  let connectId = extra.stripe_connected_account_id ?? null;
+  if (borrowConnect && !connectId) {
+    const { data: pilot } = await admin
+      .from("businesses")
+      .select("stripe_connected_account_id, stripe_charges_enabled")
+      .eq("slug", PILOT_SLUG)
+      .maybeSingle();
+    if (!pilot?.stripe_connected_account_id || !pilot.stripe_charges_enabled) {
+      throw new Error("pilot Connect not ready (read-only borrow)");
+    }
+    connectId = pilot.stripe_connected_account_id;
+  }
+
+  const { data: created, error: uErr } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  });
+  if (uErr) throw uErr;
+  const userId = created.user.id;
+
+  const { data: business, error: bErr } = await admin
+    .from("businesses")
+    .insert({
+      owner_user_id: userId,
+      name: extra.name ?? `ZZ-TEST-${prefix}-${tag}`,
+      slug,
+      stripe_subscription_status: "active",
+      stripe_charges_enabled: true,
+      stripe_transfers_capability_active: true,
+      stripe_connected_account_id: connectId,
+      whatsapp_phone_e164: receiving,
+      seller_whatsapp_phone_e164: sellerPhone,
+      ...extra,
+    })
+    .select(
+      "id, slug, name, owner_user_id, whatsapp_phone_e164, seller_whatsapp_phone_e164, stripe_connected_account_id, stripe_charges_enabled",
+    )
+    .single();
+  if (bErr) {
+    await admin.auth.admin.deleteUser(userId).catch(() => {});
+    throw bErr;
+  }
+  await assertNotPilotBusiness(admin, business.id, "createMappedThrowawayShop");
+  return { userId, email, password, business, receiving, sellerPhone };
 }
 
 export function liveVariants(product) {

@@ -145,12 +145,9 @@ async function main() {
   }
 
   if (orphanPending.length) {
-    const ids = orphanPending.map((o) => o.id);
-    await admin.from("order_refunds").delete().in("order_id", ids);
-    await admin.from("order_items").delete().in("order_id", ids);
-    await admin.from("order_status_history").delete().in("order_id", ids);
-    await admin.from("orders").delete().in("id", ids);
-    deletedPending = ids.length;
+    console.log(
+      `Skipping ${orphanPending.length} pilot PENDING rows — ${PILOT_SLUG} is never written.`,
+    );
   }
 
   console.log("\n=== Deleted ===");

@@ -9,7 +9,13 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import { spawnSync } from "node:child_process";
-import { PILOT_SLUG } from "./lib/verify-harness.mjs";
+import {
+  createAdmin,
+  createMappedThrowawayShop,
+  deleteTestBusiness,
+  loadVerifyEnv,
+  newRunId,
+} from "./lib/verify-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -26,17 +32,14 @@ function loadEnv() {
   return env;
 }
 
-const env = loadEnv();
-for (const [k, v] of Object.entries(env)) {
-  if (!process.env[k]) process.env[k] = v;
-}
-
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
-const stripe = new Stripe(env.STRIPE_SECRET_KEY, { apiVersion: "2026-06-24.dahlia" });
-const PRICE_ID = env.STRIPE_SUBSCRIPTION_PRICE_ID;
+const env = loadVerifyEnv();
+const admin = createAdmin();
+const stripe = new Stripe(env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY, { apiVersion: "2026-06-24.dahlia" });
+const PRICE_ID = env.STRIPE_SUBSCRIPTION_PRICE_ID || process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
 const BUYER = "+447700900333";
+const runId = newRunId("pricing");
+const tag = runId.replace(/^pricing-/, "").slice(0, 16);
+let shop = null;
 
 const results = [];
 const cleanup = { orderIds: [], disputeIds: [], pricingIds: [], businessId: null };
@@ -61,16 +64,20 @@ async function sleep(ms) {
 }
 
 async function loadBusiness() {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-pricing",
+    tag,
+  });
   const { data } = await admin
     .from("businesses")
     .select(
       "id, name, stripe_connected_account_id, stripe_subscription_status, stripe_customer_id, stripe_subscription_id",
     )
-    .eq("slug", PILOT_SLUG)
+    .eq("id", shop.business.id)
     .is("deleted_at", null)
     .maybeSingle();
   if (!data?.stripe_connected_account_id) {
-    throw new Error(`${PILOT_SLUG} business with Connect account required`);
+    throw new Error("throwaway business with Connect account required");
   }
   return data;
 }
@@ -529,6 +536,10 @@ async function main() {
         .eq("pricing_config_id", id);
       await admin.from("pricing_config").delete().eq("id", id);
     }
+    if (shop) {
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+      shop = null;
+    }
   }
   await cleanupAll();
 
@@ -556,6 +567,10 @@ main().catch(async (err) => {
         .update({ pricing_config_id: null })
         .eq("pricing_config_id", id);
       await admin.from("pricing_config").delete().eq("id", id);
+    }
+    if (shop) {
+      await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
+      shop = null;
     }
   } catch {
     // ignore

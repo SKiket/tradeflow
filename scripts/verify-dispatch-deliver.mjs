@@ -15,8 +15,8 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import {
-  PILOT_SLUG,
   createAdmin,
+  createMappedThrowawayShop,
   deleteOrdersByIds,
   deleteTestBusiness,
   ensureSeedCatalog,
@@ -33,8 +33,9 @@ const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const env = loadVerifyEnv();
 const url = env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const admin = createAdmin({ allowPilotWrites: true });
+const admin = createAdmin();
 const runId = newRunId("disp");
+const tag = runId.replace(/^disp-/, "").slice(0, 16);
 
 const results = [];
 let dispatchMessageText = "";
@@ -122,38 +123,36 @@ async function main() {
   console.log(`runId=${runId}`);
   const createdOrderIds = [];
   let otherEmail = null;
+  let shop = null;
   let exitCode = 1;
 
-  const { data: business } = await admin
-    .from("businesses")
-    .select("id, name, owner_user_id")
-    .eq("slug", PILOT_SLUG)
-    .maybeSingle();
-  if (!business) throw new Error(`${PILOT_SLUG} not found`);
-
-  const { data: owner } = await admin.auth.admin.getUserById(business.owner_user_id);
-  const ownerEmail = owner?.user?.email;
-  if (!ownerEmail) throw new Error("Owner email not found");
+  try {
+  shop = await createMappedThrowawayShop(admin, {
+    prefix: "zz-test-disp",
+    tag,
+    extra: {
+      dispatch_address_line1: "221B Baker Street",
+      dispatch_city: "London",
+      dispatch_postcode: "NW1 6XE",
+      payout_account_holder_name: "Dispatch Verify",
+      payout_sort_code: "11-22-33",
+      payout_account_number: "12345678",
+    },
+  });
+  const business = shop.business;
+  const ownerEmail = shop.email;
 
   const buyerPhone = phoneFromRunId(runId, 0);
-  let { data: customer } = await admin
+  const inserted = await admin
     .from("customers")
+    .insert({
+      business_id: business.id,
+      phone_e164: buyerPhone,
+      name: `Dispatch Verify ${runId}`,
+    })
     .select("id")
-    .eq("business_id", business.id)
-    .eq("phone_e164", buyerPhone)
-    .maybeSingle();
-  if (!customer) {
-    const inserted = await admin
-      .from("customers")
-      .insert({
-        business_id: business.id,
-        phone_e164: buyerPhone,
-        name: `Dispatch Verify ${runId}`,
-      })
-      .select("id")
-      .single();
-    customer = inserted.data;
-  }
+    .single();
+  const customer = inserted.data;
   const customerId = customer.id;
 
   const products = await ensureSeedCatalog(admin, business.id, {
@@ -191,7 +190,6 @@ async function main() {
     return order;
   }
 
-  try {
   const paidOrder = await createPaidOrder("A");
   const orderId = paidOrder.id;
   const orderRef = paidOrder.order_ref;
@@ -367,6 +365,7 @@ async function main() {
   } finally {
     await deleteOrdersByIds(admin, createdOrderIds);
     if (otherEmail) await cleanupOtherUser(otherEmail);
+    if (shop) await deleteTestBusiness(admin, shop.business.id, { ownerUserId: shop.userId });
   }
   return exitCode;
 }
