@@ -13,6 +13,7 @@ export function CheckoutForm({ storefront }: { storefront: PublicStorefront }) {
   const cart = useCart();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -60,6 +61,7 @@ export function CheckoutForm({ storefront }: { storefront: PublicStorefront }) {
           businessId: storefront.businessId,
           customerName: name,
           customerPhone: phone,
+          marketingOptIn,
           items: cart.lines.map((line) => ({
             variantId: line.variantId,
             quantity: line.quantity,
@@ -197,6 +199,17 @@ export function CheckoutForm({ storefront }: { storefront: PublicStorefront }) {
             We&apos;ll send order updates to this WhatsApp number.
           </p>
         </div>
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            id="checkout-marketing"
+            name="marketingOptIn"
+            type="checkbox"
+            checked={marketingOptIn}
+            onChange={(event) => setMarketingOptIn(event.target.checked)}
+            className="mt-1 size-4"
+          />
+          <span>Send me shop news and offers on WhatsApp</span>
+        </label>
 
         {error ? (
           <p className="rounded-[12px] border border-tradeflow-status-danger-border bg-tradeflow-status-danger px-3 py-2 text-sm text-tradeflow-status-danger-text">

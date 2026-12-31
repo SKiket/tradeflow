@@ -18,6 +18,8 @@ import {
 import { shopYmd } from "@/lib/bookings/seller-time";
 import type { BookingPaymentOverride, DaySlots, DepositType, PaymentMode } from "@/lib/bookings/types";
 import { findOrCreateCustomer } from "@/lib/channels/normaliser";
+import { recordMarketingOptIn } from "@/lib/customers/consent";
+import { touchCustomerLastActivity } from "@/lib/customers/last-activity";
 import {
   applicationFeeForCheckout,
   getActivePricing,
@@ -51,6 +53,7 @@ export type CreateBuyerBookingInput = {
   now?: Date;
   quoteRef?: string | null;
   quoteToken?: string | null;
+  marketingOptIn?: boolean;
 };
 
 export type CreateBuyerBookingResult =
@@ -392,6 +395,10 @@ export async function createBuyerBooking(
   if (found.status !== "ok") {
     return { ok: false, status: 500, error: "Could not save your details. Please try again." };
   }
+  if (input.marketingOptIn) {
+    await recordMarketingOptIn(admin, found.customerId, "booking");
+  }
+  await touchCustomerLastActivity(admin, found.customerId);
 
   const override = quote?.ok
     ? null

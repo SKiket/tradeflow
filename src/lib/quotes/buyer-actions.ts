@@ -1,3 +1,4 @@
+import { touchCustomerLastActivity } from "@/lib/customers/last-activity";
 import { ensureQuoteHiddenService } from "@/lib/quotes/hidden-service";
 import { requireQuoteAccess } from "@/lib/quotes/access";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -20,6 +21,9 @@ export async function acceptQuote(input: {
   const admin = createAdminClient();
   const hidden = await ensureQuoteHiddenService(admin, access.quote);
   if (!hidden.ok) return { ok: false, status: 500, error: hidden.error };
+  if (access.quote.customer_id) {
+    await touchCustomerLastActivity(admin, access.quote.customer_id);
+  }
   return { ok: true };
 }
 
@@ -46,6 +50,9 @@ export async function declineQuote(input: {
     .maybeSingle();
   if (!data) {
     return { ok: false, status: 409, error: "This quote cannot be declined." };
+  }
+  if (access.quote.customer_id) {
+    await touchCustomerLastActivity(admin, access.quote.customer_id);
   }
   return { ok: true };
 }

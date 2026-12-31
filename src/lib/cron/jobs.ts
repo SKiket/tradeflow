@@ -75,6 +75,12 @@ export const CRON_JOBS = {
     intervalMs: 15 * 60 * 1000,
     schedule: "*/15 * * * *",
   },
+  "customer-anonymise": {
+    path: "/api/cron/customer-anonymise",
+    // weekly Sunday 03:17 UTC
+    intervalMs: 7 * 24 * 60 * 60 * 1000,
+    schedule: "17 3 * * 0",
+  },
 } as const;
 
 export type CronJobName = keyof typeof CRON_JOBS;

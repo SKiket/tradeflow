@@ -232,8 +232,8 @@ async function main() {
     .single();
   assert(anonCustomer?.name === "Deleted customer", "name anonymised");
   assert(
-    String(anonCustomer?.phone_e164).startsWith("deleted-"),
-    "phone is random placeholder not hash",
+    String(anonCustomer?.phone_e164).startsWith("anon:"),
+    "phone is non-routable anonymised placeholder",
   );
   assert(anonCustomer?.notes == null, "notes cleared");
   assert(anonCustomer?.deleted_at, "deleted_at set");

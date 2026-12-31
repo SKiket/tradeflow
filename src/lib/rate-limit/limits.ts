@@ -25,6 +25,8 @@ export const RATE_LIMITS = {
   bookingPage: { limit: 60, windowSeconds: 60 },
   /** /s/[slug]/book/manage, per IP. */
   bookingManage: { limit: 15, windowSeconds: 60 },
+  /** GET /api/dashboard/customers/export, per seller. */
+  customerExport: { limit: 10, windowSeconds: 60 },
   /** Webhook monitoring only; never blocks. */
   webhookWatch: { limit: 300, windowSeconds: 60 },
   webhookWarn: { limit: 1, windowSeconds: 3600 },

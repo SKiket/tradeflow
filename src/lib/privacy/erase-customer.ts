@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { findOpenDisputesForOrders } from "@/lib/disputes/open-disputes";
@@ -218,7 +216,7 @@ export async function eraseCustomer(
 
   const { data: customer, error: customerError } = await supabase
     .from("customers")
-    .select("id, business_id, name, phone_e164, deleted_at")
+    .select("id, business_id, name, phone_e164, deleted_at, anonymised_at")
     .eq("id", customerId)
     .eq("business_id", businessId)
     .maybeSingle();
@@ -348,19 +346,22 @@ export async function eraseCustomer(
     counts.ordersAnonymised = orderCount ?? orderIds.length;
   }
 
-  const placeholderPhone = `deleted-${randomUUID()}`;
+  if (!customer.anonymised_at) {
+    const { error: rpcError } = await supabase.rpc("anonymise_customer", {
+      p_customer_id: customerId,
+      p_name: "Deleted customer",
+    });
+    if (rpcError) {
+      return { ok: false, blocked: false, error: rpcError.message };
+    }
+  }
+
   const { error: anonError } = await supabase
     .from("customers")
     .update({
       name: "Deleted customer",
-      phone_e164: placeholderPhone,
-      channel_identifiers: {},
-      addresses: [],
-      notes: null,
-      tags: [],
-      broadcast_opt_in: false,
       preferred_language: null,
-      deleted_at: new Date().toISOString(),
+      deleted_at: customer.deleted_at ?? new Date().toISOString(),
     })
     .eq("id", customerId)
     .eq("business_id", businessId);

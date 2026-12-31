@@ -58,10 +58,11 @@ type QuoteRow = {
   buyer_lang: string | null;
   service_id: string | null;
   booking_id: string | null;
+  customer_id: string | null;
 };
 
 const QUOTE_SELECT =
-  "id, business_id, quote_ref, status, title, notes, duration_minutes, deposit_type, deposit_value, total_pence, valid_until, buyer_name, buyer_phone_e164, buyer_lang, service_id, booking_id";
+  "id, business_id, quote_ref, status, title, notes, duration_minutes, deposit_type, deposit_value, total_pence, valid_until, buyer_name, buyer_phone_e164, buyer_lang, service_id, booking_id, customer_id";
 
 export async function loadQuoteShop(
   slug: string,

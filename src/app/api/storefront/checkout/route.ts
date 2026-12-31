@@ -20,6 +20,7 @@ export async function POST(request: NextRequest) {
     items?: unknown;
     customerName?: unknown;
     customerPhone?: unknown;
+    marketingOptIn?: unknown;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -39,6 +40,7 @@ export async function POST(request: NextRequest) {
         typeof body.customerName === "string" ? body.customerName : "",
       customerPhone:
         typeof body.customerPhone === "string" ? body.customerPhone : "",
+      marketingOptIn: body.marketingOptIn === true,
       items: items.map((item) => {
         const row = item as { variantId?: unknown; quantity?: unknown };
         return {

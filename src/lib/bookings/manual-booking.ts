@@ -12,6 +12,7 @@ import type {
   PaymentMode,
 } from "@/lib/bookings/types";
 import { findOrCreateCustomer } from "@/lib/channels/normaliser";
+import { touchCustomerLastActivity } from "@/lib/customers/last-activity";
 import { generateBookingRef } from "@/lib/bookings/booking-ref";
 import { sendBookingConfirmation } from "@/lib/bookings/messages";
 import { parseBuyerPhone } from "@/lib/storefront/phone";
@@ -198,6 +199,7 @@ export async function createManualBooking(
       .select("id, booking_ref")
       .single();
     if (!insertError && created) {
+      await touchCustomerLastActivity(admin, customerId);
       if (input.sendConfirmation !== false) {
         try {
           await sendBookingConfirmation(created.id as string);

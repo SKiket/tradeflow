@@ -53,6 +53,11 @@ import { tryHandleCollectTimeProposal } from "@/lib/orders/collect-time-inbound"
 import { handleInboundProcessingFailure } from "@/lib/channels/inbound-crash";
 import { cancelPendingReplaysForThread } from "@/lib/channels/pending-replay";
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
+import {
+  marketingConsentAction,
+  recordMarketingOptIn,
+  recordMarketingOptOut,
+} from "@/lib/customers/consent";
 
 export interface WhatsAppHandlerResult {
   status: number;
@@ -443,6 +448,31 @@ async function processPersistedInbound(
         threadId: result.message.threadId,
         reason: "Newer inbound on thread — replay superseded",
       }).catch(() => undefined);
+
+      const consentAction = marketingConsentAction(
+        result.message.normalisedText ?? "",
+      );
+      if (consentAction) {
+        if (consentAction === "in") {
+          await recordMarketingOptIn(
+            supabase,
+            result.message.customerId,
+            "whatsapp_reply",
+          );
+        } else {
+          await recordMarketingOptOut(supabase, result.message.customerId);
+        }
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            handled: true,
+            action: consentAction === "in" ? "marketing_opt_in" : "marketing_opt_out",
+            messageId: result.messageId,
+            customerId: result.message.customerId,
+          },
+        };
+      }
 
       const { data: billingRow } = await supabase
         .from("businesses")

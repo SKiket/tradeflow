@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createClient } from "@supabase/supabase-js";
 import {
   createAdmin,
   createMappedThrowawayShop,
@@ -67,13 +68,38 @@ const FR_SID = "HXfr0000000000000000000000000002";
 const TEST_PHONE = "+447700900111";
 const DRY_PHONE = "+447911111111"; // not reserved — dry-run / mock poster
 
+async function unusedMockFrom(): Promise<string> {
+  for (let n = 200; n <= 250; n += 1) {
+    const phone = `+447700911${String(n).padStart(3, "0")}`;
+    const { data } = await admin
+      .from("businesses")
+      .select("id")
+      .eq("whatsapp_phone_e164", phone)
+      .maybeSingle();
+    if (!data?.id) return phone;
+  }
+  throw new Error("no free mock WhatsApp from-number");
+}
+
 async function ensureBusiness(): Promise<string> {
   shop = await createMappedThrowawayShop(admin, {
     prefix: "zz-test-tmpl",
     tag,
     borrowConnect: false,
   });
-  receivingNumber = shop.receiving;
+  // Mocked sends cannot use zz-test- slugs or +447700900xxx from-numbers:
+  // the sender guard simulates those and never calls the test poster.
+  receivingNumber = await unusedMockFrom();
+  const mockSlug = `vf-tmpl-${tag}`.slice(0, 48);
+  const { error } = await admin
+    .from("businesses")
+    .update({
+      slug: mockSlug,
+      whatsapp_phone_e164: receivingNumber,
+    })
+    .eq("id", shop.business.id);
+  if (error) throw new Error(error.message);
+  shop.business.slug = mockSlug;
   return shop.business.id as string;
 }
 

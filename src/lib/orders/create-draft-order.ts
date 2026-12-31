@@ -8,6 +8,7 @@ import { buildDraftItemSignature } from "@/lib/channels/send/delivery";
 import { sendWhatsAppMessage } from "@/lib/channels/send/twilio-whatsapp";
 import { withReplyPrefix } from "@/lib/channels/voice-note";
 import { t } from "@/lib/i18n";
+import { touchCustomerLastActivity } from "@/lib/customers/last-activity";
 import { getCustomerPreferredLanguage } from "@/lib/i18n/language";
 import {
   cancelAwaitingPaymentOrder,
@@ -594,6 +595,8 @@ export async function createDraftOrderFromParse(
       toStatus: ORDER_STATUS.PENDING_CONFIRMATION,
     });
   }
+
+  await touchCustomerLastActivity(supabase, params.customerId);
 
   const itemRows = gate.lines.map((line) => ({
     order_id: orderId,

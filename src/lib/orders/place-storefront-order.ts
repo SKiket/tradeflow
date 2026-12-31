@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { findOrCreateCustomer } from "@/lib/channels/normaliser";
+import { recordMarketingOptIn } from "@/lib/customers/consent";
+import { touchCustomerLastActivity } from "@/lib/customers/last-activity";
 import { generateOrderRef } from "@/lib/orders/create-draft-order";
 import { unwrapRelation } from "@/lib/orders/display";
 import {
@@ -43,6 +45,7 @@ export type PlaceStorefrontOrderParams = {
   items: StorefrontCheckoutItem[];
   customerName: string;
   customerPhone: string;
+  marketingOptIn?: boolean;
   supabase?: SupabaseClient;
 };
 
@@ -202,6 +205,13 @@ export async function placeStorefrontOrder(
       "CUSTOMER",
     );
   }
+  if (params.marketingOptIn) {
+    await recordMarketingOptIn(
+      supabase,
+      customer.customerId,
+      "storefront_checkout",
+    );
+  }
 
   const totalPence = lines.reduce(
     (sum, line) => sum + line.unitPricePence * line.quantity,
@@ -234,6 +244,7 @@ export async function placeStorefrontOrder(
   }
 
   const orderId = created.id as string;
+  await touchCustomerLastActivity(supabase, customer.customerId);
 
   const { error: itemsError } = await supabase.from("order_items").insert(
     lines.map((line) => ({

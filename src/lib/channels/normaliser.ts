@@ -6,6 +6,7 @@ import type {
   NormalisedMessage,
   ParsedInboundMessage,
 } from "@/lib/channels/types";
+import { touchCustomerLastActivity } from "@/lib/customers/last-activity";
 
 export type NormaliseResult =
   | {
@@ -89,6 +90,7 @@ export async function normaliseAndPersist(
       error: windowError.message,
     });
   }
+  await touchCustomerLastActivity(supabase, customerId, parsed.receivedAt);
 
   const message: NormalisedMessage = {
     businessId: business.id,

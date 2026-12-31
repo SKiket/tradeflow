@@ -15,6 +15,7 @@ export function CustomerProfileForm({
   notes,
   tags,
   broadcastOptIn,
+  consentLabel,
   bookingPaymentOverride,
   lang,
 }: {
@@ -22,6 +23,7 @@ export function CustomerProfileForm({
   notes: string;
   tags: string[];
   broadcastOptIn: boolean;
+  consentLabel: string;
   bookingPaymentOverride: "" | "full" | "deposit";
   lang: "en" | "fr";
 }) {
@@ -30,7 +32,10 @@ export function CustomerProfileForm({
   const [notesValue, setNotesValue] = useState(notes);
   const [tagsValue, setTagsValue] = useState(formatTagInput(tags));
   const [paymentOverride, setPaymentOverride] = useState(bookingPaymentOverride);
+  const [optedIn, setOptedIn] = useState(broadcastOptIn);
+  const [label, setLabel] = useState(consentLabel);
   const [saving, setSaving] = useState(false);
+  const [toggling, setToggling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -104,12 +109,50 @@ export function CustomerProfileForm({
             <option value="deposit">{copy.alwaysDeposit}</option>
           </select>
         </div>
-        <p className="text-sm text-muted-foreground">
-          Broadcasts:{" "}
-          <span className="font-medium text-foreground">
-            {broadcastOptIn ? "Opted in" : "Opted out"}
-          </span>. Read-only until broadcast sending exists.
-        </p>
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground" data-marketing-consent>
+            {label}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={toggling}
+            onClick={async () => {
+              setToggling(true);
+              setError(null);
+              try {
+                const response = await fetch(
+                  `/api/dashboard/customers/${customerId}/marketing`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ optIn: !optedIn }),
+                  },
+                );
+                const json = (await response.json().catch(() => ({}))) as {
+                  ok?: boolean;
+                  error?: string;
+                  label?: string | null;
+                };
+                if (!response.ok || !json.ok) {
+                  setError(json.error || "Could not update marketing consent.");
+                  return;
+                }
+                setOptedIn(!optedIn);
+                if (json.label) setLabel(json.label);
+                router.refresh();
+              } finally {
+                setToggling(false);
+              }
+            }}
+          >
+            {toggling
+              ? "Updating…"
+              : optedIn
+                ? "Opt out of marketing"
+                : "Opt in to marketing"}
+          </Button>
+        </div>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         {saved ? (
           <p className="text-sm text-muted-foreground">Saved.</p>

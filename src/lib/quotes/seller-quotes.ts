@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { findOrCreateCustomer } from "@/lib/channels/normaliser";
+import { touchCustomerLastActivity } from "@/lib/customers/last-activity";
 import { expireSentQuotesForBusiness } from "@/lib/quotes/expire";
 import { parseQuoteDraft } from "@/lib/quotes/parse-draft";
 import { generateQuoteRef } from "@/lib/quotes/quote-ref";
@@ -105,6 +106,7 @@ export async function saveQuoteDraft(input: {
     if (error) return { ok: false, error: error.message, status: 400 };
     const lineError = await replaceLines(input.supabase, input.quoteId, parsed.value.lines);
     if (lineError) return { ok: false, error: lineError, status: 400 };
+    await touchCustomerLastActivity(input.admin, customer.customerId);
     return { ok: true, quoteId: input.quoteId };
   }
 
@@ -124,6 +126,7 @@ export async function saveQuoteDraft(input: {
     if (!error && data) {
       const lineError = await replaceLines(input.supabase, data.id as string, parsed.value.lines);
       if (lineError) return { ok: false, error: lineError, status: 400 };
+      await touchCustomerLastActivity(input.admin, customer.customerId);
       return { ok: true, quoteId: data.id as string };
     }
     if (!/quote_ref|duplicate key/i.test(error?.message ?? "")) {

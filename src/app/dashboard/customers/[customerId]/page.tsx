@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
+import { marketingConsentLabel } from "@/lib/customers/consent";
 import { summarizeCustomerLifetime } from "@/lib/customers/lifetime";
 import { formatDateTime, formatPence } from "@/lib/orders/display";
 import {
@@ -38,7 +39,9 @@ export default async function CustomerDetailPage({
 
   const { data: customer } = await supabase
     .from("customers")
-    .select("id, name, phone_e164, notes, tags, broadcast_opt_in, deleted_at, booking_payment_override")
+    .select(
+      "id, name, phone_e164, notes, tags, broadcast_opt_in, deleted_at, booking_payment_override, marketing_opted_in_at, marketing_consent_source, marketing_opted_out_at, anonymised_at",
+    )
     .eq("id", customerId)
     .eq("business_id", businessId)
     .maybeSingle();
@@ -137,6 +140,15 @@ export default async function CustomerDetailPage({
               Array.isArray(customer.tags) ? (customer.tags as string[]) : []
             }
             broadcastOptIn={customer.broadcast_opt_in !== false}
+            consentLabel={marketingConsentLabel({
+              broadcast_opt_in: customer.broadcast_opt_in as boolean | null,
+              marketing_opted_in_at:
+                (customer.marketing_opted_in_at as string | null) ?? null,
+              marketing_consent_source:
+                (customer.marketing_consent_source as string | null) ?? null,
+              marketing_opted_out_at:
+                (customer.marketing_opted_out_at as string | null) ?? null,
+            })}
             bookingPaymentOverride={
               customer.booking_payment_override === "full" ||
               customer.booking_payment_override === "deposit"

@@ -71,6 +71,15 @@ export function CustomersTable({
             aria-label="Search customers"
           />
         </label>
+        <a
+          href={`/api/dashboard/customers/export?${new URLSearchParams({
+            segment: initialSegment,
+            ...(query.trim() ? { q: query.trim() } : {}),
+          }).toString()}`}
+          className="inline-flex h-9 items-center justify-center rounded-full border border-[var(--copalla-navy)] px-4 text-sm font-medium text-[var(--copalla-navy)] hover:bg-[color-mix(in_srgb,var(--copalla-navy)_6%,white)]"
+        >
+          Export CSV
+        </a>
         <label className="flex w-full flex-col gap-1 text-sm sm:w-64">
           <span className="font-medium">Segment</span>
           <select
