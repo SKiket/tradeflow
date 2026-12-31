@@ -8,6 +8,8 @@ import { stockReportCopy } from "@/lib/inventory/stock-report-copy";
 import { bookingsCopy } from "@/lib/bookings/copy";
 import { quotesCopy } from "@/lib/quotes/copy";
 import { isBookingsEnabled } from "@/lib/bookings/feature-flag";
+import { eventsCopy } from "@/lib/events/copy";
+import { isEventsEnabled } from "@/lib/events/feature-flag";
 import { fetchSetupProgress } from "@/lib/dashboard/setup-progress";
 import {
   canAcceptOrders,
@@ -36,12 +38,14 @@ export default async function DashboardLayout({
   const stockNavLabel = stockReportCopy(sellerLang).navLabel;
   const bookingsNavLabel = bookingsCopy(sellerLang).navLabel;
   const quotesNavLabel = quotesCopy(sellerLang).navLabel;
+  const eventsNavLabel = eventsCopy(sellerLang).navLabel;
   const { data: flagRow } = await supabase
     .from("businesses")
     .select("feature_flags")
     .eq("id", business.id)
     .maybeSingle();
   const showBookings = isBookingsEnabled(flagRow?.feature_flags);
+  const showEvents = isEventsEnabled(flagRow?.feature_flags);
 
   const billingBusiness = {
     stripe_subscription_status:
@@ -95,7 +99,9 @@ export default async function DashboardLayout({
             stockLabel={stockNavLabel}
             bookingsLabel={bookingsNavLabel}
             quotesLabel={quotesNavLabel}
+            eventsLabel={eventsNavLabel}
             showBookings={showBookings}
+            showEvents={showEvents}
           />
         </div>
         <LegalLinks
@@ -125,7 +131,9 @@ export default async function DashboardLayout({
             stockLabel={stockNavLabel}
             bookingsLabel={bookingsNavLabel}
             quotesLabel={quotesNavLabel}
+            eventsLabel={eventsNavLabel}
             showBookings={showBookings}
+            showEvents={showEvents}
           />
         </div>
         {paused ? (

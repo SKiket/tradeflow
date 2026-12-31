@@ -9,8 +9,11 @@ import { storefrontUrl } from "@/lib/storefront/url";
 
 import { SettingsForm, type SettingsFormValues } from "./settings-form";
 import { BookingsToggle } from "./bookings-toggle";
+import { EventsToggle } from "./events-toggle";
 import { bookingsCopy } from "@/lib/bookings/copy";
 import { isBookingsEnabled } from "@/lib/bookings/feature-flag";
+import { eventsCopy } from "@/lib/events/copy";
+import { isEventsEnabled } from "@/lib/events/feature-flag";
 import { YourDataSection } from "./your-data-section";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 import { isMissingColumnError } from "@/lib/orders/delivery-options";
@@ -253,6 +256,12 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         enabled={isBookingsEnabled((data as { feature_flags?: unknown }).feature_flags)}
         label={bookingsCopy(sellerLang).enableBookings}
         hint={bookingsCopy(sellerLang).enableHint}
+      />
+      <EventsToggle
+        businessId={businessId}
+        enabled={isEventsEnabled((data as { feature_flags?: unknown }).feature_flags)}
+        label={eventsCopy(sellerLang).enableEvents}
+        hint={eventsCopy(sellerLang).enableHint}
       />
       <SettingsForm
         business={business}
