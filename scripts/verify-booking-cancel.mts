@@ -607,6 +607,18 @@ async function main() {
   });
 
   await check("five booking templates have at most 4 variables and EN+FR bodies", async () => {
+    const expected: Record<string, { en: string; fr: string }> = {
+      booking_confirmed: {
+        en: "Your {{1}} booking on {{2}} at {{3}} is confirmed. To view or cancel it, use this link: {{4}} Thank you.",
+        fr: "Votre réservation {{1}} le {{2}} chez {{3}} est confirmée. Pour la consulter ou l'annuler, utilisez ce lien : {{4}} Merci.",
+      },
+      booking_reminder: {
+        en: "Reminder: {{1}} on {{2}} at {{3}}. To view or cancel the booking, use this link: {{4}} See you soon.",
+        fr: "Rappel : {{1}} le {{2}} chez {{3}}. Pour consulter ou annuler la réservation, utilisez ce lien : {{4}} À bientôt.",
+      },
+    };
+    const startsOrEndsWithVar = (body: string) =>
+      /^\{\{\d+\}\}/.test(body.trim()) || /\{\{\d+\}\}$/.test(body.trim());
     for (const key of [
       "booking_confirmed",
       "booking_reminder",
@@ -619,6 +631,13 @@ async function main() {
       assert(def!.category === "utility", `${key} category`);
       assert(def!.variables.length <= 4, `${key} vars ${def!.variables.length}`);
       assert(def!.bodies.en && def!.bodies.fr, `${key} bodies`);
+      assert(!startsOrEndsWithVar(def!.bodies.en), `${key} en starts/ends with variable`);
+      assert(!startsOrEndsWithVar(def!.bodies.fr), `${key} fr starts/ends with variable`);
+      const want = expected[key];
+      if (want) {
+        assert(def!.bodies.en === want.en, `${key} en body`);
+        assert(def!.bodies.fr === want.fr, `${key} fr body`);
+      }
     }
   });
 

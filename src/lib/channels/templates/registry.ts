@@ -501,8 +501,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       },
     ],
     bodies: {
-      en: "Your {{1}} booking on {{2}} at {{3}} is confirmed. Manage it here: {{4}}",
-      fr: "Votre réservation {{1}} le {{2}} chez {{3}} est confirmée. Gérez-la ici : {{4}}",
+      en: "Your {{1}} booking on {{2}} at {{3}} is confirmed. To view or cancel it, use this link: {{4}} Thank you.",
+      fr: "Votre réservation {{1}} le {{2}} chez {{3}} est confirmée. Pour la consulter ou l'annuler, utilisez ce lien : {{4}} Merci.",
     },
   },
   {
@@ -519,8 +519,8 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       },
     ],
     bodies: {
-      en: "Reminder: {{1}} on {{2}} at {{3}}. Manage the booking here: {{4}}",
-      fr: "Rappel : {{1}} le {{2}} chez {{3}}. Gérez la réservation ici : {{4}}",
+      en: "Reminder: {{1}} on {{2}} at {{3}}. To view or cancel the booking, use this link: {{4}} See you soon.",
+      fr: "Rappel : {{1}} le {{2}} chez {{3}}. Pour consulter ou annuler la réservation, utilisez ce lien : {{4}} À bientôt.",
     },
   },
   {
