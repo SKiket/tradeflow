@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { eventHasSales } from "@/lib/events/capacity";
+import { cancelPreview, eventRefundFailures } from "@/lib/events/cancel-event";
 import { eventsCopy, eventStatusLabel } from "@/lib/events/copy";
 import { formatEventDateTime, maskPhone } from "@/lib/events/format";
 import { requireEventsSeller } from "@/lib/events/require-events";
@@ -40,6 +41,10 @@ export default async function EventDetailPage({
       .eq("event_id", eventId)
       .order("created_at", { ascending: true }),
     eventHasSales(seller.supabase, eventId),
+  ]);
+  const [preview, failedRefunds] = await Promise.all([
+    cancelPreview(seller.supabase, eventId),
+    eventRefundFailures(seller.supabase, eventId),
   ]);
   const typeName = new Map((types ?? []).map((row) => [row.id as string, row.name as string]));
   const attendees: AttendeeRow[] = (tickets ?? []).map((row) => ({
@@ -82,6 +87,9 @@ export default async function EventDetailPage({
         eventId={eventId}
         status={event.status as string}
         hasSales={hasSales}
+        ticketCount={preview.ticketCount}
+        refundPence={preview.refundPence}
+        failedRefunds={failedRefunds}
       />
       <section className="space-y-3">
         <h3 className="text-sm font-medium">{copy.attendees}</h3>

@@ -2,6 +2,7 @@ import { cache } from "react";
 
 import { parseAccentHex } from "@/lib/brand/accent";
 import { isBookingsEnabled } from "@/lib/bookings/feature-flag";
+import { isEventsEnabled } from "@/lib/events/feature-flag";
 import { availableQuantity, isVariantLowStock } from "@/lib/products/stock";
 import { canAcceptOrders } from "@/lib/stripe/billing-gate";
 import { canTakeCardPayments } from "@/lib/stripe/connect-capabilities";
@@ -66,6 +67,8 @@ export type PublicStorefront = {
   bookingsOffered: boolean;
   /** Offered and the shop can take card payments and accept orders. */
   bookingsAvailable: boolean;
+  /** Events flag is on and the shop has at least one published future event. */
+  eventsOffered: boolean;
 };
 
 export type CatalogLine = {
@@ -149,6 +152,7 @@ export const fetchPublicStorefront = cache(
         products: [],
         bookingsOffered: false,
         bookingsAvailable: false,
+        eventsOffered: false,
       };
     }
 
@@ -256,6 +260,16 @@ export const fetchPublicStorefront = cache(
       .is("quote_id", null);
     const bookingsOffered =
       isBookingsEnabled(business.feature_flags) && (serviceCount ?? 0) > 0;
+    const { count: eventCount } = isEventsEnabled(business.feature_flags)
+      ? await supabase
+          .from("events")
+          .select("id", { count: "exact", head: true })
+          .eq("business_id", business.id)
+          .eq("status", "published")
+          .gt("starts_at", new Date().toISOString())
+      : { count: 0 };
+    const eventsOffered =
+      isEventsEnabled(business.feature_flags) && (eventCount ?? 0) > 0;
     const takingOrders = canAcceptOrders({
       stripe_subscription_status:
         (business.stripe_subscription_status as string | null) ?? null,
@@ -295,6 +309,7 @@ export const fetchPublicStorefront = cache(
       products,
       bookingsOffered,
       bookingsAvailable,
+      eventsOffered,
     };
   },
 );

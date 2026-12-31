@@ -5,6 +5,11 @@ import {
   handleBookingCheckoutPaid,
   sessionHasBookingId,
 } from "@/lib/bookings/payments";
+import {
+  handleTicketCheckoutFailed,
+  handleTicketCheckoutPaid,
+  sessionHasTicketOrderId,
+} from "@/lib/events/payments";
 import { handleEarlyFraudWarning } from "@/lib/disputes/fraud-warnings";
 import { handleDisputeEvent } from "@/lib/disputes/handle-dispute-event";
 import { handleDisputeRecoveryInvoice } from "@/lib/disputes/recover";
@@ -152,6 +157,37 @@ async function handleCheckoutSessionCompleted(
     };
   }
 
+  if (sessionHasTicketOrderId(session)) {
+    const paymentStatus = session.payment_status;
+    if (paymentStatus === "paid") {
+      const result = await handleTicketCheckoutPaid(session);
+      console.info("[stripe-webhook] checkout.session.completed — ticket paid", {
+        session: session.id,
+        ...result,
+      });
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          handled: result.handled,
+          type: "checkout.session.completed",
+          paymentStatus,
+          ticket: result,
+        },
+      };
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        handled: true,
+        type: "checkout.session.completed",
+        paymentStatus,
+        ticket: { action: "deferred", reason: "async_payment_pending" },
+      },
+    };
+  }
+
   if (sessionHasBookingId(session)) {
     const paymentStatus = session.payment_status;
     if (paymentStatus === "paid") {
@@ -252,6 +288,23 @@ async function handleCheckoutSessionCompleted(
 async function handleCheckoutAsyncPaymentSucceeded(
   session: Stripe.Checkout.Session,
 ): Promise<StripeHandlerResult> {
+  if (sessionHasTicketOrderId(session)) {
+    const result = await handleTicketCheckoutPaid(session);
+    console.info("[stripe-webhook] checkout.session.async_payment_succeeded — ticket", {
+      session: session.id,
+      ...result,
+    });
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        handled: result.handled,
+        type: "checkout.session.async_payment_succeeded",
+        ticket: result,
+      },
+    };
+  }
+
   if (sessionHasBookingId(session)) {
     const result = await handleBookingCheckoutPaid(session);
     console.info("[stripe-webhook] checkout.session.async_payment_succeeded — booking", {
@@ -311,6 +364,23 @@ async function handleCheckoutAsyncPaymentSucceeded(
 async function handleCheckoutAsyncPaymentFailed(
   session: Stripe.Checkout.Session,
 ): Promise<StripeHandlerResult> {
+  if (sessionHasTicketOrderId(session)) {
+    const result = await handleTicketCheckoutFailed(session);
+    console.info("[stripe-webhook] checkout.session.async_payment_failed — ticket", {
+      session: session.id,
+      ...result,
+    });
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        handled: result.handled,
+        type: "checkout.session.async_payment_failed",
+        ticket: result,
+      },
+    };
+  }
+
   if (sessionHasBookingId(session)) {
     const result = await handleBookingCheckoutFailed(session, { paymentFailed: true });
     console.info("[stripe-webhook] checkout.session.async_payment_failed — booking", {
@@ -434,6 +504,23 @@ async function handlePaymentFailed(
 async function handleCheckoutSessionExpired(
   session: Stripe.Checkout.Session,
 ): Promise<StripeHandlerResult> {
+  if (sessionHasTicketOrderId(session)) {
+    const result = await handleTicketCheckoutFailed(session);
+    console.info("[stripe-webhook] checkout.session.expired — ticket", {
+      session: session.id,
+      ...result,
+    });
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        handled: result.handled,
+        type: "checkout.session.expired",
+        ticket: result,
+      },
+    };
+  }
+
   if (sessionHasBookingId(session)) {
     const result = await handleBookingCheckoutFailed(session);
     console.info("[stripe-webhook] checkout.session.expired — booking", {

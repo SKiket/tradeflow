@@ -45,7 +45,10 @@ export type TemplateKey =
   | "booking_cancelled"
   | "seller_new_booking"
   | "seller_booking_cancelled"
-  | "quote_sent";
+  | "quote_sent"
+  | "ticket_confirmed"
+  | "ticket_transferred"
+  | "event_cancelled";
 
 export interface TemplateVariableDef {
   /** Logical name used by callers (mapped to {{n}} by position). */
@@ -581,6 +584,56 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
     bodies: {
       en: "Hello, {{1}} has sent you a quote for {{2}}. The total is {{3}}. You can view the details, accept the quote and choose a time using this link: {{4}} Thank you.",
       fr: "Bonjour, {{1}} vous a envoyé un devis pour {{2}}. Le total est de {{3}}. Vous pouvez consulter les détails, accepter le devis et choisir un horaire avec ce lien : {{4}} Merci.",
+    },
+  },
+  {
+    key: "ticket_confirmed",
+    category: "utility",
+    variables: [
+      { name: "eventTitle", sample: "Summer fete" },
+      { name: "whenText", sample: "Sat 12 Feb 2027, 7:30 pm" },
+      { name: "venueText", sample: "Village hall" },
+      {
+        name: "link",
+        sample:
+          "https://jelillow.com/s/adas-salon/tickets/order?ref=TO-ABCDEF12&t=0123456789abcdef",
+      },
+    ],
+    bodies: {
+      en: "Hello, your tickets for {{1}} are confirmed. The event is on {{2}} at {{3}}. You can view your tickets, transfer them to someone else, or request a refund before the cutoff using this link: {{4}} Thank you.",
+      fr: "Bonjour, vos billets pour {{1}} sont confirmés. L'événement a lieu le {{2}} à l'adresse suivante : {{3}}. Vous pouvez consulter vos billets, les transférer à quelqu'un d'autre ou demander un remboursement avant la date limite avec ce lien : {{4}} Merci.",
+    },
+  },
+  {
+    key: "ticket_transferred",
+    category: "utility",
+    variables: [
+      { name: "fromName", sample: "Sam Taylor" },
+      { name: "eventTitle", sample: "Summer fete" },
+      { name: "whenText", sample: "Sat 12 Feb 2027, 7:30 pm" },
+      {
+        name: "link",
+        sample:
+          "https://jelillow.com/s/adas-salon/tickets/TK-ABCDEF12?t=0123456789abcdef",
+      },
+    ],
+    bodies: {
+      en: "Hello, {{1}} has transferred a ticket for {{2}} to you. The event is on {{3}}. You can view your ticket and entry code using this link: {{4}} See you there.",
+      fr: "Bonjour, {{1}} vous a transféré un billet pour {{2}}. L'événement a lieu le {{3}}. Vous pouvez consulter votre billet et votre code d'entrée avec ce lien : {{4}} À bientôt.",
+    },
+  },
+  {
+    key: "event_cancelled",
+    category: "utility",
+    variables: [
+      { name: "shopName", sample: "Ada's Salon" },
+      { name: "eventTitle", sample: "Summer fete" },
+      { name: "whenText", sample: "Sat 12 Feb 2027, 7:30 pm" },
+      { name: "refundText", sample: "your tickets are being refunded in full." },
+    ],
+    bodies: {
+      en: "Hello, {{1}} has had to cancel {{2}}, which was planned for {{3}}. Refund information: {{4}} We are sorry for the inconvenience.",
+      fr: "Bonjour, {{1}} a dû annuler {{2}}, qui était prévu le {{3}}. Informations sur le remboursement : {{4}} Nous nous excusons pour la gêne occasionnée.",
     },
   },
 ] as const;

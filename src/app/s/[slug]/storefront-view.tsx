@@ -88,6 +88,7 @@ export function StorefrontView({ storefront }: { storefront: PublicStorefront })
       <StorefrontHero storefront={storefront} />
       <TrustStrip hasReturnsPolicy={storefront.hasReturnsPolicy} />
       <BookingEntry storefront={storefront} />
+      <EventsEntry storefront={storefront} />
 
       <main id="catalog" className="space-y-6 px-4 pb-8 pt-6 md:px-6">
         <ShopInfoSection
@@ -145,6 +146,20 @@ export function StorefrontView({ storefront }: { storefront: PublicStorefront })
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function EventsEntry({ storefront }: { storefront: PublicStorefront }) {
+  if (!storefront.eventsOffered) return null;
+  return (
+    <div className="px-4 pt-4 md:px-6">
+      <Link
+        href={`/s/${storefront.slug}/events`}
+        className="tf-storefront-cta inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--copalla-navy)] focus-visible:ring-offset-2"
+      >
+        Events
+      </Link>
     </div>
   );
 }

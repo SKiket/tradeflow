@@ -81,6 +81,12 @@ export const CRON_JOBS = {
     intervalMs: 7 * 24 * 60 * 60 * 1000,
     schedule: "17 3 * * 0",
   },
+  "event-cancellation-refunds": {
+    path: "/api/cron/event-cancellation-refunds",
+    // every 15 minutes
+    intervalMs: 15 * 60 * 1000,
+    schedule: "*/15 * * * *",
+  },
 } as const;
 
 export type CronJobName = keyof typeof CRON_JOBS;

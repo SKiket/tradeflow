@@ -29,6 +29,9 @@ export type EventsCopy = {
   publish: string;
   unpublish: string;
   cancel: string;
+  cancelConfirm: (count: number, total: string) => string;
+  retryRefunds: string;
+  refundFailed: (count: number) => string;
   cancelDisabled: string;
   attendees: string;
   checkIn: string;
@@ -94,6 +97,11 @@ const EN: EventsCopy = {
   publish: "Publish",
   unpublish: "Unpublish",
   cancel: "Cancel event",
+  cancelConfirm: (count, total) =>
+    `Cancel this event? ${count} ticket${count === 1 ? "" : "s"} will be refunded or cancelled. Total to refund: ${total}.`,
+  retryRefunds: "Retry refunds",
+  refundFailed: (count) =>
+    `${count} refund${count === 1 ? "" : "s"} failed. Retry to finish them.`,
   cancelDisabled: "Cancel is available once ticket sales are live.",
   attendees: "Attendees",
   checkIn: "Check in",
@@ -161,6 +169,11 @@ const FR: EventsCopy = {
   publish: "Publier",
   unpublish: "Dépublier",
   cancel: "Annuler l'événement",
+  cancelConfirm: (count, total) =>
+    `Annuler cet événement ? ${count} billet${count === 1 ? "" : "s"} seront remboursés ou annulés. Total à rembourser : ${total}.`,
+  retryRefunds: "Réessayer les remboursements",
+  refundFailed: (count) =>
+    `${count} remboursement${count === 1 ? "" : "s"} en échec. Réessayez pour les terminer.`,
   cancelDisabled: "L'annulation sera disponible quand la vente de billets sera en ligne.",
   attendees: "Participants",
   checkIn: "Enregistrer l'arrivée",

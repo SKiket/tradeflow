@@ -47,6 +47,7 @@ export function AttendeesClient({
     valid: attendees.filter((row) => row.status === "valid").length,
     checked_in: attendees.filter((row) => row.status === "checked_in").length,
     refunded: attendees.filter((row) => row.status === "refunded").length,
+    cancelled: attendees.filter((row) => row.status === "cancelled").length,
   };
 
   async function checkIn(ref: string) {
@@ -80,7 +81,7 @@ export function AttendeesClient({
     <div className="space-y-4">
       <p className="font-sans text-sm tabular-nums">
         {copy.valid} {counts.valid} · {copy.checkedIn} {counts.checked_in} · {copy.refunded}{" "}
-        {counts.refunded}
+        {counts.refunded} · {copy.cancelled} {counts.cancelled}
       </p>
       <Input
         className="min-h-11"
