@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { eventsCopy } from "@/lib/events/copy";
-import { createClient } from "@/lib/supabase/client";
+import { checkInResultMessage, eventsCopy } from "@/lib/events/copy";
 
 export type AttendeeRow = {
   id: string;
@@ -19,13 +18,11 @@ export type AttendeeRow = {
 
 export function AttendeesClient({
   lang,
-  businessId,
-  userId,
+  eventId,
   attendees,
 }: {
   lang: "en" | "fr";
-  businessId: string;
-  userId: string;
+  eventId: string;
   attendees: AttendeeRow[];
 }) {
   const copy = eventsCopy(lang);
@@ -50,20 +47,54 @@ export function AttendeesClient({
     cancelled: attendees.filter((row) => row.status === "cancelled").length,
   };
 
-  async function checkIn(ref: string) {
+  async function post(path: string, ref: string) {
     setError(null);
-    const { data, error: rpcError } = await createClient().rpc("check_in_ticket", {
-      p_business_id: businessId,
-      p_ref: ref,
-      p_user: userId,
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref }),
     });
-    if (rpcError) {
-      setError(rpcError.message);
-      return;
+    const json = (await response.json().catch(() => ({}))) as {
+      result?: string;
+      holder_name?: string | null;
+      ticket_type_name?: string | null;
+      error?: string;
+    };
+    if (!response.ok || (json.result !== "ok" && json.result !== "already_checked_in")) {
+      setError(
+        json.result
+          ? checkInResultMessage(
+              copy,
+              json.result,
+              json.holder_name ?? null,
+              json.ticket_type_name ?? null,
+            )
+          : json.error || copy.notValid,
+      );
+      return false;
     }
-    const row = Array.isArray(data) ? data[0] : data;
-    if (row?.result !== "ok" && row?.result !== "already_checked_in") {
-      setError(copy.notValid);
+    router.refresh();
+    return true;
+  }
+
+  async function checkIn(ref: string) {
+    await post(`/api/dashboard/events/${eventId}/check-in`, ref);
+  }
+
+  async function undo(ref: string) {
+    if (!window.confirm(copy.undoConfirm)) return;
+    setError(null);
+    const response = await fetch(`/api/dashboard/events/${eventId}/undo-check-in`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref }),
+    });
+    const json = (await response.json().catch(() => ({}))) as {
+      result?: string;
+      error?: string;
+    };
+    if (!response.ok || json.result !== "ok") {
+      setError(json.error || copy.notValid);
       return;
     }
     router.refresh();
@@ -109,6 +140,16 @@ export function AttendeesClient({
                   onClick={() => void checkIn(row.ref)}
                 >
                   {copy.checkIn}
+                </Button>
+              ) : null}
+              {row.status === "checked_in" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-2 min-h-11"
+                  onClick={() => void undo(row.ref)}
+                >
+                  {copy.undoCheckIn}
                 </Button>
               ) : null}
             </li>

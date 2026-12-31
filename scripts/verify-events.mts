@@ -1,5 +1,5 @@
 /**
- * Step 61 commit 2 — seller events DB cases and refund-window helpers.
+ * Step 61–62 — seller events DB cases, door check-in hardening.
  * Throwaway ZZ-TEST-EVENTS-* only. Never writes herbal-tisane-shop.
  * TWILIO_DRY_RUN on. Fake +4477009xxxxx only.
  *
@@ -11,6 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { NextRequest } from "next/server";
 
 import {
   createAdmin,
@@ -44,10 +45,25 @@ for (const [k, v] of Object.entries(loadEnv())) {
 }
 process.env.TWILIO_DRY_RUN = "true";
 process.env.TEMPLATES_ENABLED = "true";
+process.env.RATE_LIMIT_DISABLED = "false";
 
 const { refundWindow } = await import("../src/lib/events/refund-window.ts");
 const { saveSellerEvent } = await import("../src/lib/events/seller-events.ts");
 const { eventsCopy } = await import("../src/lib/events/copy.ts");
+const {
+  parseTicketScan,
+  ticketQrCode,
+  ticketQrPayload,
+  doorToken,
+  ticketOrderToken,
+  ticketAccessToken,
+} = await import("../src/lib/events/tokens.ts");
+const { ownerCheckIn } = await import("../src/lib/events/check-in.ts");
+const { POST: doorCheckInPost } = await import(
+  "../src/app/api/door/[eventId]/check-in/route.ts"
+);
+const { bookingManageToken } = await import("../src/lib/bookings/manage-token.ts");
+const { quoteAccessToken } = await import("../src/lib/quotes/quote-token.ts");
 
 const admin = createAdmin();
 const anon = createClient(
@@ -233,6 +249,65 @@ function checkInRow(data: unknown): { result: string; holder_name: string | null
   const row = Array.isArray(data) ? data[0] : data;
   assert(row && typeof row === "object", "check-in returned no row");
   return row as { result: string; holder_name: string | null };
+}
+
+async function paidTicket(params: {
+  eventId: string;
+  typeId: string;
+  phone: string;
+  name?: string;
+}): Promise<{ id: string; ref: string; version: number }> {
+  const { data, error } = await reserve({
+    eventId: params.eventId,
+    typeId: params.typeId,
+    qty: 1,
+    phone: params.phone,
+    name: params.name,
+  });
+  if (error) throw error;
+  const row = rpcRow(data);
+  await markPaid(row.ticket_order_id, row.ticket_ids);
+  const { data: ticket } = await admin
+    .from("tickets")
+    .select("id, ref, access_token_version, status")
+    .eq("id", row.ticket_ids[0]!)
+    .single();
+  assert(ticket?.status === "valid", `paid status ${ticket?.status}`);
+  return {
+    id: ticket!.id as string,
+    ref: ticket!.ref as string,
+    version: Number(ticket!.access_token_version),
+  };
+}
+
+async function ticketRow(id: string) {
+  const { data, error } = await admin
+    .from("tickets")
+    .select("status, checked_in_at, checked_in_by, checked_in_via, access_token_version")
+    .eq("id", id)
+    .single();
+  if (error) throw error;
+  return data!;
+}
+
+async function doorHttp(eventId: string, token: string, ref: string, ip: string) {
+  const response = await doorCheckInPost(
+    new NextRequest(`http://localhost/api/door/${eventId}/check-in`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": ip,
+      },
+      body: JSON.stringify({ t: token, ref }),
+    }),
+    { params: Promise.resolve({ eventId }) },
+  );
+  const json = (await response.json().catch(() => ({}))) as {
+    result?: string;
+    holder_name?: string | null;
+    error?: string;
+  };
+  return { status: response.status, json };
 }
 
 let shopA: Shop | null = null;
@@ -528,8 +603,8 @@ async function main() {
         .select("ref")
         .eq("id", row.ticket_ids[0]!)
         .single();
-      const checked = await shopA!.client.rpc("check_in_ticket", {
-        p_business_id: shopA!.businessId,
+      const checked = await shopA!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: door.eventId,
         p_ref: ticket?.ref,
         p_user: shopA!.userId,
       });
@@ -602,8 +677,8 @@ async function main() {
         .eq("id", row.ticket_ids[0]!)
         .single();
       doorRef = ticket?.ref as string;
-      const first = await shopA!.client.rpc("check_in_ticket", {
-        p_business_id: shopA!.businessId,
+      const first = await shopA!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: doorEvent.eventId,
         p_ref: doorRef,
         p_user: shopA!.userId,
       });
@@ -611,8 +686,8 @@ async function main() {
       const ok = checkInRow(first.data);
       assert(ok.result === "ok", `first ${ok.result}`);
       assert(ok.holder_name === "Door Guest", `name ${ok.holder_name}`);
-      const second = await shopA!.client.rpc("check_in_ticket", {
-        p_business_id: shopA!.businessId,
+      const second = await shopA!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: doorEvent.eventId,
         p_ref: doorRef,
         p_user: shopA!.userId,
       });
@@ -621,8 +696,8 @@ async function main() {
     });
 
     await check("7 other shop owner gets wrong_event_or_business", async () => {
-      const other = await shopB!.client.rpc("check_in_ticket", {
-        p_business_id: shopA!.businessId,
+      const other = await shopB!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: doorEvent.eventId,
         p_ref: doorRef,
         p_user: shopB!.userId,
       });
@@ -634,8 +709,8 @@ async function main() {
     });
 
     await check("7 unknown ref gets not_found", async () => {
-      const missing = await shopA!.client.rpc("check_in_ticket", {
-        p_business_id: shopA!.businessId,
+      const missing = await shopA!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: doorEvent.eventId,
         p_ref: "TK-FFFFFFFF",
         p_user: shopA!.userId,
       });
@@ -659,8 +734,8 @@ async function main() {
         .single();
       heldRef = ticket?.ref as string;
       assert(ticket?.status === "held", `status ${ticket?.status}`);
-      const held = await shopA!.client.rpc("check_in_ticket", {
-        p_business_id: shopA!.businessId,
+      const held = await shopA!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: doorEvent.eventId,
         p_ref: heldRef,
         p_user: shopA!.userId,
       });
@@ -767,6 +842,460 @@ async function main() {
         .eq("id", qtyEvent.typeId)
         .single();
       assert(Number(type?.quantity) === 5, `quantity changed to ${type?.quantity}`);
+    });
+
+    const eventA = await insertEvent({
+      businessId: shopA.businessId,
+      title: "Scope A",
+      status: "published",
+      startsAt: inDays(19),
+      quantity: 8,
+    });
+    const eventB = await insertEvent({
+      businessId: shopA.businessId,
+      title: "Scope B",
+      status: "published",
+      startsAt: inDays(20),
+      quantity: 8,
+    });
+    const cancelledEvent = await insertEvent({
+      businessId: shopA.businessId,
+      title: "Cancelled gig",
+      status: "published",
+      startsAt: inDays(21),
+      quantity: 4,
+    });
+
+    await check("11 ticket for event B at event A is wrong_event and stays valid", async () => {
+      const ticket = await paidTicket({
+        eventId: eventB.eventId,
+        typeId: eventB.typeId,
+        phone,
+        name: "Other Event",
+      });
+      const result = await shopA!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: eventA.eventId,
+        p_ref: ticket.ref,
+        p_user: shopA!.userId,
+      });
+      if (result.error) throw result.error;
+      const row = checkInRow(result.data);
+      assert(row.result === "wrong_event", `result ${row.result}`);
+      assert(row.holder_name === "Other Event", `name ${row.holder_name}`);
+      const after = await ticketRow(ticket.id);
+      assert(after.status === "valid", `status ${after.status}`);
+      assert(after.checked_in_at == null, "checked_in_at set");
+    });
+
+    await check("11 cancelled event returns event_cancelled and ticket stays valid", async () => {
+      const ticket = await paidTicket({
+        eventId: cancelledEvent.eventId,
+        typeId: cancelledEvent.typeId,
+        phone: phone2,
+        name: "Cancel Guest",
+      });
+      const { error: cancelErr } = await admin
+        .from("events")
+        .update({ status: "cancelled", cancelled_at: new Date().toISOString() })
+        .eq("id", cancelledEvent.eventId);
+      if (cancelErr) throw cancelErr;
+      const result = await shopA!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: cancelledEvent.eventId,
+        p_ref: ticket.ref,
+        p_user: shopA!.userId,
+      });
+      if (result.error) throw result.error;
+      assert(checkInRow(result.data).result === "event_cancelled", "cancelled result");
+      const after = await ticketRow(ticket.id);
+      assert(after.status === "valid", `status ${after.status}`);
+    });
+
+    await check("12 old QR after transfer is stale_code; new code and typed ref work", async () => {
+      const ticket = await paidTicket({
+        eventId: eventA.eventId,
+        typeId: eventA.typeId,
+        phone: phone3,
+        name: "QR Guest",
+      });
+      const oldPayload = ticketQrPayload(ticket.ref, ticket.version);
+      const oldCode = ticketQrCode(ticket.ref, ticket.version);
+      assert(oldPayload === `${ticket.ref}.${oldCode}`, "payload shape");
+      const xfer = await admin.rpc("transfer_ticket", {
+        p_ticket_id: ticket.id,
+        p_to_name: "New Holder",
+        p_to_phone: phoneFromRunId(`events-${tag}-qr`, 1),
+        p_to_lang: "en",
+      });
+      if (xfer.error) throw xfer.error;
+      const afterXfer = await ticketRow(ticket.id);
+      assert(Number(afterXfer.access_token_version) === ticket.version + 1, "version bump");
+      const stale = await ownerCheckIn({
+        supabase: shopA!.client,
+        eventId: eventA.eventId,
+        userId: shopA!.userId,
+        payload: oldPayload,
+      });
+      assert(stale.result === "stale_code", `stale ${stale.result}`);
+      const stillValid = await ticketRow(ticket.id);
+      assert(stillValid.status === "valid", `status after stale ${stillValid.status}`);
+      const fresh = await ownerCheckIn({
+        supabase: shopA!.client,
+        eventId: eventA.eventId,
+        userId: shopA!.userId,
+        payload: ticketQrPayload(ticket.ref, Number(afterXfer.access_token_version)),
+      });
+      assert(fresh.result === "ok", `fresh ${fresh.result}`);
+      const undo = await shopA!.client.rpc("undo_check_in_ticket", {
+        p_event_id: eventA.eventId,
+        p_ref: ticket.ref,
+        p_user: shopA!.userId,
+      });
+      if (undo.error) throw undo.error;
+      const typed = await ownerCheckIn({
+        supabase: shopA!.client,
+        eventId: eventA.eventId,
+        userId: shopA!.userId,
+        payload: ticket.ref,
+      });
+      assert(typed.result === "ok", `typed ${typed.result}`);
+    });
+
+    const doorLinkEvent = await insertEvent({
+      businessId: shopA.businessId,
+      title: "Staff door",
+      status: "published",
+      startsAt: inDays(22),
+      quantity: 6,
+    });
+    const otherDoorEvent = await insertEvent({
+      businessId: shopA.businessId,
+      title: "Other door",
+      status: "published",
+      startsAt: inDays(23),
+      quantity: 2,
+    });
+
+    await check("13 door_link_version 0 returns door_disabled", async () => {
+      const ticket = await paidTicket({
+        eventId: doorLinkEvent.eventId,
+        typeId: doorLinkEvent.typeId,
+        phone,
+        name: "Door Off",
+      });
+      const rpc = await admin.rpc("door_check_in_ticket", {
+        p_event_id: doorLinkEvent.eventId,
+        p_ref: ticket.ref,
+      });
+      if (rpc.error) throw rpc.error;
+      assert(checkInRow(rpc.data).result === "door_disabled", "rpc door_disabled");
+      const after = await ticketRow(ticket.id);
+      assert(after.status === "valid", `status ${after.status}`);
+    });
+
+    await check("13 door on checks in; old token rejected after rotate", async () => {
+      const ticket = await paidTicket({
+        eventId: doorLinkEvent.eventId,
+        typeId: doorLinkEvent.typeId,
+        phone: phone2,
+        name: "Door On",
+      });
+      const { error: onErr } = await shopA!.client
+        .from("events")
+        .update({ door_link_version: 1 })
+        .eq("id", doorLinkEvent.eventId);
+      if (onErr) throw onErr;
+      const tokenV1 = doorToken(doorLinkEvent.eventId, 1);
+      const ok = await doorHttp(
+        doorLinkEvent.eventId,
+        tokenV1,
+        ticket.ref,
+        "203.0.113.41",
+      );
+      assert(ok.status === 200 && ok.json.result === "ok", `door ok ${ok.status} ${ok.json.result}`);
+      const { error: rotateErr } = await shopA!.client
+        .from("events")
+        .update({ door_link_version: 2 })
+        .eq("id", doorLinkEvent.eventId);
+      if (rotateErr) throw rotateErr;
+      const old = await doorHttp(
+        doorLinkEvent.eventId,
+        tokenV1,
+        ticket.ref,
+        "203.0.113.42",
+      );
+      assert(old.status === 403 && old.json.result === "door_disabled", "old token");
+    });
+
+    await check("13 other event and other token types are rejected", async () => {
+      const { error: onErr } = await shopA!.client
+        .from("events")
+        .update({ door_link_version: 1 })
+        .eq("id", otherDoorEvent.eventId);
+      if (onErr) throw onErr;
+      const otherToken = doorToken(otherDoorEvent.eventId, 1);
+      const current = doorToken(doorLinkEvent.eventId, 2);
+      assert(current !== otherToken, "door tokens differ");
+      const wrongEvent = await doorHttp(
+        otherDoorEvent.eventId,
+        current,
+        "TK-FFFFFFFF",
+        "203.0.113.43",
+      );
+      assert(wrongEvent.status === 403, `other event ${wrongEvent.status}`);
+      const foreign = [
+        bookingManageToken(shopA!.slug, "BK-1A2B3C4D"),
+        quoteAccessToken(shopA!.slug, "QT-1A2B3C4D"),
+        ticketOrderToken(shopA!.slug, "TO-1A2B3C4D"),
+        ticketAccessToken(shopA!.slug, "TK-1A2B3C4D", 1),
+      ];
+      for (const [i, token] of foreign.entries()) {
+        const denied = await doorHttp(
+          otherDoorEvent.eventId,
+          token,
+          "TK-FFFFFFFF",
+          `203.0.113.${50 + i}`,
+        );
+        assert(denied.status === 403, `foreign ${i} ${denied.status}`);
+      }
+    });
+
+    await check("13 door route rate limit triggers", async () => {
+      const limitEvent = await insertEvent({
+        businessId: shopA!.businessId,
+        title: "Rate door",
+        status: "published",
+        startsAt: inDays(24),
+        quantity: 2,
+      });
+      let limited = false;
+      for (let i = 0; i < 6; i += 1) {
+        const hit = await doorHttp(
+          limitEvent.eventId,
+          "not-a-door-token",
+          "TK-FFFFFFFF",
+          `198.51.100.${10 + i}`,
+        );
+        if (hit.status === 429) limited = true;
+      }
+      assert(limited, "door rate limit did not trigger");
+    });
+
+    await check("13 authenticated cannot execute door_check_in_ticket or check_in_ticket", async () => {
+      const doorDenied = await shopA!.client.rpc("door_check_in_ticket", {
+        p_event_id: doorLinkEvent.eventId,
+        p_ref: "TK-FFFFFFFF",
+      });
+      assert(doorDenied.error, "door rpc allowed");
+      assert(
+        /permission denied|not find the function/i.test(doorDenied.error?.message ?? ""),
+        doorDenied.error?.message ?? "no door error",
+      );
+      const oldDenied = await shopA!.client.rpc("check_in_ticket", {
+        p_business_id: shopA!.businessId,
+        p_ref: "TK-FFFFFFFF",
+        p_user: shopA!.userId,
+      });
+      assert(oldDenied.error, "old check_in_ticket allowed");
+      assert(
+        /permission denied|not find the function/i.test(oldDenied.error?.message ?? ""),
+        oldDenied.error?.message ?? "no old error",
+      );
+    });
+
+    await check("13 door API ignores owner session without a token", async () => {
+      const ticket = await paidTicket({
+        eventId: doorLinkEvent.eventId,
+        typeId: doorLinkEvent.typeId,
+        phone: phone3,
+        name: "No Token",
+      });
+      const response = await doorCheckInPost(
+        new NextRequest(`http://localhost/api/door/${doorLinkEvent.eventId}/check-in`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-forwarded-for": "203.0.113.60",
+            authorization: "Bearer unused-owner-session",
+          },
+          body: JSON.stringify({ ref: ticket.ref }),
+        }),
+        { params: Promise.resolve({ eventId: doorLinkEvent.eventId }) },
+      );
+      const json = (await response.json()) as { result?: string };
+      assert(response.status === 403 && json.result === "door_disabled", "owner session accepted");
+      const after = await ticketRow(ticket.id);
+      assert(after.status === "valid", `status ${after.status}`);
+    });
+
+    await check("14 undo restores valid and clears check-in fields", async () => {
+      const ticket = await paidTicket({
+        eventId: eventA.eventId,
+        typeId: eventA.typeId,
+        phone,
+        name: "Undo Guest",
+      });
+      const checked = await shopA!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: eventA.eventId,
+        p_ref: ticket.ref,
+        p_user: shopA!.userId,
+      });
+      if (checked.error) throw checked.error;
+      assert(checkInRow(checked.data).result === "ok", "check-in before undo");
+      const undo = await shopA!.client.rpc("undo_check_in_ticket", {
+        p_event_id: eventA.eventId,
+        p_ref: ticket.ref,
+        p_user: shopA!.userId,
+      });
+      if (undo.error) throw undo.error;
+      assert(checkInRow(undo.data).result === "ok", "undo ok");
+      const after = await ticketRow(ticket.id);
+      assert(after.status === "valid", `status ${after.status}`);
+      assert(after.checked_in_at == null, "checked_in_at");
+      assert(after.checked_in_by == null, "checked_in_by");
+      assert(after.checked_in_via == null, "checked_in_via");
+      const again = await shopA!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: eventA.eventId,
+        p_ref: ticket.ref,
+        p_user: shopA!.userId,
+      });
+      if (again.error) throw again.error;
+      assert(checkInRow(again.data).result === "ok", "check-in after undo");
+    });
+
+    await check("14 undo on a valid ticket is not_checked_in", async () => {
+      const ticket = await paidTicket({
+        eventId: eventA.eventId,
+        typeId: eventA.typeId,
+        phone: phone2,
+        name: "Still Valid",
+      });
+      const undo = await shopA!.client.rpc("undo_check_in_ticket", {
+        p_event_id: eventA.eventId,
+        p_ref: ticket.ref,
+        p_user: shopA!.userId,
+      });
+      if (undo.error) throw undo.error;
+      assert(checkInRow(undo.data).result === "not_checked_in", "not_checked_in");
+      const after = await ticketRow(ticket.id);
+      assert(after.status === "valid", `status ${after.status}`);
+    });
+
+    await check("14 undo wrong_event and other shop denied", async () => {
+      const ticket = await paidTicket({
+        eventId: eventB.eventId,
+        typeId: eventB.typeId,
+        phone: phone3,
+        name: "Undo Scope",
+      });
+      const checked = await shopA!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: eventB.eventId,
+        p_ref: ticket.ref,
+        p_user: shopA!.userId,
+      });
+      if (checked.error) throw checked.error;
+      const wrong = await shopA!.client.rpc("undo_check_in_ticket", {
+        p_event_id: eventA.eventId,
+        p_ref: ticket.ref,
+        p_user: shopA!.userId,
+      });
+      if (wrong.error) throw wrong.error;
+      assert(checkInRow(wrong.data).result === "wrong_event", "undo wrong_event");
+      const other = await shopB!.client.rpc("undo_check_in_ticket", {
+        p_event_id: eventB.eventId,
+        p_ref: ticket.ref,
+        p_user: shopB!.userId,
+      });
+      if (other.error) throw other.error;
+      assert(
+        checkInRow(other.data).result === "wrong_event_or_business",
+        "other shop undo",
+      );
+      const after = await ticketRow(ticket.id);
+      assert(after.status === "checked_in", `status ${after.status}`);
+    });
+
+    await check("14 undo never changes a refunded or cancelled ticket", async () => {
+      const refunded = await paidTicket({
+        eventId: eventA.eventId,
+        typeId: eventA.typeId,
+        phone,
+        name: "Refunded",
+      });
+      const cancelled = await paidTicket({
+        eventId: eventA.eventId,
+        typeId: eventA.typeId,
+        phone: phone2,
+        name: "Cancelled",
+      });
+      const { error: rErr } = await admin
+        .from("tickets")
+        .update({ status: "refunded" })
+        .eq("id", refunded.id);
+      if (rErr) throw rErr;
+      const { error: cErr } = await admin
+        .from("tickets")
+        .update({ status: "cancelled" })
+        .eq("id", cancelled.id);
+      if (cErr) throw cErr;
+      const undoRefunded = await shopA!.client.rpc("undo_check_in_ticket", {
+        p_event_id: eventA.eventId,
+        p_ref: refunded.ref,
+        p_user: shopA!.userId,
+      });
+      if (undoRefunded.error) throw undoRefunded.error;
+      assert(checkInRow(undoRefunded.data).result === "not_checked_in", "refunded undo");
+      const undoCancelled = await shopA!.client.rpc("undo_check_in_ticket", {
+        p_event_id: eventA.eventId,
+        p_ref: cancelled.ref,
+        p_user: shopA!.userId,
+      });
+      if (undoCancelled.error) throw undoCancelled.error;
+      assert(checkInRow(undoCancelled.data).result === "not_checked_in", "cancelled undo");
+      assert((await ticketRow(refunded.id)).status === "refunded", "refunded changed");
+      assert((await ticketRow(cancelled.id)).status === "cancelled", "cancelled changed");
+    });
+
+    await check("15 checked_in_via is owner then door", async () => {
+      const ownerTicket = await paidTicket({
+        eventId: eventA.eventId,
+        typeId: eventA.typeId,
+        phone: phone3,
+        name: "Via Owner",
+      });
+      const owner = await shopA!.client.rpc("check_in_ticket_for_event", {
+        p_event_id: eventA.eventId,
+        p_ref: ownerTicket.ref,
+        p_user: shopA!.userId,
+      });
+      if (owner.error) throw owner.error;
+      assert((await ticketRow(ownerTicket.id)).checked_in_via === "owner", "via owner");
+
+      const doorTicket = await paidTicket({
+        eventId: doorLinkEvent.eventId,
+        typeId: doorLinkEvent.typeId,
+        phone,
+        name: "Via Door",
+      });
+      const token = doorToken(doorLinkEvent.eventId, 2);
+      const door = await doorHttp(
+        doorLinkEvent.eventId,
+        token,
+        doorTicket.ref,
+        "203.0.113.70",
+      );
+      assert(door.json.result === "ok", `door via ${door.json.result}`);
+      assert((await ticketRow(doorTicket.id)).checked_in_via === "door", "via door");
+    });
+
+    await check("16 parseTicketScan accepts refs and codes, rejects garbage", () => {
+      assert(parseTicketScan("TK-1A2B3C4D")?.ref === "TK-1A2B3C4D", "plain");
+      assert(parseTicketScan("TK-1A2B3C4D")?.code === null, "plain code");
+      assert(parseTicketScan("TK-1A2B3C4D.9f3a6c21")?.code === "9f3a6c21", "ref.code");
+      assert(parseTicketScan("tk-1a2b3c4d.9F3A6C21")?.ref === "TK-1A2B3C4D", "lowercase");
+      assert(parseTicketScan("  TK-1A2B3C4D.9f3a6c21  ")?.code === "9f3a6c21", "whitespace");
+      assert(parseTicketScan("garbage") === null, "garbage");
+      assert(parseTicketScan("TK-1A2B3C4D.xyz") === null, "bad code");
+      assert(parseTicketScan("") === null, "empty");
     });
   } catch (err) {
     results.push(false);

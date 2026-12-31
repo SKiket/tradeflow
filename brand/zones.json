@@ -13,6 +13,8 @@
     { "pattern": "/onboarding/**", "zone": "B" },
     { "pattern": "/dashboard", "zone": "B" },
     { "pattern": "/dashboard/**", "zone": "B" },
+    { "pattern": "/door", "zone": "B" },
+    { "pattern": "/door/**", "zone": "B" },
     { "pattern": "/global-error", "zone": "B" }
   ]
 }

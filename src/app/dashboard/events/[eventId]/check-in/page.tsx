@@ -28,11 +28,7 @@ export default async function EventCheckInPage({
     <div className="mx-auto max-w-md space-y-4">
       <h2 className="text-lg font-medium">{copy.checkInTitle}</h2>
       <p className="text-sm text-muted-foreground">{event.title as string}</p>
-      <CheckInClient
-        lang={lang === "fr" ? "fr" : "en"}
-        businessId={seller.businessId}
-        userId={seller.user.id}
-      />
+      <CheckInClient lang={lang === "fr" ? "fr" : "en"} eventId={eventId} />
     </div>
   );
 }

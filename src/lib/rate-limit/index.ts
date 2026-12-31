@@ -202,6 +202,33 @@ export async function limitQuoteAccess(
   return failures.allowed ? null : tooManyRequests(failures.retryAfter, request.headers, format);
 }
 
+/** Door check-in: per IP, then per event, then failed-token cap. */
+export async function limitDoorCheckIn(
+  request: { headers: Headers },
+  eventId: string,
+  format: "page" | "api",
+): Promise<Response | null> {
+  const ipLimited = await limitRequest(
+    request,
+    format === "page" ? "doorPage" : "doorCheckIn",
+    format,
+  );
+  if (ipLimited) return ipLimited;
+  if (format === "api") {
+    const eventLimit = RATE_LIMITS.doorCheckInEvent;
+    const eventHit = await countHit(
+      `doorCheckInEvent:${eventId || "door"}`,
+      eventLimit.limit,
+      eventLimit.windowSeconds,
+    );
+    if (!eventHit.allowed) {
+      return tooManyRequests(eventHit.retryAfter, request.headers, format);
+    }
+  }
+  const failures = await tokenFailuresBlocked(eventId || "door");
+  return failures.allowed ? null : tooManyRequests(failures.retryAfter, request.headers, format);
+}
+
 /** IP limit, then the per-reference failed-token cap. Runs before any order lookup. */
 export async function limitTracking(
   request: { headers: Headers },

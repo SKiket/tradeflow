@@ -27,6 +27,12 @@ export const RATE_LIMITS = {
   bookingManage: { limit: 15, windowSeconds: 60 },
   /** GET /api/dashboard/customers/export, per seller. */
   customerExport: { limit: 10, windowSeconds: 60 },
+  /** Public door page, per IP. */
+  doorPage: { limit: 60, windowSeconds: 60 },
+  /** POST /api/door/[eventId]/check-in, per IP. A queue of phones at one door. */
+  doorCheckIn: { limit: 40, windowSeconds: 60 },
+  /** POST /api/door/[eventId]/check-in, per event (all IPs). */
+  doorCheckInEvent: { limit: 300, windowSeconds: 60 },
   /** Webhook monitoring only; never blocks. */
   webhookWatch: { limit: 300, windowSeconds: 60 },
   webhookWarn: { limit: 1, windowSeconds: 3600 },

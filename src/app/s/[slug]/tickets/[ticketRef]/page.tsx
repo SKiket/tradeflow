@@ -75,7 +75,7 @@ export default async function TicketPage({
     );
   }
 
-  const qr = await ticketQrSvg(ticket.ref);
+  const qr = await ticketQrSvg(ticket.ref, ticket.version);
   const banner = ticket.eventCancelled
     ? copy.eventCancelled
     : ticket.status === "checked_in"
@@ -107,6 +107,7 @@ export default async function TicketPage({
           {ticket.ref}
         </p>
         <div
+          id="ticket-qr"
           className="mx-auto mt-4 w-48"
           dangerouslySetInnerHTML={{ __html: qr }}
         />

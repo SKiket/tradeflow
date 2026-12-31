@@ -6,9 +6,11 @@ import { cancelPreview, eventRefundFailures } from "@/lib/events/cancel-event";
 import { eventsCopy, eventStatusLabel } from "@/lib/events/copy";
 import { formatEventDateTime, maskPhone } from "@/lib/events/format";
 import { requireEventsSeller } from "@/lib/events/require-events";
+import { doorUrl } from "@/lib/events/tokens";
 import { getBusinessSellerLanguage } from "@/lib/channels/templates/business-language";
 
 import { AttendeesClient, type AttendeeRow } from "../attendees-client";
+import { DoorLinkPanel } from "../door-link-panel";
 import { EventActions } from "../event-actions";
 
 export default async function EventDetailPage({
@@ -24,7 +26,7 @@ export default async function EventDetailPage({
 
   const { data: event } = await seller.supabase
     .from("events")
-    .select("id, title, venue, starts_at, status")
+    .select("id, title, venue, starts_at, status, door_link_version")
     .eq("id", eventId)
     .eq("business_id", seller.businessId)
     .maybeSingle();
@@ -82,6 +84,16 @@ export default async function EventDetailPage({
           {copy.checkIn}
         </Link>
       </div>
+      <DoorLinkPanel
+        lang={lang === "fr" ? "fr" : "en"}
+        eventId={eventId}
+        initialVersion={Number(event.door_link_version ?? 0)}
+        initialUrl={
+          Number(event.door_link_version ?? 0) >= 1
+            ? doorUrl(eventId, Number(event.door_link_version))
+            : null
+        }
+      />
       <EventActions
         lang={lang === "fr" ? "fr" : "en"}
         eventId={eventId}
@@ -95,8 +107,7 @@ export default async function EventDetailPage({
         <h3 className="text-sm font-medium">{copy.attendees}</h3>
         <AttendeesClient
           lang={lang === "fr" ? "fr" : "en"}
-          businessId={seller.businessId}
-          userId={seller.user.id}
+          eventId={eventId}
           attendees={attendees}
         />
       </section>

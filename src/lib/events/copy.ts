@@ -52,6 +52,29 @@ export type EventsCopy = {
   welcome: (name: string, type: string) => string;
   alreadyCheckedIn: string;
   notValid: string;
+  notFound: string;
+  eventCancelled: string;
+  wrongEvent: string;
+  staleCode: string;
+  doorDisabled: string;
+  wrongEventOrBusiness: string;
+  scanTicket: string;
+  stopCamera: string;
+  cameraDenied: string;
+  cameraMissing: string;
+  cameraInsecure: string;
+  undoCheckIn: string;
+  undoConfirm: string;
+  doorLink: string;
+  doorLinkOn: string;
+  doorLinkNew: string;
+  doorLinkOff: string;
+  doorLinkCopy: string;
+  doorLinkCopied: string;
+  doorLinkWarning: string;
+  doorLinkOffHint: string;
+  doorInactive: string;
+  doorCount: (checkedIn: number, total: number) => string;
   refundWindow: string;
   refundWindowHint: string;
   refundNever: string;
@@ -117,11 +140,35 @@ const EN: EventsCopy = {
   held: "Held",
   noAttendees: "No tickets yet.",
   checkInTitle: "Check in",
-  checkInHint: "Type the ticket ref, for example TK-1A2B3C4D.",
+  checkInHint: "Scan the ticket, or type the ref, for example TK-1A2B3C4D.",
   checkInSubmit: "Check in",
   welcome: (name, type) => `Welcome ${name} - ${type}`,
   alreadyCheckedIn: "Already checked in",
   notValid: "Not valid",
+  notFound: "Ticket not found",
+  eventCancelled: "This event was cancelled",
+  wrongEvent: "This ticket is for a different event",
+  staleCode: "This ticket was transferred. Ask the holder to open their latest ticket link.",
+  doorDisabled: "This door link is switched off",
+  wrongEventOrBusiness: "Could not check this ticket in",
+  scanTicket: "Scan ticket",
+  stopCamera: "Stop camera",
+  cameraDenied: "Camera permission was denied. Type the ticket ref instead.",
+  cameraMissing: "No camera was found. Type the ticket ref instead.",
+  cameraInsecure: "Camera needs a secure connection. Type the ticket ref instead.",
+  undoCheckIn: "Undo check-in",
+  undoConfirm: "Undo this check-in? The ticket will be valid again.",
+  doorLink: "Door link",
+  doorLinkOn: "Turn on",
+  doorLinkNew: "Make a new link",
+  doorLinkOff: "Turn off",
+  doorLinkCopy: "Copy link",
+  doorLinkCopied: "Copied",
+  doorLinkWarning:
+    "Anyone with this link can check tickets in for this event only. Turn it off after the event.",
+  doorLinkOffHint: "The door link is off.",
+  doorInactive: "This door link isn't active",
+  doorCount: (checkedIn, total) => `Checked in ${checkedIn} of ${total}`,
   refundWindow: "Ticket refund window",
   refundWindowHint:
     "After this window, buyers cannot refund themselves. Cancelling an event refunds everyone.",
@@ -188,11 +235,36 @@ const FR: EventsCopy = {
   held: "Réservé",
   noAttendees: "Aucun billet pour le moment.",
   checkInTitle: "Arrivée",
-  checkInHint: "Saisissez la réf. du billet, par exemple TK-1A2B3C4D.",
+  checkInHint: "Scannez le billet, ou saisissez la réf., par exemple TK-1A2B3C4D.",
   checkInSubmit: "Valider",
   welcome: (name, type) => `Bienvenue ${name} - ${type}`,
   alreadyCheckedIn: "Déjà enregistré",
   notValid: "Non valide",
+  notFound: "Billet introuvable",
+  eventCancelled: "Cet événement a été annulé",
+  wrongEvent: "Ce billet est pour un autre événement",
+  staleCode:
+    "Ce billet a été transféré. Demandez au détenteur d'ouvrir son dernier lien de billet.",
+  doorDisabled: "Ce lien d'entrée est désactivé",
+  wrongEventOrBusiness: "Impossible d'enregistrer ce billet",
+  scanTicket: "Scanner le billet",
+  stopCamera: "Arrêter la caméra",
+  cameraDenied: "L'accès à la caméra a été refusé. Saisissez la réf. du billet.",
+  cameraMissing: "Aucune caméra trouvée. Saisissez la réf. du billet.",
+  cameraInsecure: "La caméra nécessite une connexion sécurisée. Saisissez la réf. du billet.",
+  undoCheckIn: "Annuler l'arrivée",
+  undoConfirm: "Annuler cette arrivée ? Le billet redeviendra valide.",
+  doorLink: "Lien d'entrée",
+  doorLinkOn: "Activer",
+  doorLinkNew: "Créer un nouveau lien",
+  doorLinkOff: "Désactiver",
+  doorLinkCopy: "Copier le lien",
+  doorLinkCopied: "Copié",
+  doorLinkWarning:
+    "Toute personne avec ce lien peut enregistrer les billets de cet événement seulement. Désactivez-le après l'événement.",
+  doorLinkOffHint: "Le lien d'entrée est désactivé.",
+  doorInactive: "Ce lien d'entrée n'est pas actif",
+  doorCount: (checkedIn, total) => `Arrivés ${checkedIn} sur ${total}`,
   refundWindow: "Délai de remboursement des billets",
   refundWindowHint:
     "Après ce délai, les acheteurs ne peuvent plus se faire rembourser eux-mêmes. Annuler un événement rembourse tout le monde.",
@@ -210,6 +282,34 @@ const FR: EventsCopy = {
 
 export function eventsCopy(lang: string | null | undefined): EventsCopy {
   return lang === "fr" ? FR : EN;
+}
+
+export function checkInResultMessage(
+  copy: EventsCopy,
+  result: string,
+  holderName: string | null,
+  typeName: string | null,
+): string {
+  if (result === "ok") return copy.welcome(holderName || "guest", typeName || "");
+  if (result === "already_checked_in") return copy.alreadyCheckedIn;
+  if (result === "not_valid") return copy.notValid;
+  if (result === "event_cancelled") return copy.eventCancelled;
+  if (result === "wrong_event") {
+    return holderName ? `${copy.wrongEvent} · ${holderName}` : copy.wrongEvent;
+  }
+  if (result === "stale_code") return copy.staleCode;
+  if (result === "not_found") return copy.notFound;
+  if (result === "door_disabled") return copy.doorDisabled;
+  if (result === "wrong_event_or_business") return copy.wrongEventOrBusiness;
+  return copy.notValid;
+}
+
+export function checkInResultTone(
+  result: string,
+): "ok" | "already" | "bad" {
+  if (result === "ok") return "ok";
+  if (result === "already_checked_in") return "already";
+  return "bad";
 }
 
 export function eventStatusLabel(

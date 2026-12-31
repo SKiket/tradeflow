@@ -1,10 +1,14 @@
 import QRCode from "qrcode";
 
 import { QR_DARK, QR_LIGHT } from "@/lib/brand/constants";
+import { ticketQrPayload } from "@/lib/events/tokens";
 
-/** Inline SVG of a ticket ref. The QR payload is only the ref, e.g. TK-1A2B3C4D. */
-export async function ticketQrSvg(ticketRef: string): Promise<string> {
-  return QRCode.toString(ticketRef, {
+/** Inline SVG of "<TK-ref>.<code>". The printed ref on the ticket stays the plain TK-ref. */
+export async function ticketQrSvg(
+  ticketRef: string,
+  accessTokenVersion: number,
+): Promise<string> {
+  return QRCode.toString(ticketQrPayload(ticketRef, accessTokenVersion), {
     type: "svg",
     margin: 1,
     errorCorrectionLevel: "M",
